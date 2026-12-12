@@ -1,0 +1,22 @@
+{
+  "name": "flock-and-knock",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.js --dev",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "play": "vite build && node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "arena": "node -e \"import('./shared/arena.js').then(m=>require('fs').writeFileSync('shared/arena.json',JSON.stringify(m.ARENA,null,1)))\""
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  }
+}

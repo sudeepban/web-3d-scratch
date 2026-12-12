@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sky Island</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="loader">
+      <div class="ring"></div>
+      <p id="loader-text">Summoning island… 0%</p>
+    </div>
+
+    <header class="hud title">
+      <h1>Sky Island</h1>
+      <p>Procedurally modeled in Blender via MCP · rendered live with three.js</p>
+    </header>
+
+    <div class="hud panel">
+      <div class="row">
+        <span id="clock">13:30</span>
+        <button id="play" aria-label="Pause day cycle">Pause</button>
+      </div>
+      <input id="time" type="range" min="0" max="24" step="0.01" value="13.5" aria-label="Time of day" />
+      <div class="row small">
+        <label><input type="checkbox" id="rotate" checked /> Auto-orbit</label>
+        <button id="skip">Skip to night</button>
+      </div>
+    </div>
+
+    <div class="hud hint">Drag to orbit · scroll to zoom · look underneath · click the windmill, cottage or crystals</div>
+    <div id="tooltip"></div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
