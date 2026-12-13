@@ -160,13 +160,13 @@ export function reachable() {
     seen[k] = 1; todo.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
   }
   const near = (x, y) => { const i = Math.round(x / st), j = Math.round(-y / st); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (seen[(j + b) * W + i + a]) return true; return false; };
-  return { pearls: PEARLS.filter(([x, y]) => space(x, y) > 0.6 && near(x, y)), springs: BUBBLERS.filter((b) => near(b.x, b.y + 2.5)) };
+  return { pearls: PEARLS.filter(([x, y]) => space(x, y) > 0.6 && near(x, y)), springs: BUBBLERS.filter((b) => near(b.x, b.y + 2.5)), near };
 }
 /** Picks a number that gives a good sea: pearls in many places, and no spring behind stone. */
 export function goodSea(kind, rnd) {
   for (let i = 0; i < 40; i++) {
     const seed = 1 + Math.floor(rnd() * 1e9); setSea(kind, seed); const r = reachable(), away = r.pearls.filter(([x, y]) => hull(x, y) > 20);
-    if (away.length >= 8 && away.some((p) => p[0] < 45) && away.some((p) => p[0] > 85) && r.springs.length === BUBBLERS.length && space(SEA.sub.x + 14, SEA.sub.y) > 2 && space(SEA.sub.x - 8, SEA.sub.y) > 1.5) return { seed, pearls: away };
+    if (away.length >= 8 && away.some((p) => p[0] < 45) && away.some((p) => p[0] > 85) && r.springs.length === BUBBLERS.length && space(SEA.sub.x + 14, SEA.sub.y) > 2 && space(SEA.sub.x - 8, SEA.sub.y) > 1.5) return { seed, pearls: away, near: r.near };
   }
-  setSea('reef'); return { seed: 0, pearls: PEARLS };
+  setSea('reef'); return { seed: 0, pearls: PEARLS, near: reachable().near };
 }

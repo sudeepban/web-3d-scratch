@@ -247,16 +247,27 @@ export class SeaView {
   }
 
   things() {
-    // metal to build with: big golden nuts
-    this.nuts = new THREE.InstancedMesh(new THREE.TorusGeometry(0.36, 0.16, 4, 6), new THREE.MeshLambertMaterial({ color: '#ffc46a', emissive: '#c8741e', emissiveIntensity: 0.55, flatShading: true }), 12); this.nuts.frustumCulled = false; this.nuts.count = 0; this.scene.add(this.nuts);
+    // what you build with: golden nuts, coils of kelp, lava stones, crystals and drops of glowing jelly
+    const bit = (g, color, glow, k, more) => { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color, emissive: glow, emissiveIntensity: k, flatShading: true, ...more }), 48); m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; };
+    const hoop = (y, r) => new THREE.TorusGeometry(r, 0.13, 4, 8).rotateX(Math.PI / 2).translate(0, y, 0).toNonIndexed(), spike = (h, r, x, a) => new THREE.OctahedronGeometry(r, 0).scale(1, h, 1).rotateZ(a).translate(x, 0, 0);
+    this.bits = {
+      m: bit(new THREE.TorusGeometry(0.36, 0.16, 4, 6), '#ffc46a', '#c8741e', 0.55),
+      k: bit(mergeGeometries([hoop(-0.2, 0.4), hoop(0, 0.46), hoop(0.2, 0.38)]), '#c9f25a', '#5f9a12', 0.7),
+      l: bit(mergeGeometries([gem(0.42, 0).scale(1.1, 0.85, 1), gem(0.26, 0).translate(0.36, 0.2, 0.1)]), '#5a2a26', '#ff5414', 0.5),
+      c: bit(mergeGeometries([spike(2.3, 0.26, 0, 0), spike(1.8, 0.19, 0.26, -0.5), spike(1.7, 0.18, -0.26, 0.5)]).scale(1.35, 1.35, 1.35), '#d9f4ff', '#4fb0ff', 0.8),
+      j: bit(mergeGeometries([gem(0.4, 1), gem(0.18, 0).translate(0.42, 0.3, 0), gem(0.13, 0).translate(-0.36, 0.36, 0)]), '#d8ff9a', '#4fd61e', 0.9, { transparent: true, opacity: 0.85 }),
+    };
+    this.rope = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.1, 0.1), new THREE.MeshLambertMaterial({ color: '#d8ef7a', emissive: '#5f7a12', emissiveIntensity: 0.5 }), 8); this.rope.frustumCulled = false; this.rope.count = 0; this.scene.add(this.rope);
     // the bell: glass with a brass rim, and the air inside it
     const brass = '#e0a03c'; this.bell = new THREE.Group(); this.bell.add(new THREE.Mesh(paint([[new THREE.TorusGeometry(0.78, 0.12, 4, 9).rotateX(Math.PI / 2).translate(0, -0.35, 0), brass], [new THREE.TorusGeometry(0.6, 0.06, 4, 9).rotateX(Math.PI / 2).translate(0, 0.25, 0), brass], [gem(0.17, 0).translate(0, 0.72, 0), brass], [new THREE.TorusGeometry(0.17, 0.05, 4, 7).translate(0, 0.95, 0), brass]]), this.mat));
     this.airIn = new THREE.Mesh(gem(0.62, 1), new THREE.MeshLambertMaterial({ color: '#d8fbff', emissive: '#5fe3ff', emissiveIntensity: 0.9, flatShading: true })); this.bell.add(this.airIn, new THREE.Mesh(new THREE.SphereGeometry(0.76, 9, 5, 0, Math.PI * 2, 0, 1.75), new THREE.MeshLambertMaterial({ color: '#a8ecff', emissive: '#2f86a8', emissiveIntensity: 0.4, flatShading: true, transparent: true, opacity: 0.42, depthWrite: false })));
     this.bell.visible = false; this.scene.add(this.bell); this.fireL = new THREE.PointLight('#ff8a3c', 0, 22, 1.2); this.scene.add(this.fireL); this.shake = 0; this.lampK = 1;
   }
-  /** Metal, the bell and the volcanoes. `g`: metal [[x, y] or 0], bell {x, y, fill}, fire [0 quiet, 1 rumbles, 2 erupts, 3 asleep] */
+  /** Materials, the rope, the bell and the volcanoes. `g`: bits [[x, y, which, size]], rope [[who pulls, who is pulled]], bell {x, y, fill}, fire [0 quiet, 1 rumbles, 2 erupts, 3 asleep] */
   gear(g, dt, t) {
-    let n = 0; (g.metal || []).forEach((o, i) => { if (o) this.nuts.setMatrixAt(n++, M4.compose(P.set(o[0], o[1] + 0.1 + Math.sin(t * 2 + i) * 0.06, 0.2), Q.setFromEuler(E.set(0.5, t * 0.9 + i, 0.2)), S.setScalar(1))); }); this.nuts.count = n; this.nuts.instanceMatrix.needsUpdate = true;
+    const n = {}; for (const [x, y, k, size = 1] of g.bits || []) { const m = this.bits[k], i = (n[k] = (n[k] || 0) + 1) - 1; if (m && i < 48) m.setMatrixAt(i, M4.compose(P.set(x, y + 0.1 + Math.sin(t * 2 + x * 3) * 0.06, size < 1 ? 0.5 : 0.2), Q.setFromEuler(E.set(k === 'm' ? 0.5 : 0.2, t * 0.9 + x, 0.2)), S.setScalar(size))); }
+    for (const k in this.bits) { this.bits[k].count = Math.min(48, n[k] || 0); this.bits[k].instanceMatrix.needsUpdate = true; }
+    const ropes = (g.rope || []).slice(0, 8); ropes.forEach(([a, b], i) => this.rope.setMatrixAt(i, M4.compose(P.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0.4), Q.setFromEuler(E.set(0, 0, Math.atan2(b.y - a.y, b.x - a.x))), S.set(Math.hypot(b.x - a.x, b.y - a.y), 1, 1)))); this.rope.count = ropes.length; this.rope.instanceMatrix.needsUpdate = true;
     this.bell.visible = !!g.bell; if (g.bell) { const b = g.bell; this.bell.position.set(b.x, b.y, 0.1); this.bell.rotation.z = Math.sin(t * 1.7) * 0.08; this.airIn.visible = b.fill > 0.02; this.airIn.scale.set(1, 0.9, 1).multiplyScalar(Math.cbrt(b.fill) * (1 + Math.sin(t * 5) * 0.03)); this.airIn.rotation.y = t; }
     let best = 0, shake = 0;
     BUBBLERS.forEach((b, i) => {

@@ -23,6 +23,8 @@ export class Octopus {
     if (far(p, this) > O.BUMP) return; if (this.mode === 'hunt' && p.id === this.prey) return;
     const was = this.mode === 'grip' ? this.prey : 0; this.letGo(p.id); this.set('flee'); if (!was) this.d.emit('shoo', { id: p.id });
   }
+  /** Somebody blew the horn. False when there was nothing to scare. */
+  scare(p) { if (!['hunt', 'grip', 'look'].includes(this.mode)) return false; if (this.mode === 'grip') this.letGo(p.id); else this.set('flee'); this.calm = 14; return true; }
   wriggle(p) { if (this.mode === 'grip' && p.id === this.prey) this.t += O.WRIGGLE; }
   letGo(by = 0) {
     if (this.mode !== 'grip') return;
@@ -54,7 +56,7 @@ export class Octopus {
     }
     if (this.mode === 'flee') {
       v = O.FLEE; const q = all.filter((o) => o.st === 'swim').sort((a, b) => far(a, this) - far(b, this))[0]; if (q) { gx = this.x * 2 - q.x; gy = this.y * 2 - q.y + 2; }
-      if (this.t > 2.2) { this.set('roam'); this.rest = this.d.layer < O.HUNTS ? 35 : O.REST; this.to = this.homes.reduce((m, h) => (far(h, this) > far(m, this) ? h : m)); }
+      if (this.t > 2.2) { this.set('roam'); this.rest = this.d.layer < O.HUNTS ? 35 : O.REST + (this.calm || 0); this.calm = 0; this.to = this.homes.reduce((m, h) => (far(h, this) > far(m, this) ? h : m)); }
     }
     const d = Math.hypot(gx - this.x, gy - this.y) || 1, k = 1 - Math.exp(-(this.mode === 'hunt' ? 2.6 : 2) * dt); // it needs a moment to turn
     this.vx += (((gx - this.x) / d) * v - this.vx) * k; this.vy += (((gy - this.y) / d) * v - this.vy) * k;

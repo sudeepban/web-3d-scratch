@@ -5,7 +5,7 @@ import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
 import { Gear, G } from '../deep/server/gear.js';
-import { SHOP, FIRE, price } from '../deep/shared/shop.js';
+import { BAG, FIRE, MATS, SHOP, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
 
@@ -170,15 +170,40 @@ test('The Deep: jellyfish sting a little, and monsters never break the sea', () 
   for (const kind of ['wreck', 'vents', 'crystal', 'dark', 'den']) { const g = goodSea(kind, d.rnd), o = (d.octo = new Octopus(d, g.pearls)); let went = 0, px = o.x, py = o.y; run(d, 40, () => { at(a, 62, -17); a.air = 1; d.phase = 'dive'; assert.ok(space(o.x, o.y) > 0.5, `${kind} ${o.x} ${o.y}`); went += Math.hypot(o.x - px, o.y - py); px = o.x; py = o.y; }); assert.ok(went > 20, `${kind}: it moves about (${went.toFixed(1)})`); }
 });
 
-test('The Deep: metal, the workshop, and air from a volcano with the bell', () => {
-  const [d, a, b] = team(2), g = d.gear, dock = () => at(a, SEA.sub.x + 7, SEA.sub.y); at(b, 69, -9);
-  assert.equal(g.bits.length, G.METAL); for (const o of g.bits) { at(a, o.x, o.y + 0.4); a.air = 1; run(d, 0.1); assert.ok(o.got); } assert.equal(g.metal, G.METAL);
-  g.buy(a, 'bell'); assert.equal(g.bell, null, 'only at the submarine'); dock(); for (const k of ['nothing', 'constructor', '__proto__']) g.buy(a, k); g.buy(a, 'bell'); assert.ok(g.bell); assert.equal(g.metal, 0); g.buy(a, 'fins'); assert.ok(!g.up.fins, 'no metal left');
+test('The Deep: you carry materials home a few at a time, and lose them when you pass out', () => {
+  const [d, a, b] = team(2), g = d.gear; at(b, 69, -9); assert.equal(g.bits.length, G.METAL); const home = () => { at(a, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); };
+  const take = () => { const o = g.bits[0]; at(a, o.x, o.y + 0.4); a.air = b.air = 1; run(d, 0.1); };
+  take(); take(); assert.deepEqual(a.bag, ['m', 'm']); assert.equal(g.store.m, undefined, 'not home yet'); take(); take(); assert.equal(a.bag.length, BAG); assert.equal(g.bits.length, G.METAL - BAG); assert.ok(d.ev.some((e) => e.k === 'full-bag'));
+  home(); assert.equal(a.bag.length, 0); assert.equal(g.store.m, BAG); take(); asleep(d, a); assert.equal(a.bag.length, 0); assert.equal(g.bits.length, G.METAL - BAG); run(d, 6, () => { b.air = 1; }); for (const o of g.bits) assert.ok(space(o.x, o.y) > 0.2);
+});
+
+test('The Deep: every kind of layer has its own material, where you can get it', () => {
+  const own = { kelp: 'k', vents: 'l', crystal: 'c', dark: 'j' };
+  for (const kind of ['reef', 'kelp', 'wreck', 'vents', 'crystal', 'dark']) for (let i = 0; i < 4; i++) {
+    const [d] = team(1); d.rnd = Math.random; d.layer = 6; d.order[5] = kind; d.next(); const n = {}; for (const o of d.gear.bits) { n[o.k] = (n[o.k] || 0) + 1; assert.ok(d.near(o.x, o.y) && space(o.x, o.y) > 0.3, `${kind} ${o.k}`); }
+    assert.ok(n.m >= (kind === 'wreck' ? G.METAL + 3 : G.METAL - 1), `${kind}: ${JSON.stringify(n)}`); if (own[kind]) assert.ok(n[own[kind]] >= 4, `${kind}: ${JSON.stringify(n)}`);
+  }
+});
+
+test('The Deep: the workshop, and air from a volcano with the bell', () => {
+  const [d, a, b] = team(2), g = d.gear, dock = () => at(a, SEA.sub.x + 7, SEA.sub.y); at(b, 69, -9); g.store = { m: 5 };
+  at(a, 90, -10); g.buy(a, 'bell'); assert.equal(g.bell, null, 'only at the submarine'); dock(); for (const k of ['nothing', 'constructor', '__proto__']) g.buy(a, k); g.buy(a, 'bell'); assert.ok(g.bell); assert.equal(g.store.m, 0); g.buy(a, 'fins'); assert.ok(!g.up.fins, 'no metal left');
   run(d, 0.1); at(a, g.bell.x, g.bell.y); g.take(a); assert.equal(g.bell.by, a.id); g.take(b); assert.equal(g.bell.by, a.id);
   const v = BUBBLERS[0]; g.fire[0].st = 2; g.fire[0].t = 0; a.air = 0.3; run(d, G.FILL + 0.3, () => { at(a, v.x, v.y + 5); b.air = 1; }); assert.ok(g.bell.full); assert.ok(a.air > 0.8, 'the bubbles fill your tank too');
-  const sub = (d.sub = 1); at(a, SEA.sub.x + 7, SEA.sub.y); a.air = 1; run(d, 0.1); assert.ok(!g.bell.full); assert.ok(d.sub > sub + G.AIR[0] - 0.1); const t = d.tank; g.metal = 50; g.buy(a, 'tank'); g.buy(a, 'tank'); g.buy(a, 'tank'); assert.equal(g.up.tank, 2); assert.equal(price('tank', g.up), null); assert.ok(d.tank > t * 1.3);
-  asleep(d, a); assert.equal(g.bell.by, 0, 'you lose the bell when you pass out'); const y = g.bell.y; run(d, 2, () => { b.air = 1; }); assert.ok(g.bell.y < y); d.gear.fire[0].off = true; d.gear.fire[0].st = 2; run(d, FIRE.ERUPT + 0.2, () => { b.air = 1; }); assert.equal(g.fire[0].st, 3, 'asleep for the rest of this layer');
-  d.go('over'); d.start(); assert.deepEqual([d.gear.metal, d.gear.up, d.gear.bell], [0, {}, null], 'a new dive starts with nothing'); assert.ok(Object.keys(SHOP).length >= 4);
+  const sub = (d.sub = 1); dock(); a.air = 1; run(d, 0.1); assert.ok(!g.bell.full); assert.ok(d.sub > sub + G.AIR[0] - 0.1);
+  const t = d.tank; g.store = { m: 50 }; g.buy(a, 'tank'); g.buy(a, 'tank'); assert.equal(g.up.tank, 1, 'the second one needs lava stone'); g.store.l = 3; g.buy(a, 'tank'); g.buy(a, 'tank'); assert.equal(g.up.tank, 2); assert.equal(price('tank', g.up), null); assert.ok(d.tank > t * 1.3);
+  g.store = { m: 24 }; d.sub = 1; for (let i = 0; i < 4; i++) g.buy(a, 'air'); assert.equal(g.up.air, 3); assert.equal(g.store.m, 0); assert.equal(d.sub, 7); assert.equal(g.room(2), 14, 'again and again');
+  g.bell.by = a.id; asleep(d, a); assert.equal(g.bell.by, 0, 'you lose the bell when you pass out'); const y = g.bell.y; run(d, 2, () => { b.air = 1; }); assert.ok(g.bell.y < y); d.gear.fire[0].off = true; d.gear.fire[0].st = 2; run(d, FIRE.ERUPT + 0.2, () => { b.air = 1; }); assert.equal(g.fire[0].st, 3, 'asleep for the rest of this layer');
+  d.go('over'); d.start(); assert.deepEqual([d.gear.store, d.gear.up, d.gear.bell], [{}, {}, null], 'a new dive starts with nothing');
+  for (const w of Object.values(SHOP)) for (const s of w.steps) { assert.ok(s.name && s.text); for (const m in s.cost) assert.ok(MATS[m]); }
+});
+
+test('The Deep: rope, nozzle, horn and sting-proof suits do what they say', () => {
+  const [d, a, b] = team(2), g = d.gear; at(a, 96, -14); at(b, 90, -14); asleep(d, b); at(b, 90, -14); d.grab(a); assert.equal(a.hold, 0, 'too far'); g.up.rope = 1; d.grab(a); assert.equal(a.hold, b.id); d.grab(a);
+  const w = BUBBLERS[0]; g.fire[0].t = -99; g.up.nozzle = 1; a.air = 0.2; run(d, 5, () => { at(a, w.x, w.y + 2); }); assert.ok(a.air > 0.95, 'full to the top');
+  const c = team(1), e = c[0], p = c[1]; e.layer = 5; const o = (e.octo = new Octopus(e, [[90, -20]])); e.gear.up.horn = 1; e.gear.horn = true; e.gear.toot(p); assert.ok(e.gear.horn, 'nothing to scare: you keep it');
+  o.rest = 0; o.x = 92; o.y = -14; at(p, 89.5, -14); run(e, 1, () => { p.air = 1; }); assert.equal(p.grip, 1); e.gear.toot(p); assert.equal(p.grip, 0); assert.equal(o.mode, 'flee'); assert.ok(!e.gear.horn); o.set('hunt'); e.gear.toot(p); assert.equal(o.mode, 'hunt', 'once on every layer');
+  goodSea('kelp', d.rnd); e.octo = null; e.gear.up.suit = 1; at(p, ...jellyAt(JELLIES[0], e.phaseT)); run(e, 0.2); assert.ok(!e.ev.some((x) => x.k === 'sting'));
 });
 
 test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {
