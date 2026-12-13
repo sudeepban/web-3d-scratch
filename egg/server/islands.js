@@ -10,19 +10,20 @@ const by = (size, small, medium, big, huge) => ({ small, medium, big, huge })[si
 
 // --- the order ------------------------------------------------------------------------
 const pickSize = (n, rnd) => { const k = rnd(); return n === 1 ? 'small' : n < 4 ? (k < 0.5 ? 'small' : 'medium') : k < 0.24 ? 'small' : k < 0.58 ? 'medium' : k < 0.86 || n < 6 ? 'big' : 'huge'; };
-/** The next ten islands: nobody chooses, but there is always a boss, a spring, a market and, at the end, a hatching. */
+const TRAVEL = ['trail', 'hop', 'crumble', 'danger'], GAMES = ['hunt', 'toss', 'stampede', 'harvest'];
+/** The next ten islands: nobody chooses, but it is mostly travelling and defending. Every ten have all four kinds of
+ *  travel, two last stands, a boss, one quiet island, one other thing to do and, at the end, a hatching. */
 export function plan(age, rnd) {
   const first = age * TEN + 1, shuffle = (a) => a.map((k) => [rnd(), k]).sort((x, y) => x[0] - y[0]).map((e) => e[1]);
-  const fun = Object.keys(ISLANDS).filter((k) => !['boss', 'hatch', 'spring', 'market'].includes(k)), ok = (k, n) => ISLANDS[k].from <= n;
+  const ok = (k, n) => ISLANDS[k].from <= n, one = (a) => a[Math.floor(rnd() * a.length)];
   let best = null;
   for (let tries = 0; tries < 400 && !best; tries++) {
-    const head = age ? [] : ['trail', 'guard', rnd() < 0.5 ? 'hunt' : 'toss'], bosses = age < 2 ? 1 : 2;
-    const pool = shuffle(fun.filter((k) => !head.includes(k) || k === 'trail')), want = TEN - 1 - head.length - 2 - bosses;
-    const list = [...head, ...shuffle([...pool.slice(0, want), 'spring', 'market', ...Array(bosses).fill('boss')]), 'hatch'];
+    const head = age ? [] : ['trail', 'guard', one(['hunt', 'toss'])], nine = [...TRAVEL, 'guard', 'guard', 'boss', one(['spring', 'market']), age > 1 && rnd() < 0.5 ? 'boss' : one(GAMES)];
+    const list = [...head, ...shuffle(age ? nine : ['hop', 'crumble', 'danger', 'guard', 'boss', one(['spring', 'market'])]), 'hatch'];
     const rest = (k) => ISLANDS[k].rest;
     if (list.every((k, i) => ok(k, first + i) && k !== list[i - 1] && !(rest(k) && (i === 0 || (i > 0 && rest(list[i - 1])))))) best = list;
   }
-  best ||= ['trail', 'guard', 'hunt', 'spring', 'boss', 'trail', 'hop', 'market', 'danger', 'hatch'];
+  best ||= ['trail', 'guard', 'hunt', 'crumble', 'boss', 'guard', 'spring', 'hop', 'danger', 'hatch'];
   return best.map((type, i) => ({ type, size: pickSize(first + i, rnd) }));
 }
 

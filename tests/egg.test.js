@@ -278,11 +278,12 @@ test('egg: the other super powers work', () => {
   const pace = t.run.spawn('ram', { x: 0, z: 3 }).pace; t.run.takeSuper('time'); assert.ok(t.run.spawn('ram', { x: 0, z: 3 }).pace < pace);
 });
 
-test('egg: nobody chooses the way, but every ten islands have a boss, a spring, a market and end with a hatching', () => {
+test('egg: nobody chooses the way, but every ten islands are mostly travelling and defending, with a boss, one quiet island and a hatching at the end', () => {
   const seen = new Set();
   for (let n = 1; n <= 300; n++) for (const age of [0, 1, 2, 7]) {
     const p = plan(age, rng(n * 977 + age)).map((k) => k.type); assert.equal(p.length, TEN); assert.equal(p[9], 'hatch');
-    assert.equal(p.filter((k) => k === 'boss').length, age < 2 ? 1 : 2); for (const k of ['spring', 'market']) assert.equal(p.filter((x) => x === k).length, 1);
+    const count = (...ks) => p.filter((k) => ks.includes(k)).length;
+    for (const k of ['trail', 'hop', 'crumble', 'danger']) assert.equal(count(k), 1, k); assert.equal(count('guard'), 2); assert.equal(count('spring', 'market'), 1); assert.ok(count('boss') === 1 || (age > 1 && count('boss') === 2));
     p.forEach((k, i) => { seen.add(k); assert.ok(ISLANDS[k].from <= age * TEN + i + 1, `${k} too early`); assert.ok(k !== p[i - 1], `${k} twice in a row`); assert.ok(!(ISLANDS[k].rest && (i === 0 || ISLANDS[p[i - 1]]?.rest))); });
     if (age === 0) assert.equal(p[0], 'trail');
   }

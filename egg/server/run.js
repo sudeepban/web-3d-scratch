@@ -310,7 +310,7 @@ export class Run {
     if (screens) this.screens = screens;
     const kind = this.screens.shift();
     if (!kind) return this.advance();
-    const v = { kind, options: [], picks: new Map(), t: RULES.VOTE, done: 0, bought: [] };
+    const v = { id: this.nextId++, kind, options: [], picks: new Map(), t: RULES.VOTE, done: 0, bought: [] };
     const some = (list, n) => list.map((k) => [this.random(), k]).sort((a, b) => a[0] - b[0]).slice(0, n).map((e) => e[1]);
     if (kind === 'perk') { v.t = RULES.PICK; this.rounds++; for (const p of this.all) { this.deal(p); if (p.bot) { this.choose(p, p.offer[Math.floor(this.random() * p.offer.length)]); v.picks.set(p.id, 'bot'); } } }
     if (kind === 'super') v.options = some(Object.keys(SUPERS).filter((k) => this.sup(k) < SUPERS[k].max), 3);
@@ -706,7 +706,7 @@ export class Run {
   voteInfo() {
     const v = this.vote;
     if (!v) return null;
-    return { kind: v.kind, options: v.options, offers: v.kind === 'perk' ? Object.fromEntries(this.humans.map((p) => [p.id, p.offer])) : undefined, picks: [...v.picks].map(([id, k]) => [id, k instanceof Set ? [...k] : k]), winner: v.done ? v.winner : undefined, done: !!v.done, tie: !!v.tie, bought: v.bought, rare: !!this.rare, twice: v.kind === 'perk' ? Object.fromEntries(this.humans.map((p) => [p.id, p.twice])) : undefined };
+    return { id: v.id, kind: v.kind, options: v.options, offers: v.kind === 'perk' ? Object.fromEntries(this.humans.map((p) => [p.id, p.offer])) : undefined, picks: [...v.picks].map(([id, k]) => [id, k instanceof Set ? [...k] : k]), winner: v.done ? v.winner : undefined, done: !!v.done, tie: !!v.tie, bought: v.bought, rare: !!this.rare, twice: v.kind === 'perk' ? Object.fromEntries(this.humans.map((p) => [p.id, p.twice])) : undefined };
   }
   full() {
     const e = this.egg;

@@ -32,6 +32,11 @@ function serveFile(res, pathname, dist, command) {
   });
 }
 
+/** The names of the script and the style sheet of the build that is being served. */
+function version(out) {
+  try { const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8'); return ['js', 'css'].map((x) => html.match(new RegExp(`assets/([^"/]+\\.${x})"`))?.[1]).filter(Boolean).join('+'); } catch { return ''; }
+}
+
 /** Starts listening and calls `onConnection(ws)` for every device. `vite` is the Vite config used with --dev. */
 export async function serve({ name, port: usual, dist, command, vite: config, clients, onConnection }) {
   const port = Number(process.env.PORT) || usual, host = process.env.HOST || (DEV ? '127.0.0.1' : '0.0.0.0'), out = path.join(ROOT, dist);
@@ -49,14 +54,20 @@ export async function serve({ name, port: usual, dist, command, vite: config, cl
     vite = await createServer({ root: ROOT, appType: 'spa', ...config, server: { middlewareMode: true, hmr: { server }, ...config?.server } });
   }
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
-  wss.on('connection', onConnection);
+  wss.on('connection', (ws, req) => {
+    // A page from before an update: tell it to reload. Pages that are too old to understand show "Tap to play here" for
+    // code 4001, and a tap reloads them. Programs without a browser (the tests) may say nothing.
+    const v = new URL(req.url, 'http://x').searchParams.get('v'), now = DEV ? '' : version(out);
+    if (now && (v === null ? req.headers['user-agent'] : v !== now)) { ws.on('error', () => {}); ws.send('{"t":"old"}'); ws.close(4001, 'updated'); return; }
+    onConnection(ws);
+  });
   server.on('upgrade', (req, socket, head) => {
     if (new URL(req.url, 'http://x').pathname !== '/ws') { if (!DEV) socket.destroy(); return; }
     // Only pages served by this game may connect, not other websites open in the browser.
     let ok = true;
     try { if (req.headers.origin) ok = new URL(req.headers.origin).host === req.headers.host; } catch { ok = false; }
     if (!ok || clients.size >= 24) { socket.destroy(); return; }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   });
   setInterval(() => { for (const c of clients) { if (!c.alive) { c.ws.terminate(); continue; } c.alive = false; c.ws.ping(); } }, 8000);
   server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} is busy. Is the game already running? Try another with PORT=8090.` : e); process.exit(1); });

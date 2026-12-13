@@ -8,6 +8,16 @@ if (!token) {
   localStorage.setItem('token' + SEAT, token);
 }
 
+// Which build this page is. The server compares it with its own, because a page that stayed open during an update shows broken menus.
+const file = (q, k) => document.querySelector(q)?.[k].match(/assets\/([^/]+)$/)?.[1];
+const VERSION = [file('script[type=module][src]', 'src'), file('link[rel=stylesheet][href]', 'href')].filter(Boolean).join('+');
+
+/** Fetch the page again, but never in a loop. */
+export function renew(wait = 15000) {
+  if (Date.now() - (Number(sessionStorage.getItem('renewed')) || 0) < wait) return;
+  sessionStorage.setItem('renewed', Date.now()); location.reload();
+}
+
 const SLOW = 0.5, DEAD = 3, LOOK = 100;
 
 export class Net {
@@ -40,7 +50,7 @@ export class Net {
   }
   open() {
     this.quiet = 0;
-    const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
+    const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?v=${encodeURIComponent(VERSION)}`));
     ws.onopen = () => {
       this.onStatus(true);
       if (this.profile && !document.hidden) this.send({ t: 'join', token, ...this.profile });
@@ -48,7 +58,9 @@ export class Net {
     ws.onmessage = (e) => {
       this.quiet = 0;
       if (this.slow) { this.slow = false; this.onSlow?.(false); }
-      this.onMessage(JSON.parse(e.data));
+      const m = JSON.parse(e.data);
+      if (m.t !== 'old') return this.onMessage(m);
+      renew(); // the game was updated
     };
     ws.onclose = (e) => {
       this.quiet = -1e9; // nothing to wait for until the next try

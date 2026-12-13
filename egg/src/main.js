@@ -3,7 +3,7 @@ import { makeBody, stepBody, nodeAt, sink, TUNE } from '../shared/sim.js';
 import { route, wayTo } from '../shared/world.js';
 import { ROLES, PERKS, RARITY, EGG_POWERS, SUPERS, HATCHLINGS, ISLANDS, SIZES, BIOMES, GIFTS, GOODS, LEVELS, BOSSES, ENEMIES, UNLOCKS, TEN, biomeOf, thing, isOpen } from '../shared/data.js';
 import { TABLES } from '../shared/tables.js';
-import { Net, SEAT } from '../../src/net.js';
+import { Net, SEAT, renew } from '../../src/net.js';
 import { Controls } from '../../src/controls.js';
 import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { unlock, toggleMute, isMuted, playMusic, buzz } from '../../src/audio.js';
@@ -87,17 +87,33 @@ function screens() {
   playMusic(inGame && (play || G.phase === 'vote'), G.type === 'boss' && G.phase === 'play');
   drawColors(); syncBirds();
   if (G.phase === 'lobby') drawLobby();
-  if (G.vote) drawVote();
+  if (G.vote) try { drawVote(); } catch (e) { // never leave the cards of an earlier vote on the screen: nobody could choose
+    console.error(e); lastVote = ''; $('choices').replaceChildren(); renew(60000);
+  }
   if (G.phase === 'over' && G.over) drawOver();
-  drawSkill();
+  drawSkill(); noteScreen();
 }
 const TITLES = { perk: 'Choose a power for your bird', egg: 'Vote: a power for the egg', super: 'A new egg! Vote for its SUPER POWER', gift: 'A warm spring! Vote for one gift', market: 'Market! Tick what the flock should buy' };
 let lastVote = '';
+/** Puts `kids` into `parent`, but keeps the buttons that are there already: a button that is swapped under your finger loses the tap. */
+function fill(parent, kids) {
+  const old = [...parent.children];
+  if (old.length !== kids.length || old.some((o, i) => o.tagName !== kids[i].tagName)) return parent.replaceChildren(...kids);
+  old.forEach((o, i) => { const k = kids[i]; o.replaceChildren(...k.childNodes); if (o.className !== k.className) o.className = k.className; o.disabled = k.disabled; o.onclick = k.onclick; if (k.ariaPressed !== null) o.ariaPressed = k.ariaPressed; });
+}
+// Whoever is still hammering DASH, or tapped twice, must not choose something on the menu that just popped up.
+let shown = '', shownAt = 0;
+function noteScreen() {
+  const s = [...document.querySelectorAll('.screen')].find((x) => !x.hidden), now = `${s?.id} ${s?.id === 'vote' ? JSON.stringify([G.stage, G.vote.kind, G.vote.options, G.vote.offers?.[G.me]]) : ''}`;
+  if (now !== shown) { shown = now; shownAt = performance.now(); }
+}
+addEventListener('click', (e) => { if (e.isTrusted && performance.now() - shownAt < 500 && e.target.closest?.('.screen')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
 function drawVote() {
   const v = G.vote, mine = v.picks.find(([id]) => id === G.me)?.[1], perk = v.kind === 'perk', market = v.kind === 'market', watch = !G.me;
   const key = JSON.stringify([v, G.me, G.seeds, G.roster.length]);
   if (key === lastVote) return;
-  const fresh = !lastVote || JSON.parse(lastVote)[0].kind !== v.kind || JSON.stringify(JSON.parse(lastVote)[0].offers) !== JSON.stringify(v.offers); lastVote = key;
+  const fresh = !lastVote || JSON.parse(lastVote)[0].id !== v.id || JSON.stringify(JSON.parse(lastVote)[0].offers) !== JSON.stringify(v.offers); lastVote = key;
+  if (fresh) $('choices').replaceChildren();
   $('voteT').textContent = TITLES[v.kind];
   const at = (G.stage - 1) % TEN, great = v.kind === 'super'; // how far up these ten islands we are; what comes next stays a surprise
   $('climb').replaceChildren(...Array.from({ length: TEN }, (_, i) => el('li', i <= at ? 'done' : i === at + 1 ? 'next' : '', i <= at ? ISLANDS[G.plan[i]]?.icon ?? '✓' : i === TEN - 1 ? '🐣' : i === at + 1 ? '❓' : G.stage - at + i)));
@@ -107,7 +123,7 @@ function drawVote() {
   const cards = options.map((k, i) => {
     const d = of[k], b = el('button', perk ? `rare${d.rare}` : ''), has = market ? (mine || []).includes(k) : mine === k, now = perk ? me()?.perks[k] : great ? G.supers[k] : G.powers[k], two = perk && v.twice?.[G.me] === k;
     const picked = perk && mine === k, had = (now || 0) - (picked ? (two ? 2 : 1) : 0), then = had + (two ? 2 : 1); // once picked, it is already in our list
-    b.type = 'button'; b.setAttribute('aria-pressed', has); if (fresh) b.style.animationDelay = `${i * 0.07}s`; else b.style.animation = 'none';
+    b.type = 'button'; b.setAttribute('aria-pressed', has); b.style.animationDelay = `${i * 0.07}s`;
     b.append(el('span', 'ic', d.icon), el('strong', '', d.name), el('p', '', d.text));
     if (two) b.append(el('small', 'two', '✨ Two levels at once!'));
     if (perk) b.append(el('small', '', `${RARITY[d.rare]} · ${d.max === 1 ? 'one level' : had > 0 ? `level ${had} → ${then}` : d.max > 20 ? `level ${then}` : `level ${then} of ${d.max}`}`));
@@ -121,7 +137,8 @@ function drawVote() {
     b.onclick = () => { sfx.pick(); buzz(12); net.send({ t: 'pick', v: k }); };
     return b;
   });
-  $('choices').replaceChildren(...cards); $('choices').hidden = !cards.length;
+  if (fresh) $('choices').replaceChildren(...cards); else fill($('choices'), cards);
+  $('choices').hidden = !cards.length;
   const people = G.roster.filter((p) => !p.bot && p.online), waiting = people.filter((p) => { const x = v.picks.find(([id]) => id === p.id)?.[1]; return market ? !x?.includes('done') : !x; });
   const foot = [];
   if (market) { foot.push(el('span', '', `🌻 ${G.seeds} seeds. ${G.roster.filter((p) => !p.bot && p.online).length > 1 ? 'More than half of you must agree.' : ''}`)); if (!watch) { const b = el('button', 'big', (mine || []).includes('done') ? 'Waiting…' : 'Done'); b.onclick = () => net.send({ t: 'pick', v: 'done' }); foot.push(b); } }
@@ -129,7 +146,7 @@ function drawVote() {
   if (v.tie && v.winner) foot.push(el('span', '', '🪙 A tie! The Bird tossed a coin.'));
   if (perk && watch) for (const p of G.roster) { const k = v.picks.find(([id]) => id === p.id)?.[1]; foot.push(box('span', 'chose', dot(p.color), ` ${p.name} ${PERKS[k] ? `${PERKS[k].icon} ${PERKS[k].name}` : k ? '✅' : '…'}`)); }
   if (!v.done && waiting.length && (watch || mine)) foot.push(box('span', '', 'Waiting for ', ...waiting.flatMap((p, i) => [i ? ', ' : '', p.name])));
-  $('voteFoot').replaceChildren(...foot);
+  fill($('voteFoot'), foot);
 }
 function drawOver() {
   const o = G.over, n = o.chicks.length;

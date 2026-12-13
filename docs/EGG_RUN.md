@@ -183,7 +183,7 @@ Extra strong enemies: on danger trails, on hatching days, and everywhere once yo
 
 ## Bosses
 
-You meet one in every ten islands, and two later on. They are stronger every time. Stormclaw first shows up after island 10, and after island 20 they sometimes come together.
+You meet one in every ten islands, and sometimes two later on. They are stronger every time. Stormclaw first shows up after island 10, and after island 20 they sometimes come together.
 
 | Boss | Moves | How to win |
 |---|---|---|
