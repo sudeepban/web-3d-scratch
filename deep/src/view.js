@@ -7,6 +7,7 @@ import { SEA, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, space, cliff, 
 import { COLORS } from '../../src/palette.js';
 import { gem, paint } from './shapes.js';
 import { Cabin } from './cabin.js';
+import { SKINS, looksOf } from '../shared/looks.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, damp = THREE.MathUtils.damp;
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
@@ -199,16 +200,16 @@ export class SeaView {
   }
 
   /** A diver swims along +x, its back up. */
-  diver({ color, hat = 0, suit: pat = 0 }) {
-    const suit = COLORS[color] || COLORS[0], dark = '#' + C(suit).multiplyScalar(0.62).getHexString(), skin = '#ffd9b0', fin = color === 0 ? '#ff6a4d' : '#ffd02e', parts = [
+  diver({ color, hat = 0, suit: pat = 0, skin: tone = 1 }) {
+    const suit = COLORS[color] || COLORS[0], dark = '#' + C(suit).multiplyScalar(0.62).getHexString(), skin = SKINS[tone] || SKINS[1], lid = '#' + C(skin).multiplyScalar(0.8).getHexString(), fin = color === 0 ? '#ff6a4d' : '#ffd02e', parts = [
       [new THREE.CapsuleGeometry(0.29, 0.42, 2, 7).rotateZ(Math.PI / 2).translate(-0.12, 0, 0), suit], [new THREE.TorusGeometry(0.28, 0.06, 4, 7).rotateY(Math.PI / 2).translate(-0.02, 0, 0), dark],
       [gem(0.35).translate(0.5, 0.1, 0), skin], [new THREE.SphereGeometry(0.4, 8, 4, 0, Math.PI * 2, 0, 1.5).rotateZ(0.65).translate(0.46, 0.12, 0), suit],
       [new THREE.CapsuleGeometry(0.16, 0.5, 1, 6).rotateZ(Math.PI / 2).translate(-0.12, 0.36, 0.14), '#dfe7f2'], [new THREE.CapsuleGeometry(0.16, 0.5, 1, 6).rotateZ(Math.PI / 2).translate(-0.12, 0.36, -0.14), '#dfe7f2']], eyes = [], lids = [];
     for (const s of [-1, 1]) {
       eyes.push([gem(0.11).translate(0.74, 0.14, s * 0.15), '#ffffff'], [gem(0.06).translate(0.82, 0.14, s * 0.15), '#16304f']);
-      lids.push([gem(0.115).translate(0.74, 0.13, s * 0.15), '#f0bd92'], [new THREE.BoxGeometry(0.05, 0.035, 0.17).translate(0.845, 0.1, s * 0.15), '#5a3a3a']);
+      lids.push([gem(0.115).translate(0.74, 0.13, s * 0.15), lid], [new THREE.BoxGeometry(0.05, 0.035, 0.17).translate(0.845, 0.1, s * 0.15), '#5a3a3a']);
     }
-    const man = new THREE.Group(), body = new THREE.Group(), o = { man, body, face: 0, flip: 0, rolled: 0, legs: 0, fast: 0, next: 0, color, key: `${color}|${hat}|${pat}` };
+    const man = new THREE.Group(), body = new THREE.Group(), o = { man, body, face: 0, flip: 0, rolled: 0, legs: 0, fast: 0, next: 0, color, key: looksOf({ color, hat, suit: pat, skin: tone }) };
     parts.push(...this.hat(hat), ...this.pattern(pat, suit)); man.add(body); body.add(new THREE.Mesh(paint(parts), this.mat));
     o.eyes = new THREE.Mesh(paint(eyes), this.mat); o.lids = new THREE.Mesh(paint(lids), this.mat); body.add(o.eyes, o.lids);
     const leg = paint([[new THREE.CapsuleGeometry(0.11, 0.36, 1, 5).rotateZ(Math.PI / 2).translate(-0.22, 0, 0), suit], [new THREE.CylinderGeometry(0.34, 0.12, 0.56, 4, 1).rotateY(Math.PI / 4).scale(0.35, 1, 1).rotateZ(Math.PI / 2).translate(-0.72, 0, 0), fin]]);
@@ -357,7 +358,7 @@ export class SeaView {
 
   /** `w`: { focus: {x, y, vx, vy}, divers: [...], pearls: [[id, x, y, state]], lamp: whether we light our own way, mark: {x, y, age}, whale: seconds or -1 } */
   draw(w, dt, t) {
-    for (const [id, o] of this.divers) { const s = w.divers.find((d) => d.id === id); if (!s || `${s.color}|${s.hat}|${s.suit}` !== o.key) { this.scene.remove(o.man); this.divers.delete(id); } }
+    for (const [id, o] of this.divers) { const s = w.divers.find((d) => d.id === id); if (!s || looksOf(s) !== o.key) { this.scene.remove(o.man); this.divers.delete(id); } }
     let drones = 0, beam = null; const f = w.focus;
     for (const s of w.divers) {
       if (!this.divers.has(s.id)) this.divers.set(s.id, this.diver(s));

@@ -2,6 +2,7 @@
 // server decides about everything people share: air, pearls, who is asleep, who carries whom, and the end.
 import { SEA, BUBBLERS, JELLIES, jellyAt, shuffled, clear, setSea, goodSea, reachable, space, hull, map, CABIN, DOWN } from '../shared/sea.js';
 import { pickTimes } from '../shared/pick.js';
+import { SKINS } from '../shared/looks.js';
 import { Gear } from './gear.js';
 import { GRAB } from '../shared/shop.js';
 import { Octopus } from './octopus.js';
@@ -27,16 +28,16 @@ export class Dive {
   get here() { return [...this.players.values()].filter((p) => p.online); }
   get tank() { return Math.max(R.TANK_MIN, R.TANK - R.TANK_LESS * (this.layer - 1)) * (1 + 0.18 * (this.gear.up.tank || 0)); }
 
-  add({ name, color, hat, suit }) {
+  add({ name, color, ...look }) {
     if (this.players.size >= 8) return null;
-    const p = { id: this.nextId++, name, color: this.freeColor(color), online: true, offT: 0, n: 0, w: 0, bag: [], ...this.clothes({ hat, suit }) };
+    const p = { id: this.nextId++, name, color: this.freeColor(color), online: true, offT: 0, n: 0, w: 0, bag: [], ...this.clothes(look) };
     this.players.set(p.id, p); this.place(p);
     if (this.phase === 'dive') this.sub += 1;
     this.emit('roster'); return p;
   }
-  clothes({ hat, suit }) { const ok = (v, n) => (Number.isInteger(v) && v >= 0 && v < n ? v : 0); return { hat: ok(hat, HATS), suit: ok(suit, SUITS) }; }
-  /** Another name, colour, hat or pattern. */
-  dress(p, { name, color, hat, suit }) { p.color = -1; Object.assign(p, { name, color: this.freeColor(color), ...this.clothes({ hat, suit }) }); this.emit('roster'); }
+  clothes({ hat, suit, skin }) { const ok = (v, n, or = 0) => (Number.isInteger(v) && v >= 0 && v < n ? v : or); return { hat: ok(hat, HATS), suit: ok(suit, SUITS), skin: ok(skin, SKINS.length, 1) }; }
+  /** Another name, colour, hat, pattern or skin tone. */
+  dress(p, { name, color, ...look }) { p.color = -1; Object.assign(p, { name, color: this.freeColor(color), ...this.clothes(look) }); this.emit('roster'); }
   freeColor(want) { const used = new Set([...this.players.values()].map((p) => p.color)), c = Number.isInteger(want) && want >= 0 && want < 8 ? want : 0; for (let i = 0; i < 8; i++) if (!used.has((c + i) % 8)) return (c + i) % 8; return c; }
   remove(id) { const p = this.players.get(id); if (!p) return; if (p.grip) this.octo.letGo(); this.letGo(p); this.drop(p); this.players.delete(id); this.emit('roster'); }
   /** Everybody starts next to the submarine, awake and with a full tank. */
@@ -213,7 +214,7 @@ export class Dive {
     if ((this.baby ? this.baby.home : this.going) && all.every((p) => p.st === 'sub' || p.st === 'in' || (this.baby && p.st === 'swim' && hull(p.x, p.y) < R.HOME))) { this.won = !!this.baby; for (const p of all) this.gear.bank(p); this.go(this.won ? 'whale' : 'down'); }
   }
 
-  full() { return { t: 'full', phase: this.phase, layer: this.layer, best: this.best, why: this.why, saves: this.saves, won: this.won, picks: this.picks, map: [this.kind, this.seed], divers: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, hat: p.hat, suit: p.suit, online: p.online })) }; }
+  full() { return { t: 'full', phase: this.phase, layer: this.layer, best: this.best, why: this.why, saves: this.saves, won: this.won, picks: this.picks, map: [this.kind, this.seed], divers: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, hat: p.hat, suit: p.suit, skin: p.skin, online: p.online })) }; }
   snap() {
     const r = (v, k = 100) => Math.round(v * k) / k;
     return { t: 's', ph: this.phase, pt: r(this.phaseT), l: this.layer, sub: r(this.sub), tank: this.tank,

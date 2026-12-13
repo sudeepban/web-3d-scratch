@@ -143,7 +143,7 @@ test('The Deep: ten layers, the reef first, never the same twice in a row, and t
 
 test('The Deep: hats and patterns, and changing them later', () => {
   const [d, a, b] = team(2, false); assert.deepEqual([a.hat, a.suit], [0, 0]); d.dress(a, { name: 'Ada', color: 4, hat: 3, suit: 2 }); assert.deepEqual([a.name, a.color, a.hat, a.suit], ['Ada', 4, 3, 2]);
-  d.dress(b, { name: 'B', color: 5, hat: 99, suit: 'x' }); assert.deepEqual([b.hat, b.suit], [0, 0]); d.dress(b, { name: 'B', color: 4, hat: 1 }); assert.notEqual(b.color, 4, 'that colour is taken'); assert.equal(d.full().divers[0].hat, 3);
+  d.dress(b, { name: 'B', color: 5, hat: 99, suit: 'x' }); assert.deepEqual([b.hat, b.suit], [0, 0]); d.dress(b, { name: 'B', color: 4, hat: 1 }); assert.notEqual(b.color, 4, 'that colour is taken'); assert.equal(d.full().divers[0].hat, 3); assert.equal(a.skin, 1); d.dress(a, { name: 'Ada', color: 4, skin: 6 }); assert.equal(d.full().divers[0].skin, 6); d.dress(a, { name: 'Ada', color: 4, skin: 99 }); assert.equal(a.skin, 1);
 });
 
 test('The Deep: the octopus hunts, grabs, and lets go when a friend whooshes into it', () => {

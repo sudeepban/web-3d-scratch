@@ -10,6 +10,7 @@ import { FEEL, SWIM, TOW, diver, swim, settle } from '../shared/swim.js';
 import { mamaAt, pickTimes, seat } from '../shared/pick.js';
 import { BAG, FINS, GRAB, MATS, SHOP, enough, next, price } from '../shared/shop.js';
 import { Awake } from '../shared/awake.js';
+import { SKINS } from '../shared/looks.js';
 import { SeaView } from './view.js';
 
 const $ = (id) => document.getElementById(id), el = (tag, cls = '', text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
@@ -118,14 +119,15 @@ const paintColors = () => [...$('colors').children].forEach((b, i) => b.setAttri
 COLORS.forEach((c, i) => { const b = el('button'); b.type = 'button'; b.style.setProperty('--c', c); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', COLOR_NAMES[i].split(',')[0]); b.onclick = () => { color = i; paintColors(); dressed(); }; $('colors').append(b); }); paintColors();
 $('name').value = keep.get('name') || '';
 // hats and patterns, with a picture of your diver
-let hat = Number(keep.get('deepHat')) || 0, suit = Number(keep.get('deepSuit')) || 0, editing = false;
+let hat = Number(keep.get('deepHat')) || 0, suit = Number(keep.get('deepSuit')) || 0, skin = Number(keep.get('deepSkin') ?? 1), editing = false;
 const picks = (id, list, get, set) => { const paint = () => [...$(id).children].forEach((b, i) => b.setAttribute('aria-checked', i === get())); list.forEach(([label, name], i) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', name); b.onclick = () => { set(i); paint(); dressed(); }; $(id).append(b); }); paint(); };
-const dressed = () => view.portrait({ color, hat, suit }, $('me'));
+const dressed = () => view.portrait({ color, hat, suit, skin }, $('me'));
+picks('skins', SKINS.map((c, i) => ['', `Skin tone ${i + 1} of ${SKINS.length}`]), () => skin, (v) => { skin = v; }); SKINS.forEach((c, i) => $('skins').children[i].style.setProperty('--c', c));
 picks('suits', [['Plain', 'Plain suit'], ['Stripes', 'Striped suit'], ['Orca', 'Suit like an orca'], ['Dots', 'Suit with dots'], ['Star', 'Suit with a star']], () => suit, (v) => { suit = v; });
 picks('hats', [['🚫', 'No hat'], ['👑', 'Crown'], ['🎩', 'Top hat'], ['🥳', 'Party hat'], ['🐰', 'Bunny ears'], ['🌼', 'Flower'], ['🪓', 'Viking helmet'], ['🚁', 'Propeller cap'], ['🏴‍☠️', 'Pirate hat'], ['🦈', 'Shark fin']], () => hat, (v) => { hat = v; }); dressed();
-const profile = () => ({ name: $('name').value.trim() || 'Diver', color, hat, suit }), join = () => net.join(profile());
+const profile = () => ({ name: $('name').value.trim() || 'Diver', color, hat, suit, skin }), join = () => net.join(profile());
 $('lookBtn').onclick = () => { editing = true; const d = G.full?.divers.find((o) => o.id === G.id); if (d) { color = d.color; paintColors(); dressed(); } $('in').textContent = 'Ready'; }; $('join').addEventListener('keydown', (e) => e.stopPropagation()); $('join').addEventListener('keyup', (e) => e.stopPropagation());
-$('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); keep.set('deepHat', hat); keep.set('deepSuit', suit); $('name').blur(); if (editing) { editing = false; net.profile = profile(); net.send({ t: 'look', ...net.profile }); } else join(); if (touch) goFull(); };
+$('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); keep.set('deepHat', hat); keep.set('deepSuit', suit); keep.set('deepSkin', skin); $('name').blur(); if (editing) { editing = false; net.profile = profile(); net.send({ t: 'look', ...net.profile }); } else join(); if (touch) goFull(); };
 if (!TV && keep.get('deepIn')) join(); // the page was closed for a moment
 // full screen: the button, and by itself on a phone when you jump in. Not every phone can do it (an iPhone can't)
 const touch = matchMedia('(pointer: coarse)').matches, isFull = () => !!document.fullscreenElement;
@@ -259,10 +261,10 @@ function frame(now) {
   const age = Math.min(0.25, (now - G.at) / 1000), list = [], angleOf = (id) => (id === G.id ? me.a : others.get(id)?.a ?? 0);
   for (const o of others.values()) {
     const f = G.full?.divers.find((d) => d.id === o.i); if (!f) continue;
-    if (o.i === G.id) { o.sx = x; o.sy = y; list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, st, x, y, vx: me.vx, vy: me.vy, a: me.a, effort: st === 'swim' ? effort : 0, charge, asleep: st === 'out', held: grip, tow: st === 'out' && o.b ? angleOf(o.b) : undefined }); continue; }
+    if (o.i === G.id) { o.sx = x; o.sy = y; list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, skin: f.skin, st, x, y, vx: me.vx, vy: me.vy, a: me.a, effort: st === 'swim' ? effort : 0, charge, asleep: st === 'out', held: grip, tow: st === 'out' && o.b ? angleOf(o.b) : undefined }); continue; }
     const c = o.b && others.get(o.b), ca = c && (c.i === G.id ? me.a : c.a), gx = c ? c.sx - Math.cos(ca) * TOW : o.x + o.vx * age, gy = c ? c.sy - Math.sin(ca) * TOW - 0.15 : o.y + o.vy * age, q = 1 - Math.exp(-(c ? 10 : 13) * dt);
     o.sx += (gx - o.sx) * q; o.sy += (gy - o.sy) * q;
-    list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, st: o.s, x: o.sx, y: o.sy, vx: o.vx, vy: o.vy, a: o.a, effort: Math.min(1, Math.hypot(o.vx, o.vy) / 5), charge: o.q, asleep: o.s === 'out', held: !!o.k, tow: c ? ca : undefined });
+    list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, skin: f.skin, st: o.s, x: o.sx, y: o.sy, vx: o.vx, vy: o.vy, a: o.a, effort: Math.min(1, Math.hypot(o.vx, o.vy) / 5), charge: o.q, asleep: o.s === 'out', held: !!o.k, tow: c ? ca : undefined });
   }
   for (const d of list) { const g = d.id === G.id ? giving : others.get(d.id).g; d.giveTo = g ? list.find((o) => o.id === g) : null; }
   if (whale >= 0) list.forEach((d, i) => { const up = Math.min(1, Math.max(0, (whale - 5.4) / 4.2)); Object.assign(d, { st: whale < 3 ? 'sub' : 'swim', asleep: whale < 7.5, x: SEA.sub.x - 9 + i * 1.1 + (i > 2 ? 13.5 : 0), y: SEA.sub.y - (i > 2 ? 2.2 : 3.8) + up * up * 15, vx: 0, vy: 0, effort: 0 }); });
