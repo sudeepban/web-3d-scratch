@@ -109,9 +109,14 @@ picks('suits', [['Plain', 'Plain suit'], ['Stripes', 'Striped suit'], ['Orca', '
 picks('hats', [['🚫', 'No hat'], ['👑', 'Crown'], ['🎩', 'Top hat'], ['🥳', 'Party hat'], ['🐰', 'Bunny ears'], ['🌼', 'Flower'], ['🪓', 'Viking helmet'], ['🚁', 'Propeller cap'], ['🏴‍☠️', 'Pirate hat'], ['🦈', 'Shark fin']], () => hat, (v) => { hat = v; }); dressed();
 const profile = () => ({ name: $('name').value.trim() || 'Diver', color, hat, suit }), join = () => net.join(profile());
 $('lookBtn').onclick = () => { editing = true; const d = G.full?.divers.find((o) => o.id === G.id); if (d) { color = d.color; paintColors(); dressed(); } $('in').textContent = 'Ready'; }; $('join').addEventListener('keydown', (e) => e.stopPropagation()); $('join').addEventListener('keyup', (e) => e.stopPropagation());
-$('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); keep.set('deepHat', hat); keep.set('deepSuit', suit); $('name').blur(); if (editing) { editing = false; net.profile = profile(); net.send({ t: 'look', ...net.profile }); } else join(); };
+$('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); keep.set('deepHat', hat); keep.set('deepSuit', suit); $('name').blur(); if (editing) { editing = false; net.profile = profile(); net.send({ t: 'look', ...net.profile }); } else join(); if (touch) goFull(); };
 if (!TV && keep.get('deepIn')) join(); // the page was closed for a moment
-$('start').onclick = $('again').onclick = () => net.send({ t: 'start' });
+// full screen: the button, and by itself on a phone when you jump in. Not every phone can do it (an iPhone can't)
+const touch = matchMedia('(pointer: coarse)').matches, isFull = () => !!document.fullscreenElement;
+async function goFull() { if (!document.fullscreenEnabled || isFull()) return; try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* the game works without it too */ } }
+$('fs').hidden = !document.fullscreenEnabled; $('fs').onclick = () => (isFull() ? document.exitFullscreen() : goFull());
+document.addEventListener('fullscreenchange', () => $('fs').setAttribute('aria-label', isFull() ? 'Leave full screen' : 'Full screen'));
+$('start').onclick = $('again').onclick = () => { if (touch) goFull(); net.send({ t: 'start' }); };
 // "We are in a game": a new version of the game waits until this is not ticked any more
 const holds = [...document.querySelectorAll('.hold input')]; 
 for (const b of holds) b.onchange = () => net.send({ t: 'hold', on: b.checked });
