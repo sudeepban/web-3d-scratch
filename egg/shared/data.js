@@ -5,9 +5,9 @@ export const ROLES = {
   guardian: { icon: '🛡️', name: 'Guardian', skill: 'Bubble', cd: 16, text: 'A bubble for 4.5 seconds: nothing inside can be hurt, not even the egg.' },
   mender: { icon: '💚', name: 'Mender', skill: 'Warm song', cd: 20, text: 'Heals the egg by 8, and every bird nearby by one heart. (The egg listens once every 8 seconds.)' },
   stomper: { icon: '💥', name: 'Stomper', skill: 'Big stomp', cd: 10, text: 'Slams the ground: 4 damage to everything around, and sends it flying.' },
-  scout: { icon: '🌬️', name: 'Scout', skill: 'Tailwind', cd: 15, text: 'The whole flock runs 40% faster for 4 seconds, even with the egg.' },
-  catcher: { icon: '🪝', name: 'Catcher', skill: 'Come here!', cd: 11, text: 'The egg flies into your wings from up to 16 metres, even out of a thief\'s paws.' },
-  singer: { icon: '🎵', name: 'Singer', skill: 'Lullaby', cd: 17, text: 'Every enemy nearby falls asleep for 3.5 seconds.' },
+  scout: { icon: '🌬️', name: 'Scout', skill: 'Tailwind', cd: 12, text: 'A gust does 3 damage to everything near you and blows it away, and the whole flock runs 40% faster for 5 seconds, even with the egg.' },
+  catcher: { icon: '🪝', name: 'Catcher', skill: 'Come here!', cd: 9, text: 'The egg flies into your wings from up to 16 metres, even out of a thief\'s paws, and lands with a bump of 6 damage. If a bird is carrying it, it just goes bump.' },
+  singer: { icon: '🎵', name: 'Singer', skill: 'Lullaby', cd: 15, text: 'Every enemy nearby falls asleep for 4 seconds, and takes 30% more damage while it dreams.' },
 };
 
 // Bird powers: everyone picks their own after each island. The same one can be taken again, up to `max`
@@ -55,6 +55,19 @@ export const PERKS = {
   rocket: { icon: '🚀', name: 'Feather rocket', rare: 2, max: 2, text: 'A dash from the golden end of your bar: nothing can hurt you on the way, and it ends with a bang of 8 damage.' },
   dizzy: { icon: '💫', name: 'Dizzy dodge', rare: 2, max: 2, text: 'A perfect dodge makes every enemy near you dizzy for 1 second, even a boss.' },
   encore: { icon: '🔁', name: 'Encore', rare: 2, max: 1, text: 'Your skill happens twice.' },
+  // two for every role's own skill; only birds with that role are offered them
+  bubble: { icon: '🫧', name: 'Bigger bubble', role: 'guardian', rare: 0, max: 3, text: 'Your bubble is 20% bigger and lasts 1 second longer.', top: 'Birds inside get half a heart back every second.' },
+  pop: { icon: '🎈', name: 'Big pop', role: 'guardian', rare: 1, max: 2, text: 'When your bubble pops, it does 8 damage to everything around it.' },
+  song: { icon: '🎶', name: 'Stronger song', role: 'mender', rare: 0, max: 3, text: 'Your song heals the egg by 4 more and reaches 2 metres further.', top: 'It heals every bird by two hearts.' },
+  rally: { icon: '🎺', name: 'Wake-up song', role: 'mender', rare: 1, max: 1, text: 'Your song brings ghost chicks near you straight back.' },
+  quake: { icon: '🌋', name: 'Earthquake', role: 'stomper', rare: 0, max: 3, text: 'Your stomp does 3 more damage and reaches 25% further.', top: 'The ground shakes a second time, even wider.' },
+  daze: { icon: '🥴', name: 'Shaky ground', role: 'stomper', rare: 1, max: 2, text: 'Whatever your stomp hits is dizzy for 1 second, even a boss.' },
+  gale: { icon: '🍃', name: 'Stronger wind', role: 'scout', rare: 0, max: 3, text: 'Your wind is 10% faster and lasts 1 second longer.', top: 'The gust reaches twice as far and does 6 more damage.' },
+  kite: { icon: '🪁', name: 'Kite tail', role: 'scout', rare: 1, max: 1, text: 'In your wind, everybody\'s dash is ready twice as fast.' },
+  line: { icon: '🎣', name: 'Longer line', role: 'catcher', rare: 0, max: 3, text: 'You can call the egg from 5 metres further, and it heals by 2 when it arrives.', top: 'It does 8 damage to everything on its way.' },
+  grand: { icon: '🧨', name: 'Grand catch', role: 'catcher', rare: 1, max: 2, text: 'The bump of the egg does 8 more damage.' },
+  lull: { icon: '🌙', name: 'Deep sleep', role: 'singer', rare: 0, max: 3, text: 'Enemies sleep 1 second longer, and your lullaby reaches 20% further.', top: 'Sleeping enemies take double damage.' },
+  mare: { icon: '🦇', name: 'Nightmare', role: 'singer', rare: 1, max: 2, text: 'Enemies that you sing to sleep take 2 damage a second.' },
 };
 export const RARITY = ['Common', 'Rare', 'Legendary'];
 
@@ -135,7 +148,7 @@ export const ISLANDS = {
   trail: { icon: '🥾', name: 'Trail', from: 1, goal: 'Carry the egg to the nest', text: 'Carry the egg to the nest at the far end.' },
   guard: { icon: '🪺', name: 'Last stand', from: 2, egg: true, goal: 'Keep the egg in the nest', text: 'Keep the egg in the nest while they come from everywhere.' },
   hunt: { icon: '🥊', name: 'Bonk party', from: 3, goal: 'Beat them all', text: 'Beat enough enemies before they get to the egg.' },
-  toss: { icon: '🤾', name: 'Egg toss', from: 3, goal: 'Throw the egg to each other', text: 'Throw the egg from bird to bird, far and often. Hold it too long or drop it, and you lose some.' },
+  toss: { icon: '🤾', name: 'Egg toss', from: 3, goal: 'Throw the egg to each other', text: 'Throw the egg from bird to bird, again and again. Hold it too long or drop it, and you lose one.' },
   hop: { icon: '🐇', name: 'Runaway nest', from: 3, egg: true, goal: 'Follow the nest', text: 'The nest keeps jumping to another island. Bring the egg to it every time.' },
   danger: { icon: '💀', name: 'Danger trail', from: 5, egg: true, rare: true, goal: 'Beat the champion, then bring the egg home', text: 'A trail with a champion on it. Beat it to open the nest.' },
   crumble: { icon: '🏃', name: 'Crumbling trail', from: 4, goal: 'Run! The islands are falling', text: 'The islands fall down behind you. Run for the nest!' },
@@ -164,12 +177,18 @@ export const GIFTS = {
   tough: { icon: '🥚', name: 'Harden the shell', text: 'The egg can have 30 more health, and heals by 30.' },
   train: { icon: '🥋', name: 'Training camp', text: 'Everybody picks one extra bird power.' },
 };
+// `grand` ones are worth saving up for. A market has three of each.
 export const GOODS = {
-  soup: { icon: '🍲', name: 'Egg soup', price: 18, text: 'Heals the egg by 30. No eggs inside, promise.' },
-  cake: { icon: '🍰', name: 'Seed cake', price: 12, text: 'Everybody gets all their hearts back.' },
-  book: { icon: '📘', name: 'Book of tricks', price: 34, text: 'Everybody picks one extra bird power.' },
-  charm: { icon: '🔮', name: 'Egg charm', price: 40, text: 'Vote for one extra egg power.' },
-  bell: { icon: '🔔', name: 'Lucky bell', price: 22, text: 'Better cards for the rest of the run.' },
+  soup: { icon: '🍲', name: 'Egg soup', price: 45, text: 'Heals the egg by 40. No eggs inside, promise.' },
+  cake: { icon: '🍰', name: 'Seed cake', price: 35, text: 'Everybody gets all their hearts back.' },
+  book: { icon: '📘', name: 'Book of tricks', price: 90, text: 'Everybody picks one extra bird power.' },
+  charm: { icon: '🔮', name: 'Egg charm', price: 100, text: 'Vote for one extra egg power.' },
+  bell: { icon: '🔔', name: 'Lucky bell', price: 70, text: 'Better cards for the rest of the run.' },
+  chest: { icon: '🧰', name: 'Treasure chest', price: 200, grand: true, text: 'Everybody picks one extra bird power, and one of the three cards is always legendary.' },
+  dragon: { icon: '🐲', name: 'Dragon shell', price: 220, grand: true, text: 'The egg can have 150 more health, and is completely healed.' },
+  spare: { icon: '🧺', name: 'Spare egg', price: 280, grand: true, text: 'If the egg breaks, a spare one takes its place with full health. Works once.' },
+  mystery: { icon: '🎁', name: 'Mystery bird', price: 320, grand: true, text: 'A surprise bird hatches right here and stays with you for the rest of the run.' },
+  star: { icon: '🌠', name: 'Fallen star', price: 450, grand: true, text: 'Vote for a super power right now, without hatching an egg.' },
 };
 
 export const LEVELS = {

@@ -9,6 +9,9 @@ function pickVoice() {
 }
 /** Can this device speak right now? Browsers only allow it after a first tap. */
 export const canTalk = () => !isMuted() && !document.hidden && !!navigator.userActivation?.hasBeenActive && !!pickVoice();
+let awake = false;
+/** iPhones and iPads only let a page speak later if it first spoke during a tap. Call this from a tap. */
+export function wakeVoice() { if (awake || !synth || isMuted()) return; awake = true; if (synth.speaking) return; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
 export function setVoice(v) { on = v; if (!on) hush(); }
 export function hush() { synth?.cancel(); quiet(false); }
 export function hideBird() { clearTimeout(hideT); box.hidden = true; hush(); }

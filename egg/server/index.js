@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Run } from './run.js';
 import { Caller } from './caller.js';
 import { loadSave, writeSave } from './save.js';
-import { ROOT, serve, send, num, cleanName, speaker, ticker } from '../../server/web.js';
+import { ROOT, serve, send, num, cleanName, chorus, ticker } from '../../server/web.js';
 
 const TICK = 1 / 30, EGG = path.join(ROOT, 'egg');
 const FILE = process.env.EGG_SAVE || path.join(EGG, 'progress.json');
@@ -16,7 +16,7 @@ if (!save.eggs) run.setLevel('chick'); // gentle until the flock has hatched its
 const bird = new Caller(run);
 const clients = new Set(), tokens = new Map(); // reconnect token -> player id
 const full = () => ({ ...run.full(), found: save.found });
-const chooseVoice = speaker(clients, { plays: (c) => run.players.get(c.player)?.online });
+const chooseVoice = chorus(clients, { plays: (c) => run.players.get(c.player)?.online });
 
 function onMessage(c, m) {
   const p = c.player && run.players.get(c.player), lobby = run.phase === 'lobby';
@@ -58,7 +58,7 @@ function onMessage(c, m) {
     case 'dev': c.tv = !!m.tv; c.talk = !!m.talk; chooseVoice(); break;
     case 'lobby': run.toLobby(); break;
     case 'giveup': if (p) run.giveUp(p); break;
-    case 'leave': if (p) { c.player = 0; run.remove(p.id); } break;
+    case 'leave': if (p) { c.player = 0; run.remove(p.id); chooseVoice(); } break;
   }
 }
 function onConnection(ws) {

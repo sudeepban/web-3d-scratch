@@ -2,7 +2,7 @@
 // arrives and `step` while it plays; an island is over when it calls run.clear(). `have` of `need` is the
 // progress everybody sees at the top of the screen.
 import { ISLANDS, ENEMIES, AFFIXES, TEN, ageOf, biomeOf, BIOMES } from '../shared/data.js';
-import { groundAt, clampTo, offThings, sink } from '../shared/sim.js';
+import { groundAt, clampTo, offThings, sink, TOSS_FAR } from '../shared/sim.js';
 import { spotOn } from '../shared/world.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -18,7 +18,7 @@ export function plan(age, rnd) {
   const ok = (k, n) => ISLANDS[k].from <= n, one = (a) => a[Math.floor(rnd() * a.length)];
   let best = null;
   for (let tries = 0; tries < 400 && !best; tries++) {
-    const head = age ? [] : ['trail', 'guard', one(['hunt', 'toss'])], run = [one(['hop', 'heist']), 'crumble', 'danger'], quiet = one(['spring', 'market']), nine = ['trail', ...run, 'guard', one(['guard', 'sunbeam']), 'boss', quiet, age > 1 && rnd() < 0.5 ? 'boss' : one(GAMES)];
+    const head = age ? [] : ['trail', 'guard', one(['hunt', 'toss'])], run = [one(['hop', 'heist']), 'crumble', 'danger'], quiet = rnd() < 0.7 ? 'market' : 'spring', nine = ['trail', ...run, 'guard', one(['guard', 'sunbeam']), 'boss', quiet, age > 1 && rnd() < 0.5 ? 'boss' : one(GAMES)];
     const list = [...head, ...shuffle(age ? nine : [...run, one(['sunbeam', 'stones']), 'boss', quiet]), 'hatch'];
     const rest = (k) => ISLANDS[k].rest;
     if (list.every((k, i) => ok(k, first + i) && k !== list[i - 1] && !(rest(k) && (i === 0 || (i > 0 && rest(list[i - 1])))))) best = list;
@@ -90,7 +90,7 @@ const travel = {
   start(run) { trailPacks(run, run.world.end); },
   step(run, dt) { packs(run); dawdle(run, dt); if (run.world.goalOpen && inNest(run)) run.clear(); },
 };
-export const TOSS_HOLD = 5;
+export const TOSS_HOLD = 8;
 export const ISLE = {
   trail: travel,
   danger: {
@@ -132,26 +132,26 @@ export const ISLE = {
     },
   },
   hunt: {
-    start(run) { run.need = Math.round((10 + run.crowd * 5) * by(run.world.size, 0.8, 1, 1.3, 1.6) * (1 + Math.min(1.2, run.stage * 0.03))); run.waveT = 1.5; run.nth = 0; },
+    start(run) { run.need = Math.round((8 + run.crowd * 3.5) * by(run.world.size, 0.8, 1, 1.3, 1.6) * (1 + Math.min(1.2, run.stage * 0.03))); run.waveT = 1.5; run.nth = 0; },
     beaten(run) { run.have++; },
     step(run, dt) {
       if (run.have >= run.need) return run.clear();
       if (!run.awake) run.waveT = Math.min(run.waveT, 0.5);
-      if (run.have >= run.need / 2 && !run.halfway) { run.halfway = true; run.emit('champion', {}); for (let k = 0; k < 1 + Math.floor(run.stage / 12); k++) run.spawn(champion(run, k), run.quietSpot(run.edgeIsland())); }
-      if (run.waveT <= dt && run.awake < run.cap && ++run.nth % 3 === 0) run.spawn(champion(run, 1), run.quietSpot(run.edgeIsland())); // every third wave brings a tough one
-      waves(run, dt, 2.4, 0.42, run.random() < 0.6 ? around(run.world, 0) : []);
+      if (run.have >= run.need / 2 && !run.halfway) { run.halfway = true; run.emit('champion', {}); for (let k = 0; k < 1 + Math.floor(run.stage / 20); k++) run.spawn(champion(run, k), run.quietSpot(run.edgeIsland())); }
+      if (run.waveT <= dt && run.awake < run.cap && ++run.nth % 5 === 0) run.spawn(champion(run, 1), run.quietSpot(run.edgeIsland())); // every fifth wave brings a tough one
+      waves(run, dt, 3, 0.33, run.random() < 0.6 ? around(run.world, 0) : []);
     },
   },
   toss: {
-    start(run) { run.need = Math.round((7 + Math.min(5, run.crowd) * 1.7) * by(run.world.size, 0.85, 1, 1.15, 1.3)); },
-    caught(run, far) { if (far >= 4) { run.have++; run.best = Math.max(run.best || 0, run.have); run.emit('count', { n: run.have }); } else run.emit('short', {}); },
-    dropped(run) { if (run.have > run.best >> 1) { run.have = Math.max(run.best >> 1, run.have - 2); // half of the best so far is safe
+    start(run) { run.need = Math.round((6 + Math.min(5, run.crowd) * 1.5) * by(run.world.size, 0.85, 1, 1.15, 1.3)); },
+    caught(run, far) { if (far >= TOSS_FAR) { run.have++; run.best = Math.max(run.best || 0, run.have); run.emit('count', { n: run.have }); } else run.emit('short', {}); },
+    dropped(run) { if (run.have > run.best >> 1) { run.have = Math.max(run.best >> 1, run.have - 1); // half of the best so far is safe
       run.emit('lost', { n: run.have }); } },
     step(run, dt) {
       if (run.have >= run.need) return run.clear();
       const p = run.players.get(run.egg.holder);
-      if (p && p.heldT > TOSS_HOLD) { p.heldT -= 2; if (run.have > run.best >> 1) { run.have--; run.emit('lost', { n: run.have, slow: p.id }); } }
-      waves(run, dt, 5, 0.2);
+      if (p && p.heldT > TOSS_HOLD) { p.heldT -= 3; if (run.have > run.best >> 1) { run.have--; run.emit('lost', { n: run.have, slow: p.id }); } }
+      waves(run, dt, 6, 0.16);
     },
   },
   hop: {
@@ -216,7 +216,7 @@ export const ISLE = {
     start(run) { run.need = by(run.world.size, 20, 22, 25, 28); run.rainT = 0; run.waveT = 6; },
     step(run, dt) {
       if ((run.have += dt) >= run.need) return run.clear();
-      for (run.rainT -= dt; run.rainT <= 0 && run.have < run.need - 2; run.rainT += 0.32 / (0.6 + run.crowd * 0.35)) { const s = spotOn(run.world, 0, run.random, 0, 0.92), k = run.random(); run.dropLoot(s.x, s.z, k < 0.03 ? 0 : k < 0.13 ? 3 : 1); }
+      for (run.rainT -= dt; run.rainT <= 0 && run.have < run.need - 2; run.rainT += 0.7 / (0.6 + run.crowd * 0.35)) { const s = spotOn(run.world, 0, run.random, 0, 0.92), k = run.random(); run.dropLoot(s.x, s.z, k < 0.03 ? 0 : k < 0.13 ? 3 : 1); }
       if ((run.waveT -= dt) <= 0) { run.waveT = 8; for (let k = 0; k < 1 + run.stage / 12 && run.awake < run.cap; k++) run.spawn('bandit', run.quietSpot(0)); }
     },
   },

@@ -1,5 +1,5 @@
 import './egg.css';
-import { makeBody, stepBody, nodeAt, sink, TUNE, BAR, barAt, aimThrow, throwFar } from '../shared/sim.js';
+import { makeBody, stepBody, nodeAt, sink, TUNE, BAR, TOSS_FAR, barAt, aimThrow, throwFar, dashPath, groundAt } from '../shared/sim.js';
 import { route, wayTo } from '../shared/world.js';
 import { ROLES, PERKS, RARITY, EGG_POWERS, SUPERS, HATCHLINGS, ISLANDS, SIZES, BIOMES, GIFTS, GOODS, LEVELS, BOSSES, ENEMIES, UNLOCKS, TEN, biomeOf, thing, isOpen } from '../shared/data.js';
 import { TABLES } from '../shared/tables.js';
@@ -7,7 +7,7 @@ import { Net, SEAT, renew } from '../../src/net.js';
 import { Controls } from '../../src/controls.js';
 import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { unlock, toggleMute, isMuted, playMusic, buzz } from '../../src/audio.js';
-import { say, setVoice, canTalk, hush, hideBird } from '../../src/bird.js';
+import { say, setVoice, wakeVoice, canTalk, hush, hideBird } from '../../src/bird.js';
 import { EggView } from './view.js';
 import { sfx, SKILL_SOUND } from './sounds.js';
 
@@ -95,7 +95,7 @@ function screens() {
   if (G.phase === 'over' && G.over) drawOver();
   drawSkill(); noteScreen();
 }
-const TITLES = { perk: 'Choose a power for your bird', egg: 'Vote: a power for the egg', super: 'A new egg! Vote for its SUPER POWER', gift: 'A warm spring! Vote for one gift', market: 'Market! Tick what the flock should buy' };
+const TITLES = { perk: 'Choose a power for your bird', egg: 'Vote: a power for the egg', super: 'A new egg! Vote for its SUPER POWER', star: 'A fallen star! Vote for a SUPER POWER', gift: 'A warm spring! Vote for one gift', market: 'Market! Tick what the flock should buy' };
 let lastVote = '';
 /** Puts `kids` into `parent`, but keeps the buttons that are there already: a button that is swapped under your finger loses the tap. */
 function fill(parent, kids) {
@@ -116,18 +116,19 @@ function drawVote() {
   if (key === lastVote) return;
   const fresh = !lastVote || JSON.parse(lastVote)[0].id !== v.id || JSON.stringify(JSON.parse(lastVote)[0].offers) !== JSON.stringify(v.offers); lastVote = key;
   if (fresh) $('choices').replaceChildren();
-  $('voteT').textContent = TITLES[v.kind];
+  $('voteT').textContent = TITLES[v.kind === 'super' && G.type === 'market' ? 'star' : v.kind];
   const at = (G.stage - 1) % TEN, great = v.kind === 'super'; // how far up these ten islands we are; what comes next stays a surprise
   $('climb').replaceChildren(...Array.from({ length: TEN }, (_, i) => el('li', i <= at ? 'done' : i === at + 1 ? 'next' : '', i <= at ? ISLANDS[G.plan[i]]?.icon ?? '✓' : i === TEN - 1 ? '🐣' : i === at + 1 ? '❓' : G.stage - at + i)));
-  $('vote').classList.toggle('great', great);
+  $('vote').classList.toggle('great', great); $('vote').classList.toggle('market', market);
   const options = perk ? (watch ? [] : v.offers?.[G.me] || []) : v.options;
   const of = { perk: PERKS, egg: EGG_POWERS, super: SUPERS, gift: GIFTS, market: GOODS }[v.kind];
   const cards = options.map((k, i) => {
-    const d = of[k], b = el('button', perk ? `rare${d.rare}` : ''), has = market ? (mine || []).includes(k) : mine === k, now = perk ? me()?.perks[k] : great ? G.supers[k] : G.powers[k], two = perk && v.twice?.[G.me] === k;
+    const d = of[k], b = el('button', perk ? `rare${d.rare}` : d.grand ? 'rare2 grand' : ''), has = market ? (mine || []).includes(k) : mine === k, now = perk ? me()?.perks[k] : great ? G.supers[k] : G.powers[k], two = perk && v.twice?.[G.me] === k;
     const picked = perk && mine === k, had = (now || 0) - (picked ? (two ? 2 : 1) : 0), then = had + (two ? 2 : 1); // once picked, it is already in our list
     b.type = 'button'; b.setAttribute('aria-pressed', has); b.style.animationDelay = `${i * 0.07}s`;
     b.append(el('span', 'ic', d.icon), el('strong', '', d.name), el('p', '', d.text));
     if (two) b.append(el('small', 'two', '✨ Two levels at once!'));
+    if (perk && d.role) { b.classList.add('own'); b.append(el('small', 'gain', `${ROLES[d.role].icon} Makes your ${ROLES[d.role].skill} better`)); }
     if (perk) b.append(el('small', '', `${RARITY[d.rare]} · ${d.max === 1 ? 'one level' : had > 0 ? `level ${had} → ${then}` : d.max > 20 ? `level ${then}` : `level ${then} of ${d.max}`}`));
     if (perk && d.top) b.append(el('small', `top ${then >= d.max ? 'now' : ''}`, `${then >= d.max ? '🌟 Now:' : '🌟 Last level:'} ${d.top}`));
     if (v.kind === 'egg') b.append(el('small', '', d.element ? `Hatches into: ${HATCHLINGS[k].name}` : now ? `Level ${now} → ${now + 1}` : ' '));
@@ -216,12 +217,12 @@ $('skill').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPr
 addEventListener('keydown', (e) => { if (e.target.tagName !== 'INPUT' && !e.repeat && ['KeyE', 'KeyQ', 'Enter'].includes(e.code)) skill(); if (e.code === 'Escape' && guide) openGuide(false); });
 function skill() { if (!ctl.enabled || L.ghost) return; L.skillBuf = 0.3; $('skill').classList.add('hit'); setTimeout(() => $('skill').classList.remove('hit'), 90); if (L.cd > 0.3 && G.phase === 'play') buzz(6); }
 
-/** Lets the server pick which single device speaks for The Bird. */
+/** Tells the server whether this device can speak for The Bird. All that play do, unless they are muted. */
 let told = '';
 function tellDevice(again) { const m = { t: 'dev', tv: G.tv && !G.me, talk: canTalk() }, key = JSON.stringify(m); if (key === told && !again) return; told = key; net.send(m); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); else if (!G.me && !G.tv && net.profile) net.join(net.profile); tellDevice(); });
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => tellDevice());
-addEventListener('pointerup', () => setTimeout(tellDevice, 50));
+addEventListener('pointerup', () => { wakeVoice(); setTimeout(tellDevice, 50); });
 document.body.classList.toggle('keys', !touch);
 addEventListener('pointerdown', unlock, { capture: true });
 addEventListener('click', () => { if (!$('hud').hidden) playMusic(true, G.type === 'boss' && G.phase === 'play'); });
@@ -243,7 +244,7 @@ function onMessage(m) {
   else if (m.t === 'full') {
     if (!ready) { pending = m; G.roster = m.roster; G.feathers = m.feathers; G.phase = m.phase; screens(); return; }
     const was = G.phase, changed = JSON.stringify(m.world) !== JSON.stringify(G.world), newWorld = changed && (m.world.id !== G.world?.id || !m.world.id);
-    Object.assign(G, { roster: m.roster, stage: m.stage, type: m.type, size: m.size, plan: m.plan, supers: m.supers, foes: m.foes, record: m.record, level: m.level, bird: m.bird, feathers: m.feathers, seeds: m.seeds, powers: m.powers, vote: m.vote, over: m.over, found: m.found });
+    Object.assign(G, { roster: m.roster, stage: m.stage, type: m.type, size: m.size, plan: m.plan, supers: m.supers, foes: m.foes, record: m.record, level: m.level, bird: m.bird, feathers: m.feathers, seeds: m.seeds, spare: m.spare, powers: m.powers, vote: m.vote, over: m.over, found: m.found });
     if (newWorld) { G.world = m.world; G.snaps = G.snaps.slice(-1); view.setWorld(m.world, m.stage); L.adopt = true; L.hist.clear(); } else if (changed) { G.world = m.world; view.setWorld(m.world, m.stage, true); }
     const there = new Set(m.loot.map((c) => c[0]));
     for (const id of [...view.loot.keys()]) if (!there.has(id)) view.loot.delete(id);
@@ -390,7 +391,7 @@ function drawHud(m, e) {
   if (m.boss) { bb.firstChild.textContent = bossName(); bb.querySelector('u').style.width = `${m.boss * 100}%`; }
   const text = goalLine(m, e);
   if ($('goal').textContent !== text) $('goal').textContent = text;
-  $('goal').hidden = !text; $('seeds').textContent = `🌻 ${m.seeds}`;
+  $('goal').hidden = !text; $('seeds').textContent = `🌻 ${m.seeds}${G.spare ? ' 🧺' : ''}`;
   const key = JSON.stringify([m.ps.map((p) => [p[0], p[5] & 32, p[6], p[7]]), e[0], G.roster.length, G.me]);
   if (key === hudKey) return;
   hudKey = key;
@@ -480,7 +481,7 @@ function onEvent(e) {
     case 'fall': if (mine) { sfx.fall(); buzz([20, 40, 90]); L.adopt = true; toast('Whoops!', 900); } break;
     case 'back': if (mine) { L.adopt = true; G.youT = performance.now() + 1200; } break;
     case 'skill': {
-      const r = ROLES[e.role]; view.ringAt(e.x, e.z, { guardian: '#bff4ff', mender: '#8fe36b', stomper: '#ff8a1f', scout: '#ffffff', catcher: '#ffd02e', singer: '#c9b3ff' }[e.role], e.role === 'stomper' ? 3.6 : 2.4);
+      const r = ROLES[e.role]; view.ringAt(e.x, e.z, { guardian: '#bff4ff', mender: '#8fe36b', stomper: '#ff8a1f', scout: '#ffffff', catcher: '#ffd02e', singer: '#c9b3ff' }[e.role], e.r || 2.4);
       if (e.role === 'stomper') view.jolt(e.x, e.z, 0.5); if (near(e.x, e.z, 20)) sfx[SKILL_SOUND[e.role]](); float(b, `${r.icon} ${r.skill}`, mine ? 'good' : 'small'); if (mine) buzz(45);
       break;
     }
@@ -499,6 +500,8 @@ function onEvent(e) {
     case 'open': G.world.goalOpen = true; if (loud) { banner('The nest is open!', 1600); sfx.crown(); } break;
     case 'hatch': view.hatching = true; view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.confetti(e); view.shake = 0.6; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} It's a ${HATCHLINGS[e.kind].name}!`, 3000, HATCHLINGS[e.kind].text); setTimeout(() => { if (G.phase === 'clear') { banner('🥚 ...and it laid a new egg!', 2600, 'It needs a super power'); sfx.lucky(); view.squish = 0.6; } }, 3100); buzz([60, 40, 60, 40, 120]); } break;
     case 'super': view.boom(egg.x, egg.z, 5, SUPERS[e.id].color); if (loud) { sfx.hatch(); buzz([60, 40, 120]); } break;
+    case 'spare': view.boom(e.x, e.z, 7, '#ffd02e'); view.burst(e.x, 1, e.z, '#ffffff', 50, 8, 10, 2); if (loud) { banner('🧺 The spare egg!', 2400, 'That was close. You do not have another one!'); sfx.hatch(); buzz([80, 40, 160]); } break;
+    case 'mystery': view.confetti(egg); if (loud) { sfx.hatch(); toast(`${HATCHLINGS[e.kind].icon} It is a ${HATCHLINGS[e.kind].name}! ${HATCHLINGS[e.kind].text}`, 4000); } break;
     case 'rebirth': view.boom(e.x, e.z, 7, '#ff7a3c'); view.burst(e.x, 1, e.z, '#ffd02e', 50, 8, 10, 2); if (loud) { banner('🐦‍🔥 Born again!', 2200, 'The Phoenix egg came back. Only once per island!'); sfx.hatch(); buzz([80, 40, 160]); } break;
     case 'sun': view.boom(e.x, e.z, e.r, '#ffe27a'); if (near(e.x, e.z)) sfx.boom(); break;
     case 'loud': view.ringAt(e.x, e.z, '#ffd9a0', 4.5); float(egg, 'HEY!', 'good huge'); if (near(e.x, e.z)) sfx.squawk(); break;
@@ -568,10 +571,13 @@ function drawBar(play) {
   const k = oops && !bar ? 1 : Math.min(1, (bar.t + L.acc) / BAR.TIME), p = oops && !bar ? 1 : barAt(k, L.tune.start);
   box.style.setProperty('--p', p); box.style.setProperty('--c', COLORS[me()?.color ?? 0]); box.style.setProperty('--leg', Math.sin(k * k * 45 + k * 14) * 48);
   box.classList.toggle('gold', p >= BAR.GOLD && !oops); box.classList.toggle('oops', oops && !bar);
-  if (!bar?.hold) return;
-  const b = L.body, h = Math.hypot(ctl.x, ctl.z) > 0.15 ? Math.atan2(ctl.x, ctl.z) : b.h;
+  if (!bar) return;
+  const b = L.body;
+  if (!bar.hold) { const way = dashPath(b, { x: ctl.x, z: ctl.z, pow: p }, G.world, L.tune); if (way) view.aim = { ...way, dash: true, bad: way.fall }; return; }
+  const h = Math.hypot(ctl.x, ctl.z) > 0.15 ? Math.atan2(ctl.x, ctl.z) : b.h;
   const friends = [...states].filter(([id, s]) => id !== G.me && s.flags & 16 && !(s.flags & 33)).map(([id, s]) => ({ x: s.x, z: s.z, id }));
   view.aim = aimThrow(G.world, b.x, b.z, h, throwFar(L.range, p), friends, !!G.powers.homing, L.tune.guard);
+  Object.assign(view.aim, { from: { x: b.x, z: b.z }, bad: !groundAt(G.world, view.aim.x, view.aim.z), near: G.type === 'toss' && Math.hypot(view.aim.x - b.x, view.aim.z - b.z) < TOSS_FAR });
 }
 /** Our bird: run the same physics as the server, right now. */
 function predict(dt) {

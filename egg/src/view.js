@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { View } from '../../src/view.js';
 
-import { groundAt } from '../shared/sim.js';
+import { B, groundAt, throwTime } from '../shared/sim.js';
 import { EGG_POWERS, SUPERS, AFFIXES, BIOMES, biomeOf } from '../shared/data.js';
 
 const MODELS = { boinger: 'Boinger', nibbler: 'Nibbler', hedgehog: 'Hedgehog', crow: 'Crow', frog: 'Frog', bandit: 'Bandit', ram: 'Ram', cloud: 'Grumble', mole: 'Mole', baron: 'Baron', stormclaw: 'Stormclaw' };
@@ -82,7 +82,15 @@ export class EggView extends View {
       fill2.position.y = 0.012; ring2.position.y = 0.02; g.add(disc2, fill2, ring2); g.visible = false; g.renderOrder = 2; this.scene.add(g); return { g, disc: disc2, fill: fill2, ring: ring2 };
     });
     this.sunRay = new THREE.Mesh(this.beam.geometry, this.beam.material.clone()); this.sunRay.visible = false; this.scene.add(this.sunRay);
-    this.aimRing = new THREE.Group(); this.aimRing.add(new THREE.Mesh(ring, glow('#ffffff', 0.95)), new THREE.Mesh(disc, glow('#7fe0ff', 0.4))); this.aimRing.visible = false; this.aimRing.renderOrder = 3; this.scene.add(this.aimRing);
+    // where we will dash (arrows on the ground) or throw (dots through the air), and a target at the end; nothing hides them
+    const top = (m) => { m.depthTest = false; m.fog = false; return m; };
+    this.aimM = top(glow('#ffffff', 1)); this.aimFill = top(glow('#ffffff', 0.45)); this.aimInk = top(glow('#2a2350', 0.75));
+    this.aimRing = new THREE.Group(); this.aimRing.visible = false; this.scene.add(this.aimRing);
+    const part = (g, m, order) => { const o = new THREE.Mesh(g, m); o.renderOrder = order; return o; };
+    this.aimRing.add(part(new THREE.RingGeometry(0.76, 1.08, 40).rotateX(-Math.PI / 2), this.aimInk, 8), part(disc, this.aimFill, 8), part(new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2), this.aimM, 9), part(new THREE.CircleGeometry(0.2, 20).rotateX(-Math.PI / 2), this.aimM, 9));
+    this.aimX = new THREE.Group(); for (const a of [1, -1]) this.aimX.add(part(new THREE.PlaneGeometry(1.5, 0.26).rotateX(-Math.PI / 2).rotateY((a * Math.PI) / 4), this.aimM, 10)); this.aimRing.add(this.aimX);
+    const arrow = new THREE.Shape([[-0.42, -0.3], [0, 0.12], [0.42, -0.3], [0.42, 0.02], [0, 0.44], [-0.42, 0.02]].map(([x, y]) => new THREE.Vector2(x, y))), arrowG = new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2).rotateY(Math.PI), ballG = new THREE.SphereGeometry(0.15, 10, 8);
+    this.aimDots = Array.from({ length: 16 }, () => { const g = new THREE.Group(), a = part(arrowG, this.aimM, 9), back = part(arrowG, this.aimInk, 8), ball = part(ballG, this.aimM, 9), dark = part(ballG, this.aimInk, 8); back.scale.setScalar(1.3); dark.scale.setScalar(1.45); g.add(a, back, ball, dark); g.visible = false; this.scene.add(g); return { g, flat: [a, back], round: [ball, dark] }; });
     this.boltM = glow('#d9f4ff', 1); this.boltG = new THREE.CylinderGeometry(0.13, 0.05, 1, 6, 4).translate(0, 0.5, 0);
     const pos = this.boltG.attributes.position; for (let i = 0; i < pos.count; i++) { const k = Math.round(pos.getY(i) * 4); pos.setX(i, pos.getX(i) + [0, 0.35, -0.3, 0.25, 0][k]); }
     this.bars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, fog: false }), 80);
@@ -176,6 +184,23 @@ export class EggView extends View {
     if (c && b) { this.burst(c.x, 0.5, c.z, c.v ? '#ffd02e' : '#7b7bff', 5, 3); this.squash(by, 1.6); }
   }
   dropZone(id) { this.zones = this.zones.filter((z) => { if (z.id === id) this.scene.remove(z.g); return z.id !== id; }); }
+  /** Blue: here we go. Green: a friend (or the nest) gets it. Orange: too close to count. Red with a cross: into the abyss! */
+  drawAim(aim) {
+    this.aimRing.visible = !!aim; let n = 0;
+    if (aim) {
+      const hit = aim.id || aim.goal, color = aim.bad ? '#ff4d5e' : hit ? '#7dff5c' : aim.near ? '#ffa531' : '#8fe9ff', show = (x, y, z, h) => { const d = this.aimDots[n++]; if (!d) return; d.g.visible = true; d.g.position.set(x, y, z); d.g.rotation.y = h; for (const o of d.flat) o.visible = !!aim.dash; for (const o of d.round) o.visible = !aim.dash; };
+      this.aimM.color.set(aim.bad || hit || aim.near ? color : '#ffffff'); this.aimFill.color.set(color); this.aimX.visible = !!aim.bad;
+      this.aimRing.position.set(aim.x, 0.1, aim.z); this.aimRing.scale.setScalar((hit ? 1.45 : 1.05) + Math.sin(this.t * 12) * 0.05);
+      if (aim.dash) { // arrows that run along the way
+        let left = 1 + (this.t * 2.5) % 0.95; const p = aim.pts;
+        for (let i = 1; i < p.length; i++) { const dx = p[i].x - p[i - 1].x, dz = p[i].z - p[i - 1].z, d = Math.hypot(dx, dz); if (Math.hypot(p[i].x - aim.x, p[i].z - aim.z) < 1.1) break; while (d > 0 && left <= d) { show(p[i - 1].x + (dx / d) * left, 0.1, p[i - 1].z + (dz / d) * left, Math.atan2(dx, dz)); left += 0.95; } left -= d; }
+      } else { // the same curve the egg will fly
+        const { from } = aim, d = Math.hypot(aim.x - from.x, aim.z - from.z), T = throwTime(d), count = Math.min(15, Math.max(4, Math.round(d * 1.2))), vy = (B.GRAVITY * T) / 2 - 1.2 / T;
+        for (let i = 0; i < count; i++) { const k = (i + (this.t * 2) % 1) / count, t = k * T; if (k > 0.1 && d > 2.2 && (1 - k) * d > 0.9) show(from.x + (aim.x - from.x) * k, 1.6 + vy * t - (B.GRAVITY * t * t) / 2, from.z + (aim.z - from.z) * k, 0); }
+      }
+    }
+    for (; n < this.aimDots.length; n++) this.aimDots[n].g.visible = false;
+  }
   addZone({ z: at, x, r, t, line, n }) {
     const z = at;
     const k = this.zoneKit, g = new THREE.Group(), add = (geo, m) => { const o = new THREE.Mesh(geo, m); g.add(o); return o; };
@@ -313,7 +338,7 @@ export class EggView extends View {
       if (on && Math.random() < dt * 5) this.burst(x, 0.4, z, '#ffe27a', 1, r * 0.8, 3, 0.8);
     });
     this.sunRay.visible = !!W?.sunny && !!spots[0]; if (this.sunRay.visible) { this.sunRay.position.set(spots[0][0], 0, spots[0][1]); this.sunRay.scale.set(spots[0][2] / 1.5, 1, spots[0][2] / 1.5); this.sunRay.material.uniforms.a.value = 0.4; }
-    this.aimRing.visible = !!this.aim; if (this.aim) { this.aimRing.position.set(this.aim.x, 0.1, this.aim.z); this.aimRing.scale.setScalar((this.aim.id || this.aim.goal ? 1.25 : 0.95) + Math.sin(this.t * 12) * 0.06); this.aimRing.children[1].material.color.set(this.aim.id || this.aim.goal ? '#8fe36b' : '#7fe0ff'); }
+    this.drawAim(this.aim);
     this.zoneKit.edge.opacity = 0.65 + Math.sin(this.t * 22) * 0.3;
     this.zones = this.zones.filter((z) => {
       const k = (z.age += dt) / z.t;

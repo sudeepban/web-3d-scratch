@@ -8,7 +8,7 @@ import { Caller } from '../egg/server/caller.js';
 import { loadSave, writeSave } from '../egg/server/save.js';
 import { plan, twistsOf } from '../egg/server/islands.js';
 import { buildWorld, route } from '../egg/shared/world.js';
-import { B, BAR, TUNE, makeBody, stepBody, groundAt, aimThrow, barAt, throwFar, sink, nodeAt } from '../egg/shared/sim.js';
+import { B, BAR, TUNE, makeBody, stepBody, groundAt, aimThrow, dashPath, barAt, throwFar, sink, nodeAt } from '../egg/shared/sim.js';
 import { ROLES, PERKS, EGG_POWERS, SUPERS, HATCHLINGS, ENEMIES, AFFIXES, ISLANDS, SIZES, BIOMES, GIFTS, GOODS, LEVELS, UNLOCKS, TEN, HEARTS, EGG_HP, thing, flockPower, foeHealth, foeDamage, foeBudget } from '../egg/shared/data.js';
 import { TABLES, toMarkdown } from '../egg/shared/tables.js';
 
@@ -286,7 +286,8 @@ test('egg: egg powers work', () => {
   t = at('trail', 2, 1); t.run.takeEgg('cuddle'); t.ps[0].hearts = 2; put(t.ps[0], t.e.x, t.e.z); steps(t.run, 7); assert.ok(t.ps[0].hearts > 2);
   t = at('trail', 2, 1); t.run.takeEgg('mossy'); t.e.hp = 50; steps(t.run, 4); assert.ok(t.e.hp > 51);
   t = at('trail', 2, 1); t.run.takeEgg('bouncy'); t.run.lostEgg(); assert.equal(t.e.hp, EGG_HP, 'falling does not hurt a bouncy egg');
-  t.run.takeEgg('golden'); f = t.run.spawn('ram', { x: 0, z: 0 }); t.run.dropSeeds(f); assert.equal([...t.run.loot.values()].reduce((n, c) => n + c.v, 0), ENEMIES.ram.cost * 2);
+  const seeds = (type) => { let n = 0; f = t.run.spawn(type, { x: 0, z: 0 }); for (let i = 0; i < 3000; i++) n += t.run.worth(f); return n / 3000; }, plain = seeds('ram'); assert.ok(plain > 1 && plain < ENEMIES.ram.cost / 2 && seeds('nibbler') < 0.6, 'seeds are precious');
+  t.run.takeEgg('golden'); assert.ok(Math.abs(seeds('ram') / plain - 2) < 0.15);
 });
 
 test('egg: the strongest element decides what hatches, and the newest wins a tie', () => {
@@ -381,6 +382,13 @@ test('egg: the longer the bar, the further a dash and a throw go, and the harder
   const { run, ps: [a, b], e } = at('boss', 1, 2); run.enemies = []; run.world.obstacles = []; put(a, 0, 9); put(b, 0.8, 3); give(run, a); Object.assign(a, { actBuf: 0.2, actPow: 0.5, actDir: { x: 0, z: -1 } }); steps(run, 1.2); assert.equal(e.holder, b.id, 'about right is good enough to reach a friend');
 });
 
+test('egg: the arrows end where the dash really ends, also at trees and over the edge', () => {
+  const land = (o = []) => ({ platforms: [{ x: 0, z: 0, r: 12 }, { x: 0, z: 22.6, r: 8 }], bridges: [], pads: [], obstacles: o, links: [] });
+  const check = (w, from, go, fall) => { const b = makeBody(...from), see = dashPath(b, go, w); assert.equal(b.dashT, 0, 'only looking'); assert.equal(see.fall, fall); stepBody(b, { ...go, dash: true }, DT, w); for (let i = 0; i < 60 && b.y > -0.8; i++) stepBody(b, { x: 0, z: 0 }, DT, w); assert.ok(Math.hypot(see.x - b.x, see.z - b.z) < 0.9, `${see.x},${see.z} and ${b.x},${b.z}`); return see; };
+  const short = check(land(), [0, 0], { x: 0, z: 1, pow: 0 }, false), long = check(land(), [0, 0], { x: 0, z: 1, pow: 1 }, false); assert.ok(long.z > short.z + 3 && long.pts.length > short.pts.length);
+  assert.ok(check(land([{ x: 0, z: 3, r: 0.8 }]), [0, 0], { x: 0, z: 1, pow: 1 }, false).z < 2); check(land(), [10.5, 0], { x: 1, z: 0, pow: 0.8 }, true); check(land(), [0, 11], { x: 0, z: 1, pow: 1 }, false);
+});
+
 test('egg: waiting at the end of the bar makes you dizzy, and costs neither the dash nor the egg', () => {
   const { run, ps: [a, b], e } = at('guard', 1, 2); put(a, 0, 6); a.noCatch = 9; run.events.length = 0; a.oops = true; run.step(DT);
   assert.ok(a.body.stunT > B.OOPS * 0.9); assert.equal(a.body.ch, 1); assert.ok(run.events.some((v) => v.k === 'oops')); steps(run, B.OOPS + 0.1); assert.equal(a.body.stunT, 0);
@@ -405,7 +413,7 @@ test('egg: trails often have one enormous piece of land, full of enemies', () =>
 });
 
 test('egg: in Egg toss a drop and dawdling cost throws, but never more than half of the best', () => {
-  const { run, ps: [a] } = at('toss', 5, 2); run.need = 99; run.have = run.best = 8; give(run, a); a.heldT = 4.9; a.input = { x: 0.2, z: 0 }; steps(run, 0.3); assert.equal(run.have, 7);
+  const { run, ps: [a] } = at('toss', 5, 2); run.need = 99; run.have = run.best = 8; give(run, a); a.heldT = 7.9; a.input = { x: 0.2, z: 0 }; steps(run, 0.3); assert.equal(run.have, 7);
   for (let i = 0; i < 9; i++) { run.egg.holder = 0; run.lostEgg(); } assert.equal(run.have, 4);
 });
 
@@ -413,6 +421,32 @@ test('egg: a falling island takes its bridges along, and the egg comes back on s
   const { run, ps: [a], e } = at('crumble', 8, 1); a.noCatch = 99; Object.assign(e, { x: 0, z: 0, safe: { x: 0, z: 0 } }); run.falls = [{ i: 0, t: 0.1 }, { i: 1, t: 1e9 }];
   const theirs = structuredClone(run.world); steps(run, 0.2); sink(theirs, 0); assert.deepEqual(theirs, run.world, 'every screen comes to the same land'); assert.ok(!groundAt(run.world, 0, 0)); steps(run, 0.4); assert.ok(a.body.y < -0.3, 'the bird falls too');
   steps(run, 4); assert.ok(groundAt(run.world, e.x, e.z) && nodeAt(run.world, e.x, e.z) > 0 && run.phase === 'play', 'the egg was lost');
+});
+
+test('egg: every role has powers of its own that make its skill better, and nobody else is offered them', () => {
+  for (const role of Object.keys(ROLES)) {
+    const list = Object.entries(PERKS).filter(([, d]) => d.role === role).map(([k]) => k); assert.equal(list.length, 2, role);
+    const { run, ps: [a] } = at('trail', 3, 1); a.role = role; const seen = new Set(); let hands = 0;
+    for (let i = 0; i < 400; i++) { const o = run.offer(a, 0); o.forEach((k) => seen.add(k)); if (o.some((k) => PERKS[k].role)) hands++; assert.ok(o.every((k) => !PERKS[k].role || PERKS[k].role === role)); }
+    assert.ok(list.every((k) => seen.has(k))); assert.ok(hands > 100 && hands < 300, `${role}: ${hands} of 400`);
+  }
+  const use = (role, perks, set, sec = 0.1) => { const { run, ps: [a, b], e } = at('toss', 5, 2); run.need = 99; run.enemies = []; run.world.obstacles = []; run.random = () => 0.99; run.egg.hp = 10; Object.assign(a, { role, perks, skillBuf: 0.2, skillCd: 0, noCatch: 9 }); b.noCatch = 99; put(a, 0, 6); put(b, 3, 6); Object.assign(e, { x: 0, z: -6, holder: 0, safe: { x: 0, z: -6 } }); const foe = (x, z) => Object.assign(run.spawn('ram', { x, z }), { hp: 1e4, max: 1e4, stun: 9, doze: false }); const out = set?.({ run, a, b, e, foe }) || {}; steps(run, sec); return { run, a, b, e, ...out, lost: out.f && 1e4 - out.f.hp }; };
+  const far = (x) => ({ foe }) => ({ f: foe(x, 6) });
+  assert.equal(use('stomper', {}, far(5.6)).lost, 0); assert.ok(use('stomper', { quake: 3 }, far(5.6)).lost > 12); const inner = ({ foe }) => ({ f: foe(0, 3.4) }); assert.ok(use('stomper', { quake: 3 }, inner, 1).lost > use('stomper', { quake: 3 }, inner).lost * 1.4, 'a second wave');
+  const dazed = (perks) => use('stomper', perks, ({ foe }) => { const f = foe(3, 6); f.stun = 0; return { f }; }).f.stun; assert.ok(dazed({ daze: 2 }) > 1.7 && dazed({}) < 0.5);
+  const big = use('guardian', { bubble: 3 }, ({ b }) => { b.hearts = 1; }, 4.4); assert.ok(big.run.bubbles[0].t > 2.9 && big.run.bubbles[0].r > 5.5); assert.ok(Math.abs(big.b.hearts - 3.2) < 0.3);
+  assert.equal(use('guardian', {}, far(3), 4.8).lost, 0); assert.ok(use('guardian', { pop: 1 }, far(3), 4.8).lost >= 8);
+  assert.equal(use('mender', {}).e.hp, 18); const sung = use('mender', { song: 3 }, ({ b }) => { b.hearts = 1; }); assert.equal(sung.e.hp, 30); assert.equal(sung.b.hearts, 3);
+  const ghost = ({ b }) => { b.ghost = true; b.reviveT = 0; b.hearts = 0; }; assert.ok(use('mender', {}, ghost).b.ghost); assert.ok(!use('mender', { rally: 1 }, ghost).b.ghost);
+  const wind = (perks) => { const { run, b } = use('scout', perks); return [run.tuneOf(b).SPEED, run.windT, run.tuneOf(b).DASH_CD]; }; const [v, t, cd] = wind({}), [v2, t2] = wind({ gale: 2 }); assert.ok(v2 > v * 1.1 && t2 > t + 1.9); assert.ok(Math.abs(wind({ kite: 1 })[2] - cd / 2) < 0.02); assert.ok(use('scout', {}, far(3)).lost > 0 && use('scout', {}, far(7)).lost === 0 && use('scout', { gale: 3 }, far(7)).lost > 0);
+  const away = ({ a, e }) => { put(a, 0, 8.8); Object.assign(e, { x: 0, z: -8.8 }); }; assert.ok(!use('catcher', {}, away).e.air); assert.ok(use('catcher', { line: 1 }, away).e.air);
+  const home = use('catcher', { line: 1, grand: 1 }, far(2), 2); assert.equal(home.e.holder, home.a.id); assert.ok(home.lost >= 8); assert.equal(home.e.hp, 12);
+  const nap = use('singer', { lull: 3, mare: 1 }, far(4), 2); assert.ok(nap.f.sleep > 4 && nap.lost >= 4); assert.equal(use('singer', {}, far(4), 2).lost, 0); const was = nap.f.hp; nap.run.hit(nap.f, 5, nap.a, {}); const deep = was - nap.f.hp; nap.f.sleep = 0; const then = nap.f.hp; nap.run.hit(nap.f, 5, nap.a, {}); assert.ok(Math.abs(deep / (then - nap.f.hp) - 2) < 1e-6);
+});
+
+test('egg: calling an egg that a friend carries leaves it there, and shoves the enemies around it', () => {
+  const { run, ps: [a, b], e } = at('toss', 5, 2); run.need = 99; run.enemies = []; run.world.obstacles = []; put(a, 0, 6); put(b, 0, -4); give(run, b); const f = Object.assign(run.spawn('ram', { x: 2, z: -4 }), { hp: 1e4, max: 1e4, stun: 9 }); Object.assign(a, { role: 'catcher', perks: {}, skillBuf: 0.2, skillCd: 0 }); steps(run, 0.2);
+  assert.equal(e.holder, b.id); assert.ok(f.hp < 1e4 - 5 && f.x > 2.2); assert.ok(a.skillCd > 8);
 });
 
 test('egg: levelling a power up keeps making it stronger, with something extra at the end', () => {
@@ -438,6 +472,15 @@ test('egg: the market needs more than half, and cannot spend seeds twice', () =>
   run.vote.options = ['soup', 'cake', 'book', 'charm'];
   run.pick(a, 'soup'); assert.equal(run.seeds, GOODS.soup.price); run.pick(b, 'soup'); assert.equal(run.seeds, 0); assert.ok(run.egg.hp >= 69);
   run.pick(a, 'cake'); run.pick(b, 'cake'); assert.deepEqual(run.vote.bought, ['soup']);
+});
+
+test('egg: the market has grand things to save up for, and they do what they say', () => {
+  const buy = (k) => { const { run, ps: [a], e } = at('trail', 2, 1); run.seeds = GOODS[k].price; run.enter('market'); steps(run, RULES.INTRO + 0.1); assert.equal(run.vote.options.filter((o) => GOODS[o].grand).length, 3); assert.equal(run.vote.options.length, 6); run.vote.options = [k]; e.hp = 20; run.pick(a, k); assert.equal(run.seeds, 0); return { run, a, e }; };
+  const dragon = buy('dragon').e; assert.ok(dragon.max >= 250 && dragon.hp === dragon.max);
+  const gift = buy('mystery').run; assert.equal(gift.chicks.length, 1); assert.notEqual(gift.chicks[0].kind, 'none');
+  const star = buy('star'); star.run.pick(star.a, 'done'); steps(star.run, 0.7); assert.equal(star.run.vote.kind, 'super'); star.run.pick(star.a, star.run.vote.options[0]); steps(star.run, 2); assert.equal(Object.keys(star.run.supers).length, 1);
+  const chest = buy('chest'); chest.run.pick(chest.a, 'done'); steps(chest.run, 0.7); assert.equal(chest.run.vote.kind, 'perk'); assert.ok(chest.a.offer.some((k) => PERKS[k].rare === 2));
+  const { run, e } = buy('spare'); e.hp = 0; run.checkLost(); assert.equal(e.hp, e.max); assert.notEqual(run.phase, 'over'); e.hp = 0; run.checkLost(); assert.equal(run.phase, 'over');
 });
 
 test('egg: whole runs always end somewhere, further on easier levels, with sane numbers', () => {

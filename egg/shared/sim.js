@@ -105,6 +105,22 @@ export function stepBody(b, input, dt, w, tune = TUNE) {
   return happened;
 }
 
+/** The way a dash would go if the button were let go right now: spots along it, and whether it ends in the abyss. */
+export function dashPath(body, input, w, tune = TUNE, dt = 1 / 60) {
+  const b = { ...body }, pts = [{ x: b.x, z: b.z }]; let far = 0;
+  const go = { x: input.x, z: input.z, dash: true, pow: input.pow };
+  for (let i = 0; i < 90; i++) {
+    const was = { x: b.x, z: b.z }, h = stepBody(b, i ? { x: 0, z: 0 } : go, dt, w, tune);
+    if (!i && !h.includes('dash')) return null;
+    if ((far += Math.hypot(b.x - was.x, b.z - was.z)) > 0.5) { far = 0; pts.push({ x: b.x, z: b.z }); }
+    if (b.y < -0.8 || h.includes('pad')) break;
+    if (b.grounded && b.dashT <= 0 && Math.hypot(b.vx - tune.wx, b.vz - tune.wz) < 1) break;
+  }
+  return { x: b.x, z: b.z, pts, fall: b.y < -0.5 };
+}
+
+/** In Egg toss, a throw counts from this many metres. */
+export const TOSS_FAR = 3.5;
 /**
  * Where a throw from (x, z) facing `h` would land, `far` metres away. Helps out: a friend (or the nest) roughly
  * there becomes the target, and a throw that would just miss the ground is pulled onto it.

@@ -19,7 +19,8 @@ screen if you like. Flock & Knock has its own command and port, so both can run 
 - **Big button:** hold it, then let go to dash into enemies. With the egg in your wings it becomes **Throw**, and helps
   you aim at friends. A bird runs along a bar while you hold, faster and faster: the further it got, the further and
   harder your dash, or the further your throw. Hold for more than a second and it hits the wall, and you are dizzy.
-  However long the dash was, it is ready again just as soon.
+  However long the dash was, it is ready again just as soon. While you hold, arrows show where the dash ends and dots
+  where the egg lands: green is a friend who will catch it, red with a cross is the abyss.
 - **Small button:** your role's skill.
 - The one with the egg is slow and cannot fight, so the others protect them.
 - The egg is too heavy for the hop pads. Somebody hops over the gap first, then you throw it across.
@@ -64,13 +65,13 @@ Everyone picks one in the lobby. It decides your skill button.
 | 🛡️ **Guardian** | Bubble | A bubble for 4.5 seconds: nothing inside can be hurt, not even the egg. | 16 s |
 | 💚 **Mender** | Warm song | Heals the egg by 8, and every bird nearby by one heart. (The egg listens once every 8 seconds.) | 20 s |
 | 💥 **Stomper** | Big stomp | Slams the ground: 4 damage to everything around, and sends it flying. | 10 s |
-| 🌬️ **Scout** (opens at 3 feathers) | Tailwind | The whole flock runs 40% faster for 4 seconds, even with the egg. | 15 s |
-| 🪝 **Catcher** (opens at 9 feathers) | Come here! | The egg flies into your wings from up to 16 metres, even out of a thief's paws. | 11 s |
-| 🎵 **Singer** (opens at 22 feathers) | Lullaby | Every enemy nearby falls asleep for 3.5 seconds. | 17 s |
+| 🌬️ **Scout** (opens at 3 feathers) | Tailwind | A gust does 3 damage to everything near you and blows it away, and the whole flock runs 40% faster for 5 seconds, even with the egg. | 12 s |
+| 🪝 **Catcher** (opens at 9 feathers) | Come here! | The egg flies into your wings from up to 16 metres, even out of a thief's paws, and lands with a bump of 6 damage. If a bird is carrying it, it just goes bump. | 9 s |
+| 🎵 **Singer** (opens at 22 feathers) | Lullaby | Every enemy nearby falls asleep for 4 seconds, and takes 30% more damage while it dreams. | 15 s |
 
 ## Bird powers
 
-After an island, everyone picks one of three for their own bird. Taking the same one again makes it stronger. Besides, everybody hits 8% harder for every island finished.
+After an island, everyone picks one of three for their own bird. Taking the same one again makes it stronger. Some are only for one role, and make its skill better. Besides, everybody hits 8% harder for every island finished.
 
 | Power | What it does, every time | Bonus at the last level | Kind | Levels |
 |---|---|---|---|---|
@@ -116,6 +117,18 @@ After an island, everyone picks one of three for their own bird. Taking the same
 | 🚀 **Feather rocket** | A dash from the golden end of your bar: nothing can hurt you on the way, and it ends with a bang of 8 damage. |  | Legendary | 2 |
 | 💫 **Dizzy dodge** | A perfect dodge makes every enemy near you dizzy for 1 second, even a boss. |  | Legendary | 2 |
 | 🔁 **Encore** (opens at 80 feathers) | Your skill happens twice. |  | Legendary | 1 |
+| 🫧 **Bigger bubble** | Your bubble is 20% bigger and lasts 1 second longer. | Birds inside get half a heart back every second. | Common, only 🛡️ Guardian | 3 |
+| 🎈 **Big pop** | When your bubble pops, it does 8 damage to everything around it. |  | Rare, only 🛡️ Guardian | 2 |
+| 🎶 **Stronger song** | Your song heals the egg by 4 more and reaches 2 metres further. | It heals every bird by two hearts. | Common, only 💚 Mender | 3 |
+| 🎺 **Wake-up song** | Your song brings ghost chicks near you straight back. |  | Rare, only 💚 Mender | 1 |
+| 🌋 **Earthquake** | Your stomp does 3 more damage and reaches 25% further. | The ground shakes a second time, even wider. | Common, only 💥 Stomper | 3 |
+| 🥴 **Shaky ground** | Whatever your stomp hits is dizzy for 1 second, even a boss. |  | Rare, only 💥 Stomper | 2 |
+| 🍃 **Stronger wind** | Your wind is 10% faster and lasts 1 second longer. | The gust reaches twice as far and does 6 more damage. | Common, only 🌬️ Scout | 3 |
+| 🪁 **Kite tail** | In your wind, everybody's dash is ready twice as fast. |  | Rare, only 🌬️ Scout | 1 |
+| 🎣 **Longer line** | You can call the egg from 5 metres further, and it heals by 2 when it arrives. | It does 8 damage to everything on its way. | Common, only 🪝 Catcher | 3 |
+| 🧨 **Grand catch** | The bump of the egg does 8 more damage. |  | Rare, only 🪝 Catcher | 2 |
+| 🌙 **Deep sleep** | Enemies sleep 1 second longer, and your lullaby reaches 20% further. | Sleeping enemies take double damage. | Common, only 🎵 Singer | 3 |
+| 🦇 **Nightmare** | Enemies that you sing to sleep take 2 damage a second. |  | Rare, only 🎵 Singer | 2 |
 
 ## Egg powers
 
@@ -213,7 +226,7 @@ Nobody chooses: you never know what comes next. Each can be small, middle-sized,
 | 🥾 **Trail** | Carry the egg to the nest at the far end. | A bird power | 1 |
 | 🪺 **Last stand** | Keep the egg in the nest while they come from everywhere. | An egg power and a bird power | 2 |
 | 🥊 **Bonk party** | Beat enough enemies before they get to the egg. | A bird power | 3 |
-| 🤾 **Egg toss** | Throw the egg from bird to bird, far and often. Hold it too long or drop it, and you lose some. | A bird power | 3 |
+| 🤾 **Egg toss** | Throw the egg from bird to bird, again and again. Hold it too long or drop it, and you lose one. | A bird power | 3 |
 | 🐇 **Runaway nest** | The nest keeps jumping to another island. Bring the egg to it every time. | An egg power and a bird power | 3 |
 | 💀 **Danger trail** | A trail with a champion on it. Beat it to open the nest. | An egg power and a bird power, one of them rare | 5 |
 | 🏃 **Crumbling trail** | The islands fall down behind you. Run for the nest! | A bird power | 4 |
@@ -242,16 +255,23 @@ After every hatching the world changes and everything gets a lot harder. After t
 
 ## Warm spring and market
 
+A market has three ordinary things and three grand ones. Seeds are precious, so save up together!
+
 | Thing | What it does | Price |
 |---|---|---|
 | ♨️ **Warm bath** | Heals the egg by 40 and everybody completely. | Free at a spring |
 | 🥚 **Harden the shell** | The egg can have 30 more health, and heals by 30. | Free at a spring |
 | 🥋 **Training camp** | Everybody picks one extra bird power. | Free at a spring |
-| 🍲 **Egg soup** | Heals the egg by 30. No eggs inside, promise. | 18 seeds |
-| 🍰 **Seed cake** | Everybody gets all their hearts back. | 12 seeds |
-| 📘 **Book of tricks** | Everybody picks one extra bird power. | 34 seeds |
-| 🔮 **Egg charm** | Vote for one extra egg power. | 40 seeds |
-| 🔔 **Lucky bell** | Better cards for the rest of the run. | 22 seeds |
+| 🍲 **Egg soup** | Heals the egg by 40. No eggs inside, promise. | 45 seeds |
+| 🍰 **Seed cake** | Everybody gets all their hearts back. | 35 seeds |
+| 📘 **Book of tricks** | Everybody picks one extra bird power. | 90 seeds |
+| 🔮 **Egg charm** | Vote for one extra egg power. | 100 seeds |
+| 🔔 **Lucky bell** | Better cards for the rest of the run. | 70 seeds |
+| 🧰 **Treasure chest** | Everybody picks one extra bird power, and one of the three cards is always legendary. | 200 seeds |
+| 🐲 **Dragon shell** | The egg can have 150 more health, and is completely healed. | 220 seeds |
+| 🧺 **Spare egg** | If the egg breaks, a spare one takes its place with full health. Works once. | 280 seeds |
+| 🎁 **Mystery bird** | A surprise bird hatches right here and stays with you for the rest of the run. | 320 seeds |
+| 🌠 **Fallen star** | Vote for a super power right now, without hatching an egg. | 450 seeds |
 
 ## Difficulty
 

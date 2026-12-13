@@ -85,6 +85,7 @@ export function stepEnemy(run, e, dt) {
   e.hitT = Math.max(0, e.hitT - dt); e.frozen = Math.max(0, e.frozen - dt); e.sleep = Math.max(0, e.sleep - dt); e.bite = Math.max(0, e.bite - dt);
   e.stompT = Math.max(0, (e.stompT || 0) - dt);
   if (e.shield) e.shield = Math.max(0, e.shield - dt);
+  if (e.sleep > 0 && e.mare && (e.mareT = (e.mareT || 0) + dt) >= 0.5) { e.mareT = 0; run.hit(e, 0.5 * e.mare, run.players.get(e.mareBy), { quiet: true, sky: true }); if (e.gone) return; }
   if (e.burn > 0) { e.burn -= dt; if ((e.burnT = (e.burnT || 0) + dt) >= 0.5) { e.burnT = 0; run.hit(e, 0.5 * e.burnD, run.players.get(e.burnBy), { quiet: true, sky: true }); if (e.gone) return; } }
   if (e.zone && (e.kT > 0 || e.stun > 0 || e.frozen > 0 || e.sleep > 0)) { run.unzone(e.zone); e.zone = null; Object.assign(e, { st: 'go', t: 1.2, wind: false }); } // interrupted: no blow without its warning
   e.shy = Math.max(0, (e.shy || 0) - dt);

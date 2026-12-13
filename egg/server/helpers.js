@@ -40,7 +40,7 @@ export function helperThink(run, p, dt) {
 
   if (p.skillCd <= 0 && rnd() < dt * 1.5) {
     const threat = run.enemies.filter((x) => !x.gone && !x.doze && dist(x, e) < 6).length, boss = run.boss && dist(run.boss, b) < 6;
-    const use = { guardian: threat > 1 || run.zones.some((k) => !k.line && dist(k, e) < 3), mender: e.hp < e.max - 12 || run.live.some((q) => q.hearts < 3), stomper: run.near(foes, b, 3.5).length > (boss ? 0 : 1), scout: e.holder && !threat, catcher: e.thief || (!e.holder && !e.air && dist(e, b) > 5), singer: threat > 2 || !!boss }[p.role];
+    const use = { guardian: threat > 1 || run.zones.some((k) => !k.line && dist(k, e) < 3), mender: e.hp < e.max - 12 || run.live.some((q) => q.hearts < 3), stomper: run.near(foes, b, 3.5).length > (boss ? 0 : 1), scout: (e.holder && !threat) || close && run.near(foes, b, 4).length > 1, catcher: e.thief || (!e.holder && !e.air && dist(e, b) > 5) || (e.holder && run.near(foes, e, 3.5).length > 1), singer: threat > 2 || !!boss }[p.role];
     if (use) p.skillBuf = 0.2;
   }
   // the nearest dark stone that nobody else is nearer to

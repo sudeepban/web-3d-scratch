@@ -36,6 +36,12 @@ test('egg: lobby, run, rubbish messages, reconnect, giving up and the save file 
   await sleep(150);
   assert.equal(srv.exitCode, null, crash); assert.equal(who(a, a.id).role, 'mender'); assert.equal(a.full.level, 'chick', 'a new family starts gently');
 
+  // The Bird speaks on every device that plays and on the big screen, but not where it is muted or only watching
+  const speaks = (c) => c.got.filter((m) => m.t === 'voice').at(-1)?.on === true, watcher = await client();
+  for (const c of [a, b, watcher]) c.send({ t: 'dev', talk: true }); tv.send({ t: 'dev', tv: true, talk: true }); await sleep(150);
+  assert.deepEqual([a, b, tv, watcher].map(speaks), [true, true, true, false]);
+  b.send({ t: 'dev', talk: false }); await sleep(150); assert.deepEqual([a, b, tv].map(speaks), [true, false, true]); watcher.ws.close();
+
   a.send({ t: 'start' }); await sleep(300);
   assert.notEqual(a.full.phase, 'lobby'); assert.equal(a.full.stage, 1);
   tv.send({ t: 'lobby' }); tv.send({ t: 'giveup' }); a.send({ t: 'giveup' }); await sleep(200);

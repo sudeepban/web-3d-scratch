@@ -1,5 +1,5 @@
 // What both games need from a server: static files (or Vite while developing), the join QR code, a
-// WebSocket that only this game's own pages may open, and one device that speaks for The Bird.
+// WebSocket that only this game's own pages may open, and who speaks for The Bird.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -99,6 +99,11 @@ export function speaker(clients, { plays, prefers = () => false }) {
     voice = best;
     if (voice) send(voice, { t: 'voice', on: true });
   };
+}
+
+/** Every device that plays speaks for The Bird, and the big screen too, unless it is muted. */
+export function chorus(clients, { plays }) {
+  return () => { for (const c of clients) { const on = !!(c.talk && (c.tv || plays(c))); if (on !== !!c.voice) { c.voice = on; send(c, { t: 'voice', on }); } } };
 }
 
 /** Calls `step(n)` 30 times a second, catching up after a hiccup. */
