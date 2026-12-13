@@ -1,5 +1,5 @@
 import './egg.css';
-import { makeBody, stepBody, nodeAt, sink, TUNE } from '../shared/sim.js';
+import { makeBody, stepBody, nodeAt, sink, TUNE, BAR, barAt, aimThrow, throwFar } from '../shared/sim.js';
 import { route, wayTo } from '../shared/world.js';
 import { ROLES, PERKS, RARITY, EGG_POWERS, SUPERS, HATCHLINGS, ISLANDS, SIZES, BIOMES, GIFTS, GOODS, LEVELS, BOSSES, ENEMIES, UNLOCKS, TEN, biomeOf, thing, isOpen } from '../shared/data.js';
 import { TABLES } from '../shared/tables.js';
@@ -17,12 +17,12 @@ const params = new URLSearchParams(location.search), touch = matchMedia('(pointe
 
 // G: what the server says. L: our own bird, predicted locally so the stick feels instant.
 const G = { phase: 'lobby', roster: [], me: 0, tv: params.has('tv'), snaps: [], off: null, stage: 0, type: 'trail', size: 'medium', plan: [], supers: {}, foes: [], record: 0, world: null, level: 'bird', bird: true, feathers: 0, powers: {}, vote: null, over: null, seeds: 0, egg: null, youT: 0, found: [] };
-const L = { body: makeBody(), prev: { x: 0, y: 0, z: 0 }, acc: 0, seq: 0, hist: new Map(), adopt: true, tune: { ...TUNE }, ex: 0, ez: 0, cd: 0, hot: 0, skillBuf: 0, hearts: 0, ghost: false, safe: false };
+const L = { body: makeBody(), prev: { x: 0, y: 0, z: 0 }, acc: 0, seq: 0, hist: new Map(), adopt: true, tune: { ...TUNE }, ex: 0, ez: 0, cd: 0, hot: 0, skillBuf: 0, bar: null, want: false, tap: 0, range: 9, hearts: 0, ghost: false, safe: false };
 const PREVIEW = -1, STAGE = { x: 3.4, z: 4.6 }; // the bird shown while choosing a colour
 let ready = false, pending = null;
 
 const view = new EggView($('view'));
-const ctl = new Controls({ stickZone: $('stickZone'), dashZone: $('dashZone'), stick: $('stick'), dash: $('dash') });
+const ctl = new Controls({ stickZone: $('stickZone'), dashZone: $('dashZone'), stick: $('stick'), dash: $('dash'), hold: true });
 const who = (id) => G.roster.find((p) => p.id === id), me = () => who(G.me);
 const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); e.className = cls; e.append(...kids.map(String)); return e; };
 const box = (tag, cls, ...kids) => { const e = document.createElement(tag); e.className = cls; e.append(...kids); return e; };
@@ -50,7 +50,8 @@ for (const [k, r] of Object.entries(ROLES)) {
   b.onclick = () => { net.send({ t: 'role', v: k }); localStorage.setItem('role' + SEAT, k); sfx.pick(); };
   $('roles').append(b);
 }
-for (const [k, l] of Object.entries(LEVELS)) { const b = el('button', '', `${l.icon} ${l.name}`); b.dataset.k = k; b.setAttribute('role', 'radio'); b.onclick = () => { net.send({ t: 'level', v: k }); sfx.pick(); }; $('levels').append(b); }
+for (const [k, l] of Object.entries(LEVELS).filter(([, l]) => !l.secret)) { const b = el('button', '', `${l.icon} ${l.name}`); b.dataset.k = k; b.setAttribute('role', 'radio'); b.onclick = () => { net.send({ t: 'level', v: k }); sfx.pick(); }; $('levels').append(b); }
+$('far').onclick = () => net.send({ t: 'level', v: G.level === 'hawk' ? 'bird' : 'hawk' }); // the secret level is just a bird in the distance
 
 function drawLobby() {
   const role = me()?.role;
@@ -58,7 +59,8 @@ function drawLobby() {
   $('roleText').replaceChildren(...(role ? [el('b', '', `${ROLES[role].skill}: `), ROLES[role].text] : ['Join on your phone or tablet, then pick a role there.']));
   $('roster').replaceChildren(...G.roster.map((p) => { const li = el('li', `${p.bot ? 'bot' : ''} ${p.id === G.me ? 'me' : ''} ${p.online ? '' : 'off'}`); li.append(dot(p.color), el('span', '', p.name), el('em', '', ROLES[p.role].icon)); return li; }));
   for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.k === G.level);
-  $('levelText').textContent = LEVELS[G.level].text;
+  const secret = LEVELS[G.level].secret; $('lobby').classList.toggle('hawk', !!secret);
+  $('levelText').replaceChildren(...(secret ? [el('b', '', `${LEVELS[G.level].icon} ${LEVELS[G.level].name}. `)] : []), LEVELS[G.level].text);
   $('helpersN').textContent = G.roster.filter((p) => p.bot).length;
   $('start').disabled = !G.me;
   const next = UNLOCKS.find((u) => u.at > G.feathers);
@@ -273,11 +275,11 @@ function setPhase(phase, was) {
       if (fresh) sfx.hatch(); else sfx.crown();
     }
   }
-  if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, Space to dash or throw, E for your skill', 4500); else if (G.stage === 1 && G.me) toast('Slide your left thumb to move. Walk into the egg!', 4000); }
+  if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, E for your skill. Hold Space and let go to dash or throw', 5500); else if (G.stage === 1 && G.me) toast('Slide your left thumb to move. Walk into the egg!', 4000); }
   if (phase === 'vote' || phase === 'lobby') { $('banner').replaceChildren(); document.body.classList.remove('bannered'); } // the text about the island may still be up
   if (phase === 'clear') view.loot.clear(); // it all went into the purse
   if (phase === 'clear' && loud) {
-    if (G.type !== 'hatch') banner({ boss: G.foes.length > 1 ? 'Both are beaten!' : `${bossName()} is beaten!`, guard: 'You held the nest!', hunt: 'All beaten!', toss: 'What a team!', harvest: `🌻 ${G.seeds} seeds!`, stampede: 'You dodged them all!', crumble: 'Just in time!' }[G.type] || 'Egg delivered!', 2400, `Island ${G.stage} done · everybody hits 8% harder`);
+    if (G.type !== 'hatch') banner({ boss: G.foes.length > 1 ? 'Both are beaten!' : `${bossName()} is beaten!`, guard: 'You held the nest!', hunt: 'All beaten!', heist: 'The egg is home again!', sunbeam: 'Nice and warm!', stones: '✨ They all glow!', toss: 'What a team!', harvest: `🌻 ${G.seeds} seeds!`, stampede: 'You dodged them all!', crumble: 'Just in time!' }[G.type] || 'Egg delivered!', 2400, `Island ${G.stage} done · everybody hits 8% harder`);
     sfx.win(); buzz([40, 40, 80]); view.confetti(G.egg || { x: 0, z: 0 });
   }
   if (phase === 'over' && was !== 'lobby') {
@@ -311,8 +313,8 @@ function onSnap(m) {
   drawHud(m, e);
 }
 /** Compare the server's position for an input with what we predicted for that same input. */
-function reconcile({ ack, b, tn, cd, hot, angry }) {
-  [L.tune.SPEED, L.tune.ACCEL, L.tune.DASH_SPEED, L.tune.DASH_CD, L.tune.charges] = tn; L.tune.carry = !!tn[5]; L.tune.guard = !!tn[6]; L.tune.wx = tn[7]; L.tune.wz = tn[8];
+function reconcile({ ack, b, tn, cd, hot, angry, rg }) {
+  [L.tune.SPEED, L.tune.ACCEL, L.tune.DASH_SPEED, L.tune.DASH_CD, L.tune.charges] = tn; L.tune.carry = !!tn[5]; L.tune.guard = !!tn[6]; L.tune.wx = tn[7]; L.tune.wz = tn[8]; L.tune.start = tn[9]; L.tune.grace = tn[10]; L.tune.sure = !!tn[11]; L.range = rg;
   if (L.cd > 0 && cd <= 0 && G.phase === 'play' && !L.ghost) { sfx.ready(); $('skill').classList.remove('ready'); void $('skill').offsetWidth; $('skill').classList.add('ready'); }
   L.cd = cd; L.hot = hot; L.angry = angry;
   const oldX = L.body.x + L.ex, oldZ = L.body.z + L.ez, s = L.body, h = L.hist.get(ack);
@@ -349,7 +351,7 @@ function job(e) {
   if (!G.me) return left ? `${hops} to the nest` : 'Into the nest!';
   if (L.ghost) return '👻 Float to the egg to come back';
   if (!holder) return e[6] === 'a' ? (gap && nodeAt(G.world, b.x, b.z) === there ? 'Catch it!' : 'The egg is flying!') : '🥚 Pick up the egg!';
-  if (e[0] === G.me) return gap ? (Math.hypot(b.x - here.x, b.z - here.z) < 4 ? '🥚 Face the gap and tap THROW!' : '🥚 Go to the gap with the gold pad') : left ? `🥚 Take the egg to the nest: ${hops}` : '🪺 Into the nest!';
+  if (e[0] === G.me) return gap ? (Math.hypot(b.x - here.x, b.z - here.z) < 4 ? '🥚 Face the gap, hold THROW, let go!' : '🥚 Go to the gap with the gold pad') : left ? `🥚 Take the egg to the nest: ${hops}` : '🪺 Into the nest!';
   if (gap && Math.hypot(e[1] - here.x, e[3] - here.z) < 7) return nodeAt(G.world, b.x, b.z) === there ? `Stand here and catch!` : 'Hop on the gold pad, then catch the egg!';
   return `Keep the enemies off ${holder.name}!`;
 }
@@ -364,7 +366,9 @@ function goalLine(m, e) {
   if (t === 'guard') return m.nest ? `🪺 Hold on: ${left} s` : 'Put the egg back in the nest!';
   if (t === 'hatch' && (m.nest || m.have > 0)) return m.nest ? `🐣 Hatching in ${left} s. Defend it!` : 'Put the egg back in the nest!';
   if (t === 'hunt') return `🥊 ${left} to go`;
-  if (t === 'toss') return `🤾 ${m.have} of ${m.need} throws. ${e[0] === G.me && G.me ? 'Throw it to a friend!' : 'Spread out!'}`;
+  if (t === 'toss') return `🤾 ${m.have} of ${m.need} long throws. ${e[0] === G.me && G.me ? 'Quick, throw it to a friend!' : 'Spread out!'}`;
+  if (t === 'sunbeam') return m.sp[0]?.[4] ? `☀️ Nice and warm: ${left} s` : '☀️ Bring the egg into the sunbeam!';
+  if (t === 'stones') { const n = m.sp.length || 1; return `🗿 ${m.have % n} of ${n} stones glow · round ${Math.min(m.need / n, Math.floor(m.have / n) + 1)} of ${m.need / n}`; }
   if (t === 'harvest') return `🌻 Catch them! ${left} s`;
   if (t === 'stampede') return `🐏 Dodge! ${left} s`;
   if (t === 'boss') return ISLANDS.boss.goal;
@@ -402,8 +406,8 @@ function drawHud(m, e) {
 function drawSkill() { const r = ROLES[me()?.role]; if (!r) return; $('skill').firstChild.textContent = r.icon; $('skill').lastChild.textContent = r.skill; $('skill').setAttribute('aria-label', r.skill); }
 function drawButtons() {
   const hold = holding(), btn = $('dash').classList, b = L.body, label = L.ghost ? 'BOO' : hold ? 'THROW' : 'DASH', waiting = !hold && b.ch < 0.999;
-  const t = $('dash').firstChild; if (t.textContent !== label) { t.textContent = label; $('dash').lastChild.textContent = hold ? 'Tap to throw' : 'Tap to dash'; if (hold) document.body.classList.remove('dashed'); }
-  btn.toggle('throw', hold); btn.toggle('hot', hold && L.hot > 0.35); $('dash').style.setProperty('--hot-p', Math.min(1, L.hot));
+  const t = $('dash').firstChild; if (t.textContent !== label) { t.textContent = label; $('dash').lastChild.textContent = 'Hold, then let go'; if (hold) document.body.classList.remove('dashed'); }
+  btn.toggle('throw', hold); btn.toggle('hot', hold && L.hot > 0.35); btn.toggle('triple', !!L.angry && !hold && !L.ghost); if (L.angry) $('dash').dataset.mul = `×${L.angry}`; $('dash').style.setProperty('--hot-p', Math.min(1, L.hot));
   $('dash').style.setProperty('--p', hold ? 1 : Math.min(1, b.ch));
   if (btn.contains('wait') && !waiting && G.phase === 'play' && !hold) { sfx.ready(); btn.remove('ready'); void $('dash').offsetWidth; btn.add('ready'); }
   btn.toggle('wait', waiting);
@@ -444,6 +448,7 @@ function onEvent(e) {
     case 'mirror': view.ringAt(egg.x, egg.z, '#d9e6ff', 2); float(egg, 'Blocked!'); if (loud) sfx.clink(); break;
     case 'blocked': view.burst(e.x, 1, e.z, '#bff4ff', 6, 4); if (near(e.x, e.z)) sfx.clink(); break;
     case 'cloud': if (loud) { sfx.fall(); toast(G.powers.bouncy ? 'Boing! The cloud brings it back' : 'A cloud saved the egg, but that hurt', 2600); } break;
+    case 'secret': if (loud) { sfx.rumble(); buzz([80, 60, 80, 60, 300]); banner('🔱 SUPREME HAWK', 2600, 'You were warned'); } break;
     case 'steal': view.thief = e.id; if (loud) { sfx.steal(); banner('Stop, thief!', 1300); buzz([30, 30, 30, 30, 30]); } break;
     case 'hit': {
       if (!f) break;
@@ -451,6 +456,15 @@ function onEvent(e) {
       if (byMe && own && e.dash) { view.impact(own, f, '#ffe27a', e.n >= 3); buzz(22); sfx.bonk(true); float({ x: f.x, y: f.y + f.tall * 0.4, z: f.z }, `${e.crit ? '🍀 ' : ''}${Math.round(e.n)}`, e.crit || e.n >= 8 ? 'good huge' : 'good'); } else if (near(f.x, f.z, 12)) sfx.bonk(false);
       break;
     }
+    case 'feint': if (f) { float(f, 'Fake!', 'bad'); view.ringAt(f.x, f.z, '#ffffff', 2.4); if (near(f.x, f.z, 20)) sfx.squawk(); } break;
+    case 'dodge': if (b) { view.ringAt(b.x, b.z, '#ffd02e', 2.2); view.burst(b.x, 1, b.z, '#ffd02e', mine ? 18 : 8, 5, 5); float(b, mine ? `Perfect dodge! ×${e.n}` : 'Dodge!', mine ? 'good huge' : 'small'); } if (mine) { sfx.back(); buzz([20, 20, 50]); } break;
+    case 'oops': if (b) { view.burst(b.x, 2, b.z, '#ffe27a', 12, 3, 4); float(b, mine ? 'Bonk! Too long!' : 'Bonk!', 'bad'); } if (mine) L.adopt = true; break;
+    case 'fling': if (b) { view.ringAt(b.x, b.z, '#ff8fd0', 2.4); view.burst(b.x, 0.5, b.z, '#ff8fd0', 14, 5, 7); float(b, 'BOING!', 'good huge'); } if (near(e.x ?? b?.x, e.z ?? b?.z)) sfx.boing(); if (mine) { L.adopt = true; view.shake = 0.4; buzz([30, 20, 60]); } break;
+    case 'got': if (loud) { banner('🥚 You have the egg!', 2200, 'Now bring it home to the first island'); sfx.crown(); } break;
+    case 'glow': view.ringAt(e.x, e.z, '#ffd02e', 2.2); view.burst(e.x, 0.6, e.z, '#ffe27a', 14, 3, 6); if (loud) sfx.pick(); break;
+    case 'round': if (loud) { sfx.lucky(); banner(`✨ ${e.n} of ${e.of}`, 1400, 'They moved! Again!'); } break;
+    case 'lost': if (loud) { float(egg, e.slow ? 'Too slow!' : 'Dropped!', 'bad'); sfx.clink(); } break;
+    case 'short': float(egg, 'Too close!', 'bad'); break;
     case 'thud': if (mine) L.adopt = true; break;
     case 'clink': if (f && near(f.x, f.z)) sfx.clink(); if (e.by === G.me) { float(f, 'Spiky!', 'bad'); L.adopt = true; } break;
     case 'spook': if (f) { view.burst(f.x, 1, f.z, '#cfe6ff', 8, 4); float(f, 'Boo!'); } break;
@@ -481,7 +495,7 @@ function onEvent(e) {
     case 'feather': view.burst(e.x, 0.3, e.z, '#ffffff', 8, 4, 4); break;
     case 'gust': if (loud) { sfx.gust(); toast('Hold on, the wind is pushing!', 2200); } break;
     case 'whistle': if (loud) sfx.squawk(); break;
-    case 'champion': if (loud) { banner(G.type === 'hatch' ? 'A big one is coming!' : 'A champion!', 1700, G.type === 'hatch' ? 'Keep it away from the nest' : 'Beat it to open the nest'); sfx.rumble(); } break;
+    case 'champion': if (loud) { banner(G.type === 'hatch' || G.type === 'hunt' ? 'A big one is coming!' : 'A champion!', 1700, { hatch: 'Keep it away from the nest', hunt: 'Half way! Now they are angry' }[G.type] || 'Beat it to open the nest'); sfx.rumble(); } break;
     case 'open': G.world.goalOpen = true; if (loud) { banner('The nest is open!', 1600); sfx.crown(); } break;
     case 'hatch': view.hatching = true; view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.confetti(e); view.shake = 0.6; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} It's a ${HATCHLINGS[e.kind].name}!`, 3000, HATCHLINGS[e.kind].text); setTimeout(() => { if (G.phase === 'clear') { banner('🥚 ...and it laid a new egg!', 2600, 'It needs a super power'); sfx.lucky(); view.squish = 0.6; } }, 3100); buzz([60, 40, 60, 40, 120]); } break;
     case 'super': view.boom(egg.x, egg.z, 5, SUPERS[e.id].color); if (loud) { sfx.hatch(); buzz([60, 40, 120]); } break;
@@ -524,28 +538,61 @@ function sample(now) {
   for (const B of b.es) { const A = a.em.get(B[0]) || B; foes.set(B[0], { type: B[1], ...mix(A, B, 2), h: B[5], flags: B[6], hp: B[7], affix: B[8] || null }); }
   const A = a.egg, B = b.egg, e = { ...mix(A, B, 1), holder: last.egg[0], hp: last.egg[4], max: B[5], state: B[6] };
   const chicks = b.ch.map((B2, n) => { const A2 = a.ch[n] || B2, f = Math.hypot(A2[1] - B2[1], A2[3] - B2[3]) > 3.5 ? 1 : k, c = [...B2]; for (const o of [1, 2, 3]) c[o] = A2[o] + (B2[o] - A2[o]) * f; return c; });
-  return { egg: e, foes, orbits, chicks, ghosts: last.ps.some((p) => p[5] & 32), reviveR: REVIVE_R + ((G.powers.cosy || 0) + (G.supers.gold || 0)) * 1.5, goalOpen: G.phase === 'play' && G.world?.goalOpen && G.type !== 'guard' && !last.nest, shields: last.bs, wind: last.wind || null };
+  return { egg: e, foes, orbits, chicks, ghosts: last.ps.some((p) => p[5] & 32), reviveR: REVIVE_R + ((G.powers.cosy || 0) + (G.supers.gold || 0)) * 1.5, goalOpen: G.phase === 'play' && G.world?.goalOpen && G.type !== 'guard' && !last.nest, spots: last.sp.map((s, n) => { const A2 = a.sp?.[n], B2 = b.sp?.[n]; return A2 && B2 && Math.hypot(A2[0] - B2[0], A2[1] - B2[1]) < 2 ? [A2[0] + (B2[0] - A2[0]) * k, A2[1] + (B2[1] - A2[1]) * k, ...s.slice(2)] : s; }), sunny: G.type === 'sunbeam', shields: last.bs, wind: last.wind || null };
 }
-let moved = 0;
+let moved = 0, oopsT = 0;
+const stopBar = () => { L.bar = null; L.want = false; };
+/** One step of holding the button: the bar fills, letting go acts, and waiting too long hurts. `can`: we could dash or throw right now. */
+function charge(can, hold, play) {
+  const t = L.tune, fire = (pow) => { stopBar(); L.tap = 0; return { act: true, pow }; };
+  if (ctl.dropped) { ctl.dropped = false; stopBar(); L.tap = 0; }
+  if (ctl.fresh) { ctl.fresh = false; L.want = true; }
+  if (L.bar && (!can || !play || L.bar.hold !== hold)) { stopBar(); return {}; } // hit, or the egg changed wings
+  if (L.want && !L.bar) {
+    if (!ctl.held) { L.want = false; L.tap = 0.28; } // a quick tap, maybe a little early
+    else if (can) L.bar = { t: 0, hold };
+  }
+  if (L.tap > 0 && can) return fire(t.start);
+  if (!L.bar) return {};
+  if (!ctl.held) return fire(barAt(Math.min(1, L.bar.t / BAR.TIME), t.start));
+  if ((L.bar.t += STEP) <= BAR.TIME + t.grace) return {};
+  if (t.sure) return fire(1);
+  stopBar(); oopsT = performance.now() + 600;
+  return { oops: true };
+}
+/** The bird on the bar runs faster and faster, and shows how far a dash or a throw will go. */
+function drawBar(play) {
+  const bar = L.bar, oops = performance.now() < oopsT && play, box = $('power'), show = (!!bar || oops) && !!G.me;
+  box.hidden = !show; view.aim = null; document.body.classList.toggle('charging', show);
+  if (!show) return;
+  const k = oops && !bar ? 1 : Math.min(1, (bar.t + L.acc) / BAR.TIME), p = oops && !bar ? 1 : barAt(k, L.tune.start);
+  box.style.setProperty('--p', p); box.style.setProperty('--c', COLORS[me()?.color ?? 0]); box.style.setProperty('--leg', Math.sin(k * k * 45 + k * 14) * 48);
+  box.classList.toggle('gold', p >= BAR.GOLD && !oops); box.classList.toggle('oops', oops && !bar);
+  if (!bar?.hold) return;
+  const b = L.body, h = Math.hypot(ctl.x, ctl.z) > 0.15 ? Math.atan2(ctl.x, ctl.z) : b.h;
+  const friends = [...states].filter(([id, s]) => id !== G.me && s.flags & 16 && !(s.flags & 33)).map(([id, s]) => ({ x: s.x, z: s.z, id }));
+  view.aim = aimThrow(G.world, b.x, b.z, h, throwFar(L.range, p), friends, !!G.powers.homing, L.tune.guard);
+}
 /** Our bird: run the same physics as the server, right now. */
 function predict(dt) {
   const b = L.body;
   L.acc = Math.min(L.acc + dt, 0.2);
   while (L.acc >= STEP) {
     L.acc -= STEP;
-    if (net.slow) { net.send({ t: 'i', s: ++L.seq, x: 0, z: 0 }); L.adopt = true; Object.assign(L.prev, { x: b.x, y: b.y, z: b.z }); continue; }
-    ctl.dashBuf = Math.max(0, ctl.dashBuf - STEP); L.skillBuf = Math.max(0, L.skillBuf - STEP);
+    if (net.slow) { stopBar(); net.send({ t: 'i', s: ++L.seq, x: 0, z: 0 }); L.adopt = true; Object.assign(L.prev, { x: b.x, y: b.y, z: b.z }); continue; }
+    L.tap = Math.max(0, L.tap - STEP); L.skillBuf = Math.max(0, L.skillBuf - STEP);
     const x = Math.round(ctl.x * 100) / 100, z = Math.round(ctl.z * 100) / 100, play = G.phase === 'play', hold = holding() || L.tune.carry;
-    const free = play && b.grounded && b.stunT <= 0 && b.launchT <= 0 && !b.dead, act = ctl.dashBuf > 0 && free && (hold || (b.ch >= 0.999 && b.dashT <= 0)), dash = act && !hold, use = L.skillBuf > 0 && L.cd <= 0.05 && play;
+    const free = play && b.grounded && b.stunT <= 0 && b.launchT <= 0 && !b.dead, { act, pow, oops } = charge(free && (hold || (b.ch >= 0.999 && b.dashT <= 0)), hold, play), dash = act && !hold, use = L.skillBuf > 0 && L.cd <= 0.05 && play;
     if (play && hold && b.grounded && G.world?.pads.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < p.r) && performance.now() > padT) { padT = performance.now() + 6000; toast('The egg is too heavy to hop. Throw it!', 2600); }
-    if (act) { ctl.dashBuf = 0; document.body.classList.add('dashed'); }
+    if (act) document.body.classList.add('dashed');
     if (use) L.skillBuf = 0;
     if (play && Math.hypot(x, z) > 0.5 && ++moved > 15) document.body.classList.add('moved');
-    net.send({ t: 'i', s: ++L.seq, x, z, ...(act && { d: 1 }), ...(use && { k: 1 }) });
+    net.send({ t: 'i', s: ++L.seq, x, z, ...(act && { d: 1, w: Math.round(pow * 1000) / 1000 }), ...(oops && { o: 1 }), ...(use && { k: 1 }) });
     Object.assign(L.prev, { x: b.x, y: b.y, z: b.z });
     if (!play || !G.world) continue;
-    for (const h of stepBody(b, { x, z, dash }, STEP, G.world, L.tune)) {
-      if (h === 'dash') { sfx.dash(0.8); buzz([22, 12, 14]); view.dash(G.me, true); }
+    for (const h of stepBody(b, { x, z, dash, pow, oops }, STEP, G.world, L.tune)) {
+      if (h === 'oops') { sfx.clink(); buzz([60, 40, 60]); }
+      if (h === 'dash') { sfx.dash(0.5 + 0.6 * pow); buzz([22, 12, 14]); view.dash(G.me, true); }
       if (h === 'bounce') { sfx.bounce(); buzz(30); }
       if (h === 'pad') { sfx.pad(); buzz(30); }
       if (h === 'land') view.squash(G.me, -5);
@@ -555,20 +602,21 @@ function predict(dt) {
       if (!(BOSSES[q.type] || q.affix === 'giant' || q.type === 'ram') || q.y > 1.9 || d > (BOSSES[q.type]?.r ?? ENEMIES[q.type].r * (q.affix === 'giant' ? 1.8 : 1)) + 1.07 || b.vx * dx + b.vz * dz < 0) continue;
       b.dashT = 0; b.vx *= -0.33; b.vz *= -0.33; break;
     }
-    L.hist.set(L.seq, { x: b.x, y: b.y, z: b.z, input: { x, z, dash } }); L.hist.delete(L.seq - 60);
+    L.hist.set(L.seq, { x: b.x, y: b.y, z: b.z, input: { x, z, dash, pow, oops } }); L.hist.delete(L.seq - 60);
   }
   const decay = Math.exp(-12 * dt); L.ex *= decay; L.ez *= decay;
 }
 /** An arrow at the edge of the screen towards the egg, or towards the nest when you are carrying it. */
 function pointTheWay(W, live) {
   const c = $('chase'), hold = holding(), goal = G.world?.goal, shut = G.type === 'danger' && goal && !G.world.goalOpen && W && nodeAt(G.world, W.egg.x, W.egg.z) === G.world.end, champ = shut ? [...view.foes.values()].find((f) => f.tag) : null;
-  const to = !live || !W || !G.me ? null : champ ? champ : hold ? (goal ? nextStop(W.egg) : null) : W.egg;
+  const sun = G.type === 'sunbeam' && W?.spots[0];
+  const to = !live || !W || !G.me ? null : champ ? champ : hold ? (sun ? { x: sun[0], z: sun[1] } : goal ? nextStop(W.egg) : null) : W.egg;
   const p = to && view.project(to.x, 0.8, to.z), w = innerWidth, h = innerHeight;
   c.hidden = !p || (p.x > 10 && p.x < w - 10 && p.y > 10 && p.y < h - 10);
   if (c.hidden) return;
   if (performance.now() > pointTheWay.t) { pointTheWay.t = performance.now() + 500; pointTheWay.top = Math.min(h / 3, $('top').getBoundingClientRect().bottom + 36); } // never over the egg's health or the goal
   const dx = p.x - w / 2, dy = p.y - h / 2, s = Math.min((w / 2 - 44) / Math.abs(dx || 1), (h / 2 - (dy < 0 ? pointTheWay.top : 44)) / Math.abs(dy || 1));
-  c.lastChild.textContent = champ ? '💀' : hold ? '🪺' : '🥚'; c.style.transform = `translate(${w / 2 + dx * s}px, ${h / 2 + dy * s}px)`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
+  c.lastChild.textContent = champ ? '💀' : hold ? (sun ? '☀️' : '🪺') : '🥚'; c.style.transform = `translate(${w / 2 + dx * s}px, ${h / 2 + dy * s}px)`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
 }
 pointTheWay.t = 0; pointTheWay.top = 44;
 const nextStop = (e) => wayTo(G.world, (x, z) => nodeAt(G.world, x, z), e.x, e.z, G.world.goal.x, G.world.goal.z);
@@ -581,7 +629,7 @@ function frame(ms) {
   const play = G.phase === 'play', live = play || G.phase === 'intro', W = sample(performance.now() / 1000);
   const picking = !G.me && !G.tv;
   if (picking) { states.clear(); states.set(PREVIEW, { x: STAGE.x, y: 0, z: STAGE.z, h: 0, flags: 16, score: 0 }); }
-  if (G.me && live) predict(dt);
+  if (G.me && live) predict(dt); else stopBar();
   if (G.me && play && states.has(G.me)) {
     const b = L.body, p = L.prev, k = L.acc / STEP, mix = (a, c) => a + (c - a) * k;
     states.set(G.me, { x: mix(p.x, b.x) + L.ex, y: mix(p.y, b.y), z: mix(p.z, b.z) + L.ez, h: b.h, score: 0, flags: (b.dead ? 1 : 0) | (b.dashT > 0 ? 2 : 0) | (b.stunT > 0 ? 4 : 0) | (L.safe ? 8 : 0) | (b.grounded ? 16 : 0) | (L.ghost ? 32 : 0) });
@@ -598,6 +646,7 @@ function frame(ms) {
   view.now = W && !picking ? W : W && { ...W, foes: new Map(), goalOpen: false, ghosts: false };
   view.frame(dt, states, G.me, { follow: !!G.me && live, tv: G.tv && !G.me && live, boss: G.type === 'boss', over: end, star: picking ? PREVIEW : 0, you: !!G.me && live && ms < G.youT, dance: picking ? new Set(ms - pickedAt < 1400 ? [PREVIEW] : []) : G.phase === 'clear' || (G.phase === 'over' && G.over?.record && G.over.was) ? new Set(states.keys()) : null });
   if (G.me) drawButtons();
+  drawBar(play);
   if (G.phase === 'over' && G.over?.record && G.over.was && Math.random() < dt * 1.5) view.confetti(G.egg);
   pointTheWay(W, live);
 }

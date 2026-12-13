@@ -28,6 +28,13 @@ export const PERKS = {
   fluff: { icon: '🧶', name: 'Extra fluff', rare: 0, max: 4, text: 'One in six blows bounces off you.' },
   lucky: { icon: '🍀', name: 'Lucky peck', rare: 0, max: 4, text: 'One in eight of your hits does triple damage.' },
   cheer: { icon: '📣', name: 'Cheerleader', rare: 0, max: 3, text: 'Friends near you do 25% more damage.' },
+  nimble: { icon: '🌀', name: 'Nimble wings', rare: 0, max: 3, text: 'Perfect dodges are easier: you can dash 0.15 seconds earlier.', top: 'A perfect dodge gives your dash straight back.' },
+  footwork: { icon: '💃', name: 'Fancy footwork', rare: 0, max: 2, text: 'A perfect dodge heals half a heart.' },
+  counter: { icon: '⚔️', name: 'Counter-strike', rare: 1, max: 3, text: 'The bonk after a perfect dodge is even stronger: 4 times the damage, then 5, then 6.' },
+  steady: { icon: '🧘', name: 'Steady hold', rare: 0, max: 3, text: 'The bird on your bar waits 0.2 seconds longer at the end before it bumps its head.', top: 'It never bumps its head: at the end, you simply go.' },
+  starter: { icon: '🏁', name: 'Head start', rare: 0, max: 3, text: 'Your bar starts 15% full, so quick taps are stronger.' },
+  golden: { icon: '🌟', name: 'Golden end', rare: 1, max: 3, text: 'Let go in the golden end of your bar, and your dash does 50% more damage.' },
+  sling: { icon: '🪃', name: 'Slingshot', rare: 1, max: 2, text: 'A throw from the golden end of your bar does 6 damage to everything it flies over.' },
   double: { icon: '⏩', name: 'Double dash', rare: 1, max: 2, text: 'One more dash in a row.' },
   fire: { icon: '🔥', name: 'Fire trail', rare: 1, max: 4, text: 'Your dash sets enemies on fire: 2 damage a second for 3 seconds.', top: 'Burning enemies explode when they are beaten.' },
   frost: { icon: '❄️', name: 'Frost peck', rare: 1, max: 3, text: 'Your dash freezes enemies. Frozen enemies take double damage from everyone.' },
@@ -45,6 +52,8 @@ export const PERKS = {
   storm: { icon: '🌩️', name: 'Thunder wings', rare: 2, max: 2, text: 'Using your skill also strikes 4 enemies with lightning.' },
   big: { icon: '🦖', name: 'Big bird', rare: 2, max: 2, text: 'You grow! Half as much damage again, and 2 more hearts.' },
   comet: { icon: '☄️', name: 'Comet dash', rare: 2, max: 2, text: 'A comet lands wherever your dash ends: 10 damage.' },
+  rocket: { icon: '🚀', name: 'Feather rocket', rare: 2, max: 2, text: 'A dash from the golden end of your bar: nothing can hurt you on the way, and it ends with a bang of 8 damage.' },
+  dizzy: { icon: '💫', name: 'Dizzy dodge', rare: 2, max: 2, text: 'A perfect dodge makes every enemy near you dizzy for 1 second, even a boss.' },
   encore: { icon: '🔁', name: 'Encore', rare: 2, max: 1, text: 'Your skill happens twice.' },
 };
 export const RARITY = ['Common', 'Rare', 'Legendary'];
@@ -100,6 +109,7 @@ export const ENEMIES = {
   bandit: { icon: '🦝', name: 'Bandit', hp: 5, speed: 5, r: 0.7, cost: 3, from: 3, egg: 1, does: 'Steals the egg and runs away with it!', beat: 'Any hit makes it drop the egg.' },
   ram: { icon: '🐏', name: 'Ram', hp: 9, speed: 2.6, r: 0.95, cost: 4, from: 6, egg: 5, does: 'Charges in a straight line and sends birds flying.', beat: 'Dodge, then hit it while it is dizzy.' },
   cloud: { icon: '🌩️', name: 'Grumble', hp: 5, speed: 2.4, r: 0.85, cost: 3, from: 7, egg: 5, fly: true, does: 'A cross little cloud that drops lightning below itself.', beat: 'Hit it between the lightning strikes.' },
+  boinger: { icon: '🪀', name: 'Boinger', hp: 4, speed: 3.4, r: 0.7, cost: 2, from: 4, egg: 2, does: 'Leaps at you on its spring. It does not hurt, but it bounces you high into the air, maybe right off the island!', beat: 'Leave the red circle, then bonk it while it wobbles.' },
   mole: { icon: '⛏️', name: 'Digger', hp: 6, speed: 4, r: 0.7, cost: 3, from: 8, egg: 4, does: 'Tunnels under the egg and bursts out of the ground.', beat: 'Move when the ground shakes, then bonk it.' },
 };
 export const AFFIXES = {
@@ -111,11 +121,11 @@ export const AFFIXES = {
 export const BOSSES = {
   baron: {
     icon: '🦝', name: 'Baron Von Bandit', hp: 150, r: 1.7, does: 'The king of egg thieves.',
-    moves: ['Charges along a red line', 'Throws bombs at everyone', 'Leaps onto the egg and runs off with it', 'Whistles for Nibblers'], beat: 'Hit him while he is out of breath. If he has the egg, hit him until he drops it.',
+    moves: ['Charges along a red line', 'Throws bombs at everyone', 'Leaps onto the egg and runs off with it', 'Whistles for Nibblers', 'Stomps on everybody who stays too close (not on Chick)'], beat: 'Hit him while he is out of breath, then get away from his feet. If he has the egg, hit him until he drops it. On Eagle he sometimes only pretends to attack: watch whether he trembles.',
   },
   stormclaw: {
     icon: '🦅', name: 'Stormclaw', hp: 190, r: 2, does: 'The eagle at the top of the world, who wants your egg.',
-    moves: ['Dives across the island', 'Rains sharp feathers', 'Beats up a wind that pushes you to the edge', 'Calls Swoopers and Grumbles'], beat: 'It can only be hit when it dives or lands to rest.',
+    moves: ['Dives across the island', 'Rains sharp feathers', 'Beats up a wind that pushes you to the edge', 'Calls Swoopers and Grumbles', 'Stomps before it takes off again (not on Chick)'], beat: 'It can only be hit when it dives or lands to rest. Step back before it takes off. On Eagle it sometimes only pretends to attack: watch whether it trembles.',
   },
 };
 
@@ -125,10 +135,13 @@ export const ISLANDS = {
   trail: { icon: '🥾', name: 'Trail', from: 1, goal: 'Carry the egg to the nest', text: 'Carry the egg to the nest at the far end.' },
   guard: { icon: '🪺', name: 'Last stand', from: 2, egg: true, goal: 'Keep the egg in the nest', text: 'Keep the egg in the nest while they come from everywhere.' },
   hunt: { icon: '🥊', name: 'Bonk party', from: 3, goal: 'Beat them all', text: 'Beat enough enemies before they get to the egg.' },
-  toss: { icon: '🤾', name: 'Egg toss', from: 3, goal: 'Throw the egg to each other', text: 'Throw the egg from bird to bird, again and again.' },
+  toss: { icon: '🤾', name: 'Egg toss', from: 3, goal: 'Throw the egg to each other', text: 'Throw the egg from bird to bird, far and often. Hold it too long or drop it, and you lose some.' },
   hop: { icon: '🐇', name: 'Runaway nest', from: 3, egg: true, goal: 'Follow the nest', text: 'The nest keeps jumping to another island. Bring the egg to it every time.' },
   danger: { icon: '💀', name: 'Danger trail', from: 5, egg: true, rare: true, goal: 'Beat the champion, then bring the egg home', text: 'A trail with a champion on it. Beat it to open the nest.' },
   crumble: { icon: '🏃', name: 'Crumbling trail', from: 4, goal: 'Run! The islands are falling', text: 'The islands fall down behind you. Run for the nest!' },
+  heist: { icon: '🦹', name: 'Egg robbery', from: 4, egg: true, goal: 'Get the egg back', text: 'A gang of bandits has your egg! Find them, take it back, and bring it home to the first island.' },
+  sunbeam: { icon: '☀️', name: 'Sunbeam', from: 3, egg: true, goal: 'Keep the egg in the sunbeam', text: 'The egg needs sunshine, but the sunbeam never stands still. Carry the egg along in it.' },
+  stones: { icon: '🗿', name: 'Magic stones', from: 4, goal: 'Make all the stones glow at once', text: 'Stand on a stone to make it glow. The glow fades, so split up: they must all glow at the same time.' },
   harvest: { icon: '🌻', name: 'Seed rain', from: 4, goal: 'Catch the seeds', text: 'It rains seeds! Grab as many as you can, and watch out for bandits.' },
   stampede: { icon: '🐏', name: 'Stampede', from: 5, egg: true, goal: 'Stay out of the red lanes', text: 'Herds of Rams thunder across. Carry the egg out of their way.' },
   boss: { icon: '👹', name: 'Boss', from: 5, egg: true, rare: true, goal: 'Beat the boss, protect the egg', text: 'Beat the boss and look after the egg.' },
@@ -160,9 +173,11 @@ export const GOODS = {
 };
 
 export const LEVELS = {
-  chick: { icon: '🐣', name: 'Chick', hurt: 0.45, foes: 0.65, boss: 0.5, rest: 1.6, hearts: 2, guard: true, text: 'Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident.' },
+  chick: { icon: '🐣', name: 'Chick', hurt: 0.45, foes: 0.65, boss: 0.5, rest: 1.6, hearts: 2, guard: true, calm: true, text: 'Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident, and bosses do not stomp.' },
   bird: { icon: '🐦', name: 'Bird', hurt: 1, foes: 1, boss: 1, rest: 1, hearts: 0, guard: false, text: 'The normal way to play.' },
-  eagle: { icon: '🦅', name: 'Eagle', hurt: 1.6, foes: 1.7, boss: 1.3, rest: 0.9, hearts: 0, guard: false, text: 'For flocks that have already hatched an egg. Or two.' },
+  eagle: { icon: '🦅', name: 'Eagle', hurt: 1.6, foes: 1.7, boss: 1.3, rest: 0.9, hearts: 0, guard: false, fake: 0.25, text: 'For flocks that have already hatched an egg. Or two. Bosses sometimes only pretend to attack.' },
+  // A secret: no button with a name, and not in the guide. `mean` is the chance that any enemy has something extra, from the first island on.
+  hawk: { icon: '🔱', name: 'Supreme Hawk', hurt: 2.4, foes: 2.4, boss: 2, rest: 0.7, hearts: -2, guard: false, speed: 1.2, mean: 0.35, fake: 0.4, secret: true, text: 'You found it. 3 hearts, and so many fast, mean enemies. You will need those perfect dodges. Nobody will blame you for going back.' },
 };
 // Every run earns golden feathers: one per island finished, 2 more for a boss, 3 more for a hatching. They are never spent.
 export const UNLOCKS = [

@@ -4,7 +4,8 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const CHAIN = { small: [4, 5], medium: [6, 7], big: [8, 10], huge: [11, 13] };
 const ROOM = { // how wide the main island is
-  guard: { small: 8, medium: 10.5, big: 13, huge: 16 }, boss: { small: 12, medium: 13, big: 15, huge: 17 }, hunt: { small: 7.5, medium: 9, big: 10.5, huge: 12 }, toss: { small: 7, medium: 9, big: 11, huge: 13.5 },
+  guard: { small: 8, medium: 10.5, big: 13, huge: 16 }, boss: { small: 12, medium: 13, big: 15, huge: 17 }, hunt: { small: 7.5, medium: 9, big: 10.5, huge: 12 }, toss: { small: 8.5, medium: 10, big: 11, huge: 13.5 },
+  sunbeam: { small: 10, medium: 12, big: 14, huge: 16 }, stones: { small: 9, medium: 11, big: 13, huge: 15 },
   stampede: { small: 10, medium: 12, big: 14.5, huge: 17 }, harvest: { small: 8, medium: 10.5, big: 13, huge: 16 }, spring: { small: 6.5, medium: 8, big: 9.5, huge: 11 }, market: { small: 6.5, medium: 8, big: 9.5, huge: 11 },
 };
 const AROUND = { small: 1, medium: 2, big: 3, huge: 5 };
@@ -27,30 +28,32 @@ export function buildWorld(type, stage, rnd, size = 'medium', throws = true) {
   const width = () => { const k = rnd(); return k < 0.28 ? 3.5 + rnd() * 0.8 : k < 0.75 ? 4.8 + rnd() * 1.6 : k < 0.93 || stage < 3 ? 7 + rnd() * 1.5 : 9.5 + rnd() * 2; };
   const chain = (n, last) => {
     let side = rnd() < 0.5 ? 1 : -1, gaps = 0, a = w.platforms[0];
+    const land = type !== 'hatch' && stage > 1 && rnd() < 0.7 ? 1 + Math.floor(rnd() * (n - 2)) : 0; // somewhere on the way: one enormous piece of land
     for (let i = 1; i < n; i++) {
-      const gap = i === 2 || (i > 2 && gaps < 1 + n / 5 && rnd() < 0.4), r = i === n - 1 ? last : width(); // the second crossing is always a throw
+      const gap = i === 2 || (i > 2 && gaps < 1 + n / 5 && rnd() < 0.4), r = i === n - 1 ? last : i === land ? 13 + rnd() * 4 : width(); // the second crossing is always a throw
       if (gap) gaps++;
-      a = grow(a, Math.PI + side * (0.25 + rnd() * 0.65), r, gap) || grow(a, Math.PI + side * 0.1, r, gap);
+      a = grow(a, Math.PI + side * (0.25 + rnd() * 0.65), r, gap) || grow(a, Math.PI + side * 0.1, r, gap) || grow(a, Math.PI, Math.min(r, 6), gap);
       side = rnd() < 0.75 ? -side : side;
     }
     w.end = w.platforms.indexOf(a); w.goal = { x: a.x, z: a.z };
     return a;
   };
-  if (['trail', 'danger', 'crumble', 'hatch'].includes(type)) {
+  if (['trail', 'danger', 'crumble', 'heist', 'hatch'].includes(type)) {
     add(0, 0, 5);
     const n = type === 'hatch' ? between(CHAIN.small) : between(CHAIN[size]), last = chain(n, type === 'hatch' ? { small: 10, medium: 11, big: 12.5, huge: 14 }[size] : 5.6 + rnd() * 1.6);
     if (type === 'hatch') for (let i = 0; i < 3; i++) grow(last, Math.PI + (i - 1) * 1.25 + (rnd() - 0.5) * 0.3, 3.4 + rnd(), false); // where the enemies come from
-    if (type === 'trail' || type === 'danger') for (let i = 1; i < n - 1; i++) if (rnd() < 0.3 && w.side.length < 2) { // a little detour with something nice on it
+    if (type === 'trail' || type === 'danger' || type === 'heist') for (let i = 1; i < n - 1; i++) if (rnd() < 0.3 && w.side.length < 2) { // a little detour with something nice on it
       const b = grow(w.platforms[i], (rnd() < 0.5 ? 1 : -1) * (1.3 + rnd() * 0.5), 3.3 + rnd() * 1.4, false); if (b) w.side.push(w.platforms.indexOf(b));
     }
     w.start = { x: 0, z: 0 };
+    if (type === 'heist') { w.far = w.end; w.end = 0; w.goal = { x: 0, z: 0 }; w.start = { x: 0, z: 3 }; } // there and back again
   } else if (type === 'hop') { // a hub with islands around it, and some behind those
     const hub = add(0, 0, 5.5 + rnd() * 3), n = { small: 3, medium: 4, big: 5, huge: 6 }[size], turn = rnd() * 6.28;
     const ring = Array.from({ length: Math.min(n, 5) }, (_, i) => grow(hub, turn + (i / Math.min(n, 5)) * 6.283, Math.min(5.5, width()), throws && i === 1)).filter(Boolean);
     for (const a of ring) if (w.platforms.length < n + 2) grow(a, Math.atan2(a.x, a.z) + (rnd() - 0.5) * 0.5, Math.min(6, width()), false);
     w.start = { x: 0, z: 0 }; w.goal = { x: ring[0].x, z: ring[0].z }; w.end = w.platforms.indexOf(ring[0]);
   } else {
-    const c = add(0, 0, ROOM[type][size]), n = type === 'guard' ? between([2, size === 'small' ? 3 : 4]) : type === 'hunt' ? AROUND[size] : 0, turn = 0.5 + rnd() * 0.6;
+    const c = add(0, 0, ROOM[type][size]), n = type === 'guard' ? between([2, size === 'small' ? 3 : 4]) : ['hunt', 'sunbeam', 'stones'].includes(type) ? AROUND[size] : 0, turn = 0.5 + rnd() * 0.6;
     for (let i = 0; i < n; i++) grow(c, turn + (i / n) * 6.283, type === 'guard' ? 3.6 : Math.min(6.5, width()), false);
     w.start = { x: 0, z: type === 'guard' ? 5 : 4 };
     w.goal = type === 'guard' ? { x: 0, z: 0 } : null;

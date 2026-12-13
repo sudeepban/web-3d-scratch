@@ -10,16 +10,16 @@ const by = (size, small, medium, big, huge) => ({ small, medium, big, huge })[si
 
 // --- the order ------------------------------------------------------------------------
 const pickSize = (n, rnd) => { const k = rnd(); return n === 1 ? 'small' : n < 4 ? (k < 0.5 ? 'small' : 'medium') : k < 0.24 ? 'small' : k < 0.58 ? 'medium' : k < 0.86 || n < 6 ? 'big' : 'huge'; };
-const TRAVEL = ['trail', 'hop', 'crumble', 'danger'], GAMES = ['hunt', 'toss', 'stampede', 'harvest'];
-/** The next ten islands: nobody chooses, but it is mostly travelling and defending. Every ten have all four kinds of
- *  travel, two last stands, a boss, one quiet island, one other thing to do and, at the end, a hatching. */
+const GAMES = ['hunt', 'toss', 'stampede', 'harvest', 'stones'];
+/** The next ten islands: nobody chooses, but it is mostly travelling and defending. Every ten have four kinds of
+ *  travel, at least one last stand, a boss, one quiet island, one or two games and, at the end, a hatching. */
 export function plan(age, rnd) {
   const first = age * TEN + 1, shuffle = (a) => a.map((k) => [rnd(), k]).sort((x, y) => x[0] - y[0]).map((e) => e[1]);
   const ok = (k, n) => ISLANDS[k].from <= n, one = (a) => a[Math.floor(rnd() * a.length)];
   let best = null;
   for (let tries = 0; tries < 400 && !best; tries++) {
-    const head = age ? [] : ['trail', 'guard', one(['hunt', 'toss'])], nine = [...TRAVEL, 'guard', 'guard', 'boss', one(['spring', 'market']), age > 1 && rnd() < 0.5 ? 'boss' : one(GAMES)];
-    const list = [...head, ...shuffle(age ? nine : ['hop', 'crumble', 'danger', 'guard', 'boss', one(['spring', 'market'])]), 'hatch'];
+    const head = age ? [] : ['trail', 'guard', one(['hunt', 'toss'])], run = [one(['hop', 'heist']), 'crumble', 'danger'], quiet = one(['spring', 'market']), nine = ['trail', ...run, 'guard', one(['guard', 'sunbeam']), 'boss', quiet, age > 1 && rnd() < 0.5 ? 'boss' : one(GAMES)];
+    const list = [...head, ...shuffle(age ? nine : [...run, one(['sunbeam', 'stones']), 'boss', quiet]), 'hatch'];
     const rest = (k) => ISLANDS[k].rest;
     if (list.every((k, i) => ok(k, first + i) && k !== list[i - 1] && !(rest(k) && (i === 0 || (i > 0 && rest(list[i - 1])))))) best = list;
   }
@@ -28,6 +28,11 @@ export function plan(age, rnd) {
 }
 
 // --- helpers ------------------------------------------------------------------------------
+/** A ring of stones, turned a bit further every round. */
+function layStones(run) {
+  const turn = run.random() * 6.283, R = run.world.platforms[0].r * 0.7;
+  run.spots = Array.from({ length: run.many }, (_, i) => { const a = turn + (i / run.many) * 6.283, d = R * (i % 2 ? 0.75 : 1), s = offThings(run.world, { x: Math.sin(a) * d, z: Math.cos(a) * d }, 1.6); return { x: s.x, z: s.z, r: 1.35, k: 0, on: 0 }; });
+}
 const inNest = (run, r = 2) => { const e = run.egg, g = run.world.goal; return !e.thief && !e.air && dist(e, g) < r; };
 /** New enemies every few seconds, from the islands around (`sources`) or the quiet edge of this one. */
 function waves(run, dt, every, share, sources = []) {
@@ -37,17 +42,25 @@ function waves(run, dt, every, share, sources = []) {
   for (const t of run.buy(run.budget * share)) run.spawn(t, sources.length ? spotOn(run.world, sources[Math.floor(run.random() * sources.length)], run.random, 0, 0.7) : run.quietSpot(run.edgeIsland()));
 }
 const around = (w, from) => w.platforms.map((_, i) => i).filter((i) => i > from);
+/** Solid ground near a spot, not inside a tree. */
+const near = (run, at, r) => { const a = run.random() * 6.283, d = run.random() * r; return offThings(run.world, clampTo(run.world, at.x + Math.sin(a) * d, at.z + Math.cos(a) * d, 0.6), 1.2); };
+/** An enormous piece of land is full of them: `n` packs, spread all over it. */
+function crowd(run, i, n, share, extra = []) {
+  const p = run.world.platforms[i], turn = run.random() * 6.283;
+  for (let k = 0; k < n; k++) { const a = turn + (k / n) * 6.283, d = p.r * (k % 2 ? 0.35 : 0.65); run.packs.push({ i, at: { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d, r: 3 }, list: [...run.buy(run.budget * share), ...extra] }); }
+}
+const vast = (p) => p.r >= 12.9;
 /** Enemies nap on their own bit of land, in plain sight, until somebody comes close or hits one. */
 function packs(run) {
   const e = run.egg, w = run.world;
   for (const pack of run.packs) {
-    const p = w.platforms[pack.i];
-    if (pack.out || p.gone) continue;
-    const close = (r) => [...run.live.map((q) => q.body), e].some((o) => dist(o, p) < p.r + r), doze = (x) => { x.doze = true; x.y = 0; pack.who.push(x); return x; };
+    const isle = w.platforms[pack.i], p = pack.at || isle; // on an enormous piece of land every pack has a corner of its own
+    if (pack.out || isle.gone) continue;
+    const close = (r) => [...run.live.map((q) => q.body), ...(e.thief ? [] : [e])].some((o) => dist(o, p) < p.r + r), doze = (x) => { x.doze = true; x.y = 0; pack.who.push(x); return x; };
     if (pack.who && (close(2.5) || pack.who.some((x) => !x.doze))) { pack.out = true; for (const x of pack.who) run.wake(x); if (pack.champion) run.emit('champion', {}); continue; }
     if (pack.who || !close(16) || (run.enemies.length > 22 && !pack.champion)) continue; // enough going on already
     pack.who = [];
-    for (const t of pack.list) doze(run.spawn(t, spotOn(w, pack.i, run.random)));
+    for (const t of pack.list) doze(run.spawn(t, pack.at ? near(run, pack.at, pack.at.r) : spotOn(w, pack.i, run.random)));
     if (pack.champion) for (let k = 0; k < run.champions; k++) doze(run.spawn(champion(run, k), spotOn(w, pack.i, run.random, 0, 0.4))).champion = true;
   }
 }
@@ -57,7 +70,7 @@ function champion(run, k = 0) {
 }
 function trailPacks(run, upTo) {
   const w = run.world, n = w.end;
-  for (let i = 1; i <= upTo; i++) run.packs.push({ i, list: run.buy((run.budget / 6) * (w.platforms[i].r > 7 ? 1.4 : w.platforms[i].r < 4.5 ? 0.6 : 1) * (i === n ? 1.3 : 1)) });
+  for (let i = 1; i <= upTo; i++) if (i !== w.far && vast(w.platforms[i])) crowd(run, i, 4 + Math.min(2, Math.floor(run.crowd / 2)), 0.2); else run.packs.push({ i, list: run.buy((run.budget / 6) * (w.platforms[i].r > 7 ? 1.4 : w.platforms[i].r < 4.5 ? 0.6 : 1) * (i === n ? 1.3 : 1)) });
   for (const i of w.side) { // a treasure, and somebody sleeping on it
     run.packs.push({ i, list: run.buy(run.budget / 8) });
     for (let k = 0; k < 4; k++) { const s = spotOn(w, i, run.random, 0.2, 0.6); run.dropLoot(s.x, s.z, 3, true); }
@@ -77,10 +90,11 @@ const travel = {
   start(run) { trailPacks(run, run.world.end); },
   step(run, dt) { packs(run); dawdle(run, dt); if (run.world.goalOpen && inNest(run)) run.clear(); },
 };
+export const TOSS_HOLD = 5;
 export const ISLE = {
   trail: travel,
   danger: {
-    start(run) { trailPacks(run, run.world.end); run.champions = run.stage < 12 ? 1 : run.stage < 30 ? 2 : 3; run.packs[Math.floor(run.world.end / 2)].champion = true; },
+    start(run) { trailPacks(run, run.world.end); run.champions = run.stage < 12 ? 1 : run.stage < 30 ? 2 : 3; run.packs.push({ i: Math.ceil(run.world.end / 2), list: [], champion: true }); },
     step(run, dt) {
       travel.step(run, dt);
       const w = run.world;
@@ -89,10 +103,11 @@ export const ISLE = {
   },
   crumble: {
     start(run) {
-      const w = run.world, slack = Math.max(1.15, 1.7 - run.stage * 0.015) * (run.level === 'chick' ? 1.35 : 1); let t = 11;
+      const w = run.world, gentle = run.level === 'chick', slack = Math.max(0.95, 1.28 - run.stage * 0.012) * (gentle ? 1.35 : 1); let t = gentle ? 11 : 7;
       run.falls = [];
       for (let i = 0; i < w.end; i++) { const l = w.links[i]; t += ((w.platforms[i].r + w.platforms[i + 1].r + 4) / 5) * slack + (l.gap ? 5 * slack : 0); run.falls.push({ i, t }); }
-      for (let i = 1; i <= w.end; i++) if (i % 2 === 0) run.packs.push({ i, list: run.buy(run.budget / 12) });
+      const boing = Array(gentle ? 1 : run.stage > 14 ? 2 : 1).fill('boinger'); // one good bounce, and you are in the abyss too
+      for (let i = 1; i <= w.end; i++) if (vast(w.platforms[i])) crowd(run, i, 3, 0.1, boing); else if (i % 2 === 0 || !gentle) run.packs.push({ i, list: [...run.buy(run.budget / 12), ...boing] });
     },
     step(run, dt) {
       packs(run);
@@ -117,14 +132,27 @@ export const ISLE = {
     },
   },
   hunt: {
-    start(run) { run.need = Math.round((4 + run.crowd * 2) * by(run.world.size, 0.8, 1, 1.3, 1.6) * (1 + Math.min(1.2, run.stage * 0.03))); },
+    start(run) { run.need = Math.round((10 + run.crowd * 5) * by(run.world.size, 0.8, 1, 1.3, 1.6) * (1 + Math.min(1.2, run.stage * 0.03))); run.waveT = 1.5; run.nth = 0; },
     beaten(run) { run.have++; },
-    step(run, dt) { if (run.have >= run.need) return run.clear(); if (!run.awake) run.waveT = Math.min(run.waveT, 0.8); waves(run, dt, 4.5, 0.26, run.random() < 0.6 ? around(run.world, 0) : []); },
+    step(run, dt) {
+      if (run.have >= run.need) return run.clear();
+      if (!run.awake) run.waveT = Math.min(run.waveT, 0.5);
+      if (run.have >= run.need / 2 && !run.halfway) { run.halfway = true; run.emit('champion', {}); for (let k = 0; k < 1 + Math.floor(run.stage / 12); k++) run.spawn(champion(run, k), run.quietSpot(run.edgeIsland())); }
+      if (run.waveT <= dt && run.awake < run.cap && ++run.nth % 3 === 0) run.spawn(champion(run, 1), run.quietSpot(run.edgeIsland())); // every third wave brings a tough one
+      waves(run, dt, 2.4, 0.42, run.random() < 0.6 ? around(run.world, 0) : []);
+    },
   },
   toss: {
-    start(run) { run.need = Math.round((4 + Math.min(5, run.crowd) * 1.2) * by(run.world.size, 0.8, 1, 1.2, 1.4)); },
-    caught(run, far) { if (far >= 3) { run.have++; run.emit('count', { n: run.have }); } },
-    step(run, dt) { if (run.have >= run.need) return run.clear(); waves(run, dt, 6.5, 0.12); },
+    start(run) { run.need = Math.round((7 + Math.min(5, run.crowd) * 1.7) * by(run.world.size, 0.85, 1, 1.15, 1.3)); },
+    caught(run, far) { if (far >= 4) { run.have++; run.best = Math.max(run.best || 0, run.have); run.emit('count', { n: run.have }); } else run.emit('short', {}); },
+    dropped(run) { if (run.have > run.best >> 1) { run.have = Math.max(run.best >> 1, run.have - 2); // half of the best so far is safe
+      run.emit('lost', { n: run.have }); } },
+    step(run, dt) {
+      if (run.have >= run.need) return run.clear();
+      const p = run.players.get(run.egg.holder);
+      if (p && p.heldT > TOSS_HOLD) { p.heldT -= 2; if (run.have > run.best >> 1) { run.have--; run.emit('lost', { n: run.have, slow: p.id }); } }
+      waves(run, dt, 5, 0.2);
+    },
   },
   hop: {
     start(run) { run.need = by(run.world.size, 3, 4, 5, 6); },
@@ -137,6 +165,51 @@ export const ISLE = {
         run.healEgg(2); run.emit('goal', { ...w.goal, end: w.end, n: run.have });
       }
       waves(run, dt, 6.5, 0.13);
+    },
+  },
+  heist: { // the gang sleeps on the last island, the egg in the biggest one's paws
+    start(run) {
+      const w = run.world, e = run.egg, p = w.platforms[w.far];
+      trailPacks(run, w.far - 1);
+      const boss = run.spawn('bandit:giant', { x: p.x, z: p.z }), gang = Array.from({ length: 1 + Math.min(4, Math.round(run.crowd * 0.6)) }, () => run.spawn('bandit', spotOn(w, w.far, run.random, 0.4, 0.8)));
+      for (const x of [boss, ...gang]) x.doze = true;
+      Object.assign(e, { thief: boss.id, x: p.x, y: 2, z: p.z, safe: { x: p.x, z: p.z } }); boss.carry = true; boss.bite = 1.5;
+      run.packs.push({ i: w.far, list: [], who: [boss, ...gang] });
+    },
+    step(run, dt) {
+      packs(run);
+      if (run.egg.holder && !run.got) { run.got = true; run.chaseT = 5; run.emit('got', {}); }
+      if (!run.got) return;
+      dawdle(run, dt);
+      if (inNest(run)) run.clear();
+    },
+  },
+  sunbeam: {
+    start(run) { run.need = by(run.world.size, 26, 30, 35, 40); run.spots = [{ x: 0, z: 0, r: run.lv.guard ? 4 : 3.2, k: 0, on: 0 }]; },
+    step(run, dt) {
+      const s = run.spots[0], e = run.egg;
+      if (!s.to || dist(s, s.to) < 0.3) do s.to = spotOn(run.world, 0, run.random, 0, 0.8); while (dist(s, s.to) < 4);
+      const d = dist(s, s.to), v = Math.min(d, (2 + Math.min(1.6, run.stage * 0.04)) * (run.lv.guard ? 0.75 : 1) * dt);
+      s.x += ((s.to.x - s.x) / d) * v; s.z += ((s.to.z - s.z) / d) * v;
+      s.on = !e.thief && dist(e, s) < s.r ? 1 : 0; s.k = run.have / run.need;
+      if (s.on && (run.have += dt) >= run.need) return run.clear();
+      waves(run, dt, 5, 0.2, around(run.world, 0));
+    },
+  },
+  stones: {
+    start(run) {
+      const n = run.all.length; run.round = 0; run.rounds2go = by(run.world.size, 3, 4, 5, 6); run.many = Math.min(8, 3 + n);
+      run.glow = (Math.ceil(run.many / n) * 2.7 + 5) * (run.lv.guard ? 1.4 : 1) - Math.min(2.5, run.stage * 0.06); run.need = run.many * run.rounds2go; layStones(run);
+    },
+    step(run, dt) {
+      for (const s of run.spots) {
+        const here = run.live.some((p) => p.body.grounded && dist(p.body, s) < s.r);
+        if (here) { if ((s.k += dt / 1.1) >= 1) { if (!s.on) run.emit('glow', { x: s.x, z: s.z }); s.k = 1; s.on = 1; } } else if ((s.k -= dt / (s.on ? run.glow : 1.5)) <= 0) s.k = s.on = 0;
+      }
+      run.have = run.round * run.many + run.spots.filter((s) => s.on).length;
+      if (run.have >= run.need) return run.clear();
+      if (run.spots.every((s) => s.on)) { run.round++; run.healEgg(3); run.emit('round', { n: run.round, of: run.rounds2go }); layStones(run); }
+      waves(run, dt, 5.5, 0.18, around(run.world, 0));
     },
   },
   harvest: {

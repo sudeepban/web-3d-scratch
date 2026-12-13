@@ -2,13 +2,14 @@
 // the egg, enemies, warnings on the ground and a camera that keeps you and the egg in the picture.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { View } from '../../src/view.js';
 
 import { groundAt } from '../shared/sim.js';
 import { EGG_POWERS, SUPERS, AFFIXES, BIOMES, biomeOf } from '../shared/data.js';
 
-const MODELS = { nibbler: 'Nibbler', hedgehog: 'Hedgehog', crow: 'Crow', frog: 'Frog', bandit: 'Bandit', ram: 'Ram', cloud: 'Grumble', mole: 'Mole', baron: 'Baron', stormclaw: 'Stormclaw' };
-const SIZE = { nibbler: 1.15, hedgehog: 1.05, crow: 1.25, frog: 1.1, bandit: 1, ram: 1, cloud: 1.05, mole: 1.1, baron: 1.15, stormclaw: 1 };
+const MODELS = { boinger: 'Boinger', nibbler: 'Nibbler', hedgehog: 'Hedgehog', crow: 'Crow', frog: 'Frog', bandit: 'Bandit', ram: 'Ram', cloud: 'Grumble', mole: 'Mole', baron: 'Baron', stormclaw: 'Stormclaw' };
+const SIZE = { boinger: 1.1, nibbler: 1.15, hedgehog: 1.05, crow: 1.25, frog: 1.1, bandit: 1, ram: 1, cloud: 1.05, mole: 1.1, baron: 1.15, stormclaw: 1 };
 const HATCH = { none: 'HatchNone', ember: 'HatchEmber', frost: 'HatchFrost', thunder: 'HatchThunder', bouncy: 'HatchBouncy', golden: 'HatchGolden', mossy: 'HatchMossy' };
 // The light of every world (sun colour, sun, sky light) and what drifts through the air there: colours, size,
 // speed sideways, speed up, and how long the streaks are.
@@ -21,11 +22,23 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const glow = (color, opacity = 1, extra = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, ...extra });
 
+/** The Boinger, put together from simple shapes: a round pink fellow with big eyes, a horn and a spring for feet. */
+function boinger(material) {
+  const parts = [], add = (g, color, x = 0, y = 0, z = 0) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); g.deleteAttribute('uv'); const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g); };
+  add(new THREE.SphereGeometry(0.62, 20, 14).scale(1, 0.92, 0.95), '#ff6fb5', 0, 1.15, 0); add(new THREE.SphereGeometry(0.42, 16, 10).scale(1, 0.9, 0.5), '#ffd3e8', 0, 1.02, 0.4);
+  for (const s of [-1, 1]) { add(new THREE.SphereGeometry(0.17, 12, 8), '#ffffff', s * 0.22, 1.4, 0.47); add(new THREE.SphereGeometry(0.09, 10, 6), '#2a2350', s * 0.2, 1.41, 0.6); add(new THREE.SphereGeometry(0.16, 10, 8).scale(1.3, 0.6, 0.8), '#e0458f', s * 0.66, 1.12, 0.06); }
+  add(new THREE.ConeGeometry(0.13, 0.42, 10), '#ffd02e', 0, 1.9, 0);
+  for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(0.3 + (i % 2) * 0.06, 0.055, 6, 18).rotateX(Math.PI / 2 + 0.16), '#c9cfe0', 0, 0.12 + i * 0.15, 0);
+  const g = new THREE.Group(); g.name = 'Boinger'; const m = new THREE.Mesh(mergeGeometries(parts), material); m.castShadow = true; g.add(m);
+  return g;
+}
+
 export class EggView extends View {
   async load() {
     await super.load();
     const { scene } = await new GLTFLoader().loadAsync('/models/egg.glb');
-    this.eg = (n) => scene.getObjectByName(n);
+    const boing = boinger(scene.getObjectByName('Egg').material);
+    this.eg = (n) => (n === 'Boinger' ? boing : scene.getObjectByName(n));
     this.scene.remove(this.scene.getObjectByName('Arena'), this.jet, this.warnRing, this.crown);
     const paint = this.eg('Egg').material; paint.side = THREE.FrontSide;
     const tint = (o) => Object.assign(paint.clone(), o);
@@ -63,6 +76,13 @@ export class EggView extends View {
     const disc = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), ring = new THREE.RingGeometry(0.92, 1, 40).rotateX(-Math.PI / 2), strip = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
     const edge = glow('#ff2f4f', 0.9), fill = glow('#ff2f4f', 0.42), base = glow('#ff2f4f', 0.18);
     this.zoneKit = { disc, ring, strip, edge, fill, base };
+    // light on the ground: a sunbeam or magic stones, and where a throw will land
+    this.spotKit = Array.from({ length: 8 }, () => {
+      const g = new THREE.Group(), disc2 = new THREE.Mesh(disc, glow('#ffe27a', 0.3)), fill2 = new THREE.Mesh(disc, glow('#ffd02e', 0.55)), ring2 = new THREE.Mesh(ring, glow('#ffffff', 0.9));
+      fill2.position.y = 0.012; ring2.position.y = 0.02; g.add(disc2, fill2, ring2); g.visible = false; g.renderOrder = 2; this.scene.add(g); return { g, disc: disc2, fill: fill2, ring: ring2 };
+    });
+    this.sunRay = new THREE.Mesh(this.beam.geometry, this.beam.material.clone()); this.sunRay.visible = false; this.scene.add(this.sunRay);
+    this.aimRing = new THREE.Group(); this.aimRing.add(new THREE.Mesh(ring, glow('#ffffff', 0.95)), new THREE.Mesh(disc, glow('#7fe0ff', 0.4))); this.aimRing.visible = false; this.aimRing.renderOrder = 3; this.scene.add(this.aimRing);
     this.boltM = glow('#d9f4ff', 1); this.boltG = new THREE.CylinderGeometry(0.13, 0.05, 1, 6, 4).translate(0, 0.5, 0);
     const pos = this.boltG.attributes.position; for (let i = 0; i < pos.count; i++) { const k = Math.round(pos.getY(i) * 4); pos.setX(i, pos.getX(i) + [0, 0.35, -0.3, 0.25, 0][k]); }
     this.bars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, fog: false }), 80);
@@ -256,7 +276,7 @@ export class EggView extends View {
       const under = fl & F.UNDER, g = f.g, run = Math.min(1, f.sp / 3); f.walk += dt * (3 + f.sp * 2.2);
       g.visible = !under; f.blob.visible = !under && this.hasGround(s.x, s.z); f.blob.position.set(s.x, 0.04, s.z); f.blob.scale.setScalar(f.size * (f.boss ? 1.7 : 1) * Math.max(0.4, 1 - s.y * 0.1));
       if (f.mound) { f.mound.visible = !!under; f.mound.position.set(s.x, Math.sin(t * 22) * 0.04, s.z); f.mound.rotation.y = t * 2; f.mound.scale.setScalar(f.size); if (under && Math.random() < dt * 9) this.burst(s.x, 0.2, s.z, '#a8704a', 1, 2, 4, 1.2); }
-      const w = Math.sin(f.walk), fly = f.type === 'crow' || f.type === 'cloud' || (f.type === 'stormclaw' && s.y > 0.2), hop = f.type === 'frog' || f.type === 'nibbler' ? Math.abs(w) * 0.28 * run : Math.abs(w) * 0.07 * run;
+      const w = Math.sin(f.walk), fly = f.type === 'crow' || f.type === 'cloud' || (f.type === 'stormclaw' && s.y > 0.2), hop = f.type === 'boinger' ? Math.abs(w) * 0.45 * run : f.type === 'frog' || f.type === 'nibbler' ? Math.abs(w) * 0.28 * run : Math.abs(w) * 0.07 * run;
       const k = f.size * (0.2 + 0.8 * f.pop) * (fl & F.WIND ? 1 + Math.sin(t * 40) * 0.05 : 1), flat = fl & F.STUN ? 0.86 + Math.sin(t * 9) * 0.04 : 1;
       g.scale.set(k * (2 - flat), k * flat, k * (2 - flat)); g.position.set(s.x + (fl & F.WIND ? Math.sin(t * 60) * 0.05 : 0), s.y + (still ? 0 : hop) + (fly ? Math.sin(t * 3 + id) * 0.15 : 0), s.z);
       g.rotation.set(f.type === 'crow' && s.y < 1.2 && f.sp > 8 ? 0.35 : 0, f.h + (fl & F.STUN && !(fl & F.FROZEN) ? Math.sin(t * 7) * 0.35 : 0), fl & F.SLEEP ? 0.35 : w * 0.09 * run);
@@ -285,6 +305,15 @@ export class EggView extends View {
     for (const k of ['Seed', 'Berry']) { this.many[k].count = n[k]; this.many[k].instanceMatrix.needsUpdate = true; }
   }
   drawWarnings(dt) {
+    const W = this.now, spots = W?.spots || [];
+    this.spotKit.forEach((k, i) => {
+      const s = spots[i]; k.g.visible = !!s; if (!s) return;
+      const [x, z, r, full, on] = s; k.g.position.set(x, 0.06, z); k.disc.scale.setScalar(r); k.ring.scale.setScalar(r * (1 + Math.sin(this.t * 4 + i) * 0.02));
+      k.fill.scale.setScalar(W.sunny ? 0.01 : Math.max(0.01, r * full)); k.ring.material.color.set(on ? '#ffd02e' : '#ffffff'); k.disc.material.opacity = on ? 0.5 : 0.26; k.fill.material.opacity = on ? 0.4 + 0.4 * full : 0.5;
+      if (on && Math.random() < dt * 5) this.burst(x, 0.4, z, '#ffe27a', 1, r * 0.8, 3, 0.8);
+    });
+    this.sunRay.visible = !!W?.sunny && !!spots[0]; if (this.sunRay.visible) { this.sunRay.position.set(spots[0][0], 0, spots[0][1]); this.sunRay.scale.set(spots[0][2] / 1.5, 1, spots[0][2] / 1.5); this.sunRay.material.uniforms.a.value = 0.4; }
+    this.aimRing.visible = !!this.aim; if (this.aim) { this.aimRing.position.set(this.aim.x, 0.1, this.aim.z); this.aimRing.scale.setScalar((this.aim.id || this.aim.goal ? 1.25 : 0.95) + Math.sin(this.t * 12) * 0.06); this.aimRing.children[1].material.color.set(this.aim.id || this.aim.goal ? '#8fe36b' : '#7fe0ff'); }
     this.zoneKit.edge.opacity = 0.65 + Math.sin(this.t * 22) * 0.3;
     this.zones = this.zones.filter((z) => {
       const k = (z.age += dt) / z.t;

@@ -10,7 +10,7 @@ export function makeEnemy(run, type, at, affix) {
   const d = ENEMIES[type] || BOSSES[type], boss = !!BOSSES[type], giant = affix === 'giant';
   const hp = boss ? d.hp * (0.1 + 0.5 * run.crowd) * run.lv.boss * foeHealth(run.stage) * 0.7 : d.hp * foeHealth(run.stage) * (giant ? 3 : affix ? 2 : 1) * (0.75 + 0.07 * run.crowd);
   return {
-    id: run.nextId++, type, boss, affix, x: at.x, z: at.z, y: d.fly ? 2.6 : 0, h: Math.PI, r: d.r * (giant ? 1.8 : affix ? 1.3 : 1), hp, max: hp, speed: (d.speed || 5) * (affix === 'speedy' ? 1.5 : 1), pace: (affix === 'speedy' ? 1.5 : 1) * (boss ? 1 : 0.75 ** run.sup('time')),
+    id: run.nextId++, type, boss, affix, x: at.x, z: at.z, y: d.fly ? 2.6 : 0, h: Math.PI, r: d.r * (giant ? 1.8 : affix ? 1.3 : 1), hp, max: hp, speed: (d.speed || 5) * (run.lv.speed || 1) * (affix === 'speedy' ? 1.5 : 1), pace: (affix === 'speedy' ? 1.5 : 1) * (boss ? 1 : 0.75 ** run.sup('time')),
     st: 'go', t: 1 + run.random() * 1.5, stun: 0.5, frozen: 0, sleep: 0, burn: 0, slow: 0, kx: 0, kz: 0, kT: 0, hopT: 0, hitT: 0, bite: 0, n: 0, a: run.random() * 6.28, under: false, spiky: false, carry: false, gone: false, vy: 0, nth: 0,
   };
 }
@@ -43,6 +43,37 @@ function rush(run, e, speed, dt, o) {
   return e.t <= 0;
 }
 
+/** On harder levels a boss sometimes only pretends, then attacks for real after a shorter warning. What gives it away: it does not
+ *  tremble while it pretends. Returns how long to warn, in seconds. */
+function bluff(run, e, t) {
+  const again = e.faked;
+  e.faked = false; e.feint = !again && run.random() < (run.lv.fake || 0); e.wind = !e.feint;
+  return again ? Math.max(0.6, t * 0.72) : t;
+}
+/** The moment it stops pretending. */
+function fooled(run, e) {
+  if (!e.feint || !e.zone || e.zone.t > 0.28) return false;
+  run.unzone(e.zone); Object.assign(e, { zone: null, feint: false, faked: true }); run.emit('feint', { id: e.id });
+  return true;
+}
+/** A boss marks a line towards `p`, and runs along it next. */
+function markLine(run, e, p, r, len, t, mad) {
+  e.h = head(e, p); t = bluff(run, e, t / mad);
+  e.zone = run.zone(e.x, e.z, r, t, null, { line: [e.h, len], kind: 'line' });
+  e.st = 'aim'; e.t = t * mad;
+}
+/** Bosses do not like birds at their feet: a stomp, after a warning, for everybody who stays close. Not on Chick. */
+const crowded = (run, e) => !run.lv.calm && !(e.stompT > 0) && birds(run).some((b) => dist(b, e) < e.r + 1.9);
+function stomp(run, e, dt, mad) {
+  if (e.st !== 'stomp' || fooled(run, e)) {
+    const r = e.r + 2.2, t = bluff(run, e, (0.95 * Math.sqrt(run.lv.rest)) / mad), { x, z } = e; // gentler levels warn longer
+    Object.assign(e, { st: 'stomp', t: 0, y: 0, stompT: 5 });
+    e.zone = run.zone(x, z, r, t, () => { e.y = 0; if (e.gone) return; run.emit('boom', { x, z, r }); run.strike(x, z, r, { egg: 3, push: 14, src: e }); }, {});
+  } else if (e.zone) e.y = e.zone.t < 0.4 ? Math.sin((1 - e.zone.t / 0.4) * Math.PI) * 1.3 : 0; // up it goes
+  else { e.y = 0; e.wind = false; return true; }
+  return false;
+}
+
 export function stepEnemy(run, e, dt) {
   const d = ENEMIES[e.type] || BOSSES[e.type];
   if (e.lane) { // part of a stampede: straight across, whatever is in the way
@@ -52,6 +83,7 @@ export function stepEnemy(run, e, dt) {
     return;
   }
   e.hitT = Math.max(0, e.hitT - dt); e.frozen = Math.max(0, e.frozen - dt); e.sleep = Math.max(0, e.sleep - dt); e.bite = Math.max(0, e.bite - dt);
+  e.stompT = Math.max(0, (e.stompT || 0) - dt);
   if (e.shield) e.shield = Math.max(0, e.shield - dt);
   if (e.burn > 0) { e.burn -= dt; if ((e.burnT = (e.burnT || 0) + dt) >= 0.5) { e.burnT = 0; run.hit(e, 0.5 * e.burnD, run.players.get(e.burnBy), { quiet: true, sky: true }); if (e.gone) return; } }
   if (e.zone && (e.kT > 0 || e.stun > 0 || e.frozen > 0 || e.sleep > 0)) { run.unzone(e.zone); e.zone = null; Object.assign(e, { st: 'go', t: 1.2, wind: false }); } // interrupted: no blow without its warning
@@ -121,11 +153,31 @@ const AI = {
     run.emit('lob', { id: e.id, x, z, t: 1.05, kind: 'bubble' });
     run.zone(x, z, 1.5, 1.05, () => run.strike(x, z, 1.5, { egg: d.egg, heavy: false, push: 4 }), {});
   },
+  boinger(run, e, dt, d) { // a leap, onto a marked spot: whoever is there goes up
+    const p = run.near([...birds(run), prize(run)], e, 99)[0];
+    e.t -= dt;
+    if (e.st === 'aim' || e.st === 'leap') {
+      if (!e.zone) { e.y = 0; e.wind = false; e.st = 'rest'; e.t = 1.7; return; }
+      if (e.zone.t > 0.5) return;
+      const k = 1 - e.zone.t / 0.5, j = e.jump; e.st = 'leap'; e.wind = false;
+      e.x = j.x0 + (j.x1 - j.x0) * k; e.z = j.z0 + (j.z1 - j.z0) * k; e.y = Math.sin(k * Math.PI) * 3.2;
+      return;
+    }
+    e.y = 0;
+    if (e.st === 'rest') { if (e.t <= 0) { e.st = 'go'; e.t = 0.6; } return; }
+    if (!p) return;
+    const m = dist(e, p);
+    if (m > 3) walk(run, e, p, dt); else e.h = head(e, p);
+    if (e.t > 0 || m > 7.5 || m < 0.2) return;
+    const at = clampTo(run.world, p.x + (p.vx || 0) * 0.25, p.z + (p.vz || 0) * 0.25, 0.3), r = 1.6 * (e.affix === 'giant' ? 1.5 : 1);
+    Object.assign(e, { st: 'aim', wind: true, h: head(e, at), jump: { x0: e.x, z0: e.z, x1: at.x, z1: at.z } });
+    e.zone = run.zone(at.x, at.z, r, 1.1, () => { e.y = 0; if (e.gone) return; run.emit('thump', { x: at.x, z: at.z }); run.strike(at.x, at.z, r, { egg: d.egg, bounce: true, src: e }); }, {});
+  },
   bandit(run, e, dt) {
     const g = run.egg;
     e.t -= dt;
     if (e.carry) { // away with it: back the way the flock came
-      if (e.st !== 'flee') { e.st = 'flee'; e.goal = run.world.links.length && groundAt(run.world, run.world.start.x, run.world.start.z) ? run.world.start : spotOn(run.world, 0, run.random, 0.7, 0.9); }
+      if (e.st !== 'flee') { e.st = 'flee'; e.goal = run.type !== 'heist' && run.world.links.length && groundAt(run.world, run.world.start.x, run.world.start.z) ? run.world.start : spotOn(run.world, 0, run.random, 0.7, 0.9); }
       walk(run, e, e.goal, dt, 0.92);
       if (dist(e, e.goal) < 1.2) e.goal = spotOn(run.world, nodeAt(run.world, e.x, e.z), run.random, 0.4, 0.9);
       if (e.bite <= 0) { e.bite = 1; run.hurtEgg(1.5, false, e); }
@@ -176,15 +228,18 @@ const AI = {
     const p = run.near(birds(run), e, 99)[0] || g;
     switch (e.st) {
       case 'rest': if (e.t <= 0) next('go', 0.8); return;
+      case 'stomp': if (stomp(run, e, dt, mad)) next('go', 0.8); return;
       case 'go': {
+        e.y = 0;
+        if (crowded(run, e)) return void stomp(run, e, dt, mad);
         walk(run, e, p, dt, 0.6);
         if (e.t > 0) return;
         const move = ['charge', 'bombs', 'leap', 'charge', 'call'][e.nth++ % 5];
         e.n = move === 'charge' ? (mad > 1 ? 3 : 2) : 0;
         return next(move, 0);
       }
-      case 'charge': e.h = head(e, p); e.wind = true; e.zone = run.zone(e.x, e.z, 1.9, 0.9 / mad, null, { line: [e.h, 12], kind: 'line' }); return next('aim', 0.9);
-      case 'aim': if (e.t <= 0) { e.wind = false; next('rush', 0.65 * mad); } return;
+      case 'charge': return markLine(run, e, p, 1.9, 12, 0.9, mad);
+      case 'aim': if (fooled(run, e)) return next('charge', 0); if (e.t <= 0) { e.wind = false; next('rush', 0.65 * mad); } return;
       case 'rush': if (rush(run, e, 16, dt, { egg: 6, push: 16 })) { run.emit('thump', { x: e.x, z: e.z }); if (--e.n > 0) next('charge', 0); else next('rest', 3 * run.lv.rest); } return;
       case 'bombs':
         for (const q of [...birds(run), ...Array.from({ length: 3 }, () => spotOn(run.world, 0, run.random, 0.1, 0.9))]) { const x = q.x, z = q.z; run.emit('lob', { id: e.id, x, z, t: 1.3, kind: 'bomb' }); run.zone(x, z, 2.1, 1.3, () => { run.emit('boom', { x, z, r: 2.1 }); run.strike(x, z, 2.1, { egg: 5, push: 12 }); }, {}); }
@@ -220,8 +275,8 @@ const AI = {
         e.n = move === 'dive' ? 3 : 0;
         return next(move, 0);
       }
-      case 'dive': e.h = head(e, p); e.wind = true; e.zone = run.zone(e.x, e.z, 1.8, 1 / mad, null, { line: [e.h, 19], kind: 'line' }); return next('aim', 1);
-      case 'aim': up(1.2); if (e.t <= 0) { e.wind = false; next('rush', 0.9 * mad); } return;
+      case 'dive': return markLine(run, e, p, 1.8, 19, 1, mad);
+      case 'aim': up(1.2); if (fooled(run, e)) return next('dive', 0); if (e.t <= 0) { e.wind = false; next('rush', 0.9 * mad); } return;
       case 'rush': e.y = 0.9; if (rush(run, e, 19, dt, { egg: 5, push: 15, fly: true })) { if (--e.n > 0) next('back', 0.5); else next('land', 0.8); } return;
       case 'back': if (e.t <= 0) next('dive', 0); return;
       case 'rain':
@@ -232,7 +287,8 @@ const AI = {
       case 'gust': { const a = run.random() * 6.28; run.wind = { x: Math.sin(a) * 4.2, z: Math.cos(a) * 4.2, t: 4 }; run.emit('gust', {}); return next('pause', 3); }
       case 'call': for (let i = 0; i < 1 + run.crowd * 0.5; i++) { const s = spotOn(run.world, 0, run.random, 0.8, 0.95); run.spawn(i % 2 ? 'cloud' : 'crow', s); } run.emit('whistle', { id: e.id }); return next('pause', 1);
       case 'land': { const s = clampTo(run.world, e.x * 0.6, e.z * 0.6, 1); e.x += (s.x - e.x) * dt * 4; e.z += (s.z - e.z) * dt * 4; up(0); if (e.t <= 0) { e.y = 0; next('rest', 4.2 * run.lv.rest); } return; }
-      case 'rest': e.y = 0; if (e.t <= 0) next('go', 1.6); return;
+      case 'stomp': if (stomp(run, e, dt, mad)) next('go', 1.6); return;
+      case 'rest': e.y = 0; if (e.t <= 0) { if (crowded(run, e)) stomp(run, e, dt, mad); else next('go', 1.6); } return; // a last warning before it takes off
       default: next('go', 1);
     }
   },

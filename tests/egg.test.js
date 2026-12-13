@@ -8,7 +8,7 @@ import { Caller } from '../egg/server/caller.js';
 import { loadSave, writeSave } from '../egg/server/save.js';
 import { plan, twistsOf } from '../egg/server/islands.js';
 import { buildWorld, route } from '../egg/shared/world.js';
-import { TUNE, makeBody, stepBody, groundAt, aimThrow, sink, nodeAt } from '../egg/shared/sim.js';
+import { B, BAR, TUNE, makeBody, stepBody, groundAt, aimThrow, barAt, throwFar, sink, nodeAt } from '../egg/shared/sim.js';
 import { ROLES, PERKS, EGG_POWERS, SUPERS, HATCHLINGS, ENEMIES, AFFIXES, ISLANDS, SIZES, BIOMES, GIFTS, GOODS, LEVELS, UNLOCKS, TEN, HEARTS, EGG_HP, thing, flockPower, foeHealth, foeDamage, foeBudget } from '../egg/shared/data.js';
 import { TABLES, toMarkdown } from '../egg/shared/tables.js';
 
@@ -98,6 +98,62 @@ test('egg: an enemy that is interrupted strikes nobody without a new warning', (
     assert.ok(foe.zone, type); foe.sleep = 2; run.events.length = 0; run.step(DT);
     assert.ok(run.events.some((v) => v.k === 'unzone'), `${type}: the mark stays`); assert.equal(foe.st, 'go'); assert.equal(run.zones.length, 0);
   }
+});
+
+test('egg: bosses stomp on birds that stay close, after a warning, and walking away is enough', () => {
+  for (const [type, level] of [['baron', 'bird'], ['baron', 'hawk'], ['stormclaw', 'bird'], ['stormclaw', 'hawk']]) for (const flee of [false, true]) {
+    const { run, ps: [a] } = at('guard', 7, 1); run.setLevel(level); run.world.obstacles = []; run.egg.noCatch = 1e9; a.noCatch = 1e9; Object.assign(run.egg, { x: 0, z: -8 });
+    const foe = run.spawn(type, { x: 0, z: 0 }); Object.assign(foe, { x: 0, z: 0, y: 0, stun: 0, st: type === 'baron' ? 'go' : 'rest', t: 0.01 }); put(a, 0, foe.r + 0.7); a.hearts = 9; a.safeT = 0; run.events.length = 0;
+    run.step(DT); const mark = run.zones.find((k) => !k.line); assert.ok(mark && foe.st === 'stomp', `${type} does not stomp`); assert.ok(mark.t > 0.6, 'time to leave'); assert.equal(a.hearts, 9);
+    if (flee) a.input = { x: 0, z: 1 };
+    steps(run, mark.t + 0.1, () => { if (!run.zones.includes(mark)) a.input = { x: 0, z: 0 }; });
+    assert.equal(a.hearts, flee ? 9 : 8, `${type} ${level} ${flee}`); assert.ok(run.events.some((v) => v.k === 'boom'));
+    steps(run, 0.1); assert.notEqual(foe.st, 'stomp'); assert.equal(foe.wind, false);
+  }
+});
+
+test('egg: bosses only pretend on Eagle and Supreme Hawk, do not tremble then, and always warn again before the real blow', () => {
+  for (const level of Object.keys(LEVELS)) for (const type of ['baron', 'stormclaw']) {
+    const { run, ps: [a] } = at('guard', 7, 1); run.setLevel(level); run.world.obstacles = []; a.noCatch = 1e9; const foe = run.spawn(type, { x: 0, z: 0 }); Object.assign(run.egg, { x: 0, z: -8 });
+    let fakes = 0, before = null, warned = 0, was = '';
+    steps(run, 240, () => {
+      a.hearts = 9; a.ghost = false; run.egg.hp = run.egg.max; foe.hp = foe.max; if (foe.carry) run.letGo(foe); if (a.body.dead || a.body.y < -0.5) put(a, 0, 5); if (foe.st === 'go') put(a, foe.x * 0.8, foe.z * 0.8);
+      for (const v of run.events.splice(0)) {
+        if (v.k === 'feint') { fakes++; assert.equal(before, false, 'it trembled'); warned = 0; }
+        if (v.k === 'zone') warned = v.t;
+      }
+      if (['rush'].includes(foe.st) && was === 'aim') assert.ok(warned >= 0.6, `${type}: only ${warned} s`);
+      before = foe.wind; was = foe.st;
+    });
+    assert.equal(fakes > 0, ['eagle', 'hawk'].includes(level), `${level} ${type}: ${fakes}`);
+  }
+});
+
+test('egg: bosses never stomp on Chick', () => {
+  for (const type of ['baron', 'stormclaw']) {
+    const { run, ps: [a] } = at('guard', 7, 1); run.setLevel('chick'); run.world.obstacles = []; a.noCatch = 1e9; const foe = run.spawn(type, { x: 0, z: 0 });
+    steps(run, 40, () => { a.hearts = 9; a.ghost = false; run.egg.hp = run.egg.max; if (foe.st === 'go' || foe.st === 'rest') put(a, foe.x, foe.z); assert.notEqual(foe.st, 'stomp'); });
+  }
+});
+
+test('egg: a perfect dodge makes the next bonk three times as strong, on every level, but only at the last moment', () => {
+  const go = (level, left, away = true, kind = 'ring') => {
+    const { run, ps: [a] } = at('guard', 1, 1); run.setLevel(level); run.world.obstacles = []; a.noCatch = 1e9; Object.assign(run.egg, { x: 0, z: -8 }); put(a, 0, 3); a.safeT = 0; a.hearts = 9;
+    const line = kind === 'line' ? [0, 10] : undefined; run.zone(0, line ? 0 : 2.5, 1.6, left, () => run.strike(0, 2.5, 1.6, {}), { line });
+    if (away !== null) Object.assign(a, { actBuf: 0.2, actDir: line ? { x: away ? 1 : 0, z: away ? 0 : 1 } : { x: 0, z: away ? 1 : -0.16 } });
+    steps(run, left + 0.2); return { run, a, n: run.events.filter((v) => v.k === 'dodge').length };
+  };
+  for (const level of Object.keys(LEVELS)) assert.equal(go(level, 0.3).n, 1, level); assert.equal(go('hawk', 0.3, true, 'line').n, 1); assert.equal(go('hawk', 0.3, false, 'line').n, 0, 'still on the line');
+  assert.equal(go('hawk', 1.2).n, 0, 'far too early'); assert.equal(go('hawk', 0.3, null).n, 0, 'no dash');
+  const bonk = (n) => { const { run, a } = go('bird', n ? 0.3 : 1.2), foe = run.spawn('baron', { x: 0, z: 0 }); Object.assign(foe, { x: 5, z: 0, y: 0, hp: 500, max: 500, stun: 9 }); put(a, 2.2, 0); a.body.ch = 1; Object.assign(a, { actBuf: 0.2, actDir: { x: 1, z: 0 } }); steps(run, 0.4); return [500 - foe.hp, a.sharpT]; };
+  const [plain] = bonk(false), [triple, left] = bonk(true); assert.ok(plain > 0); assert.ok(Math.abs(triple - plain * 3) < 1e-6, `${plain} and ${triple}`); assert.equal(left, 0, 'used up');
+  const { run, ps: [b] } = at('guard', 1, 1); run.setLevel('hawk'); run.world.obstacles = []; const rim = run.world.platforms[0].r - 0.8; b.noCatch = 1e9; put(b, 0, rim); Object.assign(b, { safeT: 0, hearts: 9, actBuf: 0.2, actDir: { x: 0, z: 1 } });
+  run.zone(0, rim, 1.2, 0.2, null); steps(run, 0.4); assert.ok(!run.events.some((v) => v.k === 'dodge'), 'not over the edge');
+  const tuned = (perks, left = 0.3) => { const { run, ps: [a] } = at('guard', 1, 1); run.setLevel('hawk'); run.world.obstacles = []; a.perks = perks; a.noCatch = 1e9; put(a, 0, 3); Object.assign(a, { safeT: 0, hearts: 1, actBuf: 0.2, actDir: { x: 0, z: 1 } }); const foe = run.spawn('ram', { x: 0, z: 0 }); foe.t = 9; foe.speed = 0; run.zone(0, 2.5, 1.6, left, () => {}, {}); steps(run, left + 0.12); return { run, a, foe }; };
+  for (let n = 0; n <= PERKS.counter.max; n++) assert.equal(tuned({ counter: n }).run.mulOf(tuned({ counter: n }).a), 3 + n);
+  assert.equal(tuned({}, 0.75).a.sharpT, 0); const easy = tuned({ nimble: 3 }, 0.75).a; assert.ok(easy.sharpT > 0 && easy.body.ch >= 1, 'earlier, and the dash is back');
+  assert.equal(tuned({}).a.hearts, 1); assert.equal(tuned({ footwork: 2 }).a.hearts, 2); assert.ok(tuned({}).foe.stun < 0.5); assert.ok(tuned({ dizzy: 2 }).foe.stun > 1.5);
+  const late = go('hawk', 0.3); steps(late.run, RULES.SHARP + 0.1); assert.equal(late.a.sharpT, 0, 'it does not last');
 });
 
 test('egg: nibblers and spikers only hurt after a warning', () => {
@@ -283,7 +339,7 @@ test('egg: nobody chooses the way, but every ten islands are mostly travelling a
   for (let n = 1; n <= 300; n++) for (const age of [0, 1, 2, 7]) {
     const p = plan(age, rng(n * 977 + age)).map((k) => k.type); assert.equal(p.length, TEN); assert.equal(p[9], 'hatch');
     const count = (...ks) => p.filter((k) => ks.includes(k)).length;
-    for (const k of ['trail', 'hop', 'crumble', 'danger']) assert.equal(count(k), 1, k); assert.equal(count('guard'), 2); assert.equal(count('spring', 'market'), 1); assert.ok(count('boss') === 1 || (age > 1 && count('boss') === 2));
+    for (const k of ['trail', 'crumble', 'danger']) assert.equal(count(k), 1, k); assert.equal(count('hop', 'heist'), 1); assert.ok(count('guard') >= 1 && count('guard') <= 2); assert.ok(age || count('sunbeam', 'stones') === 1, 'something new early on'); assert.equal(count('spring', 'market'), 1); assert.ok(count('boss') === 1 || (age > 1 && count('boss') === 2));
     p.forEach((k, i) => { seen.add(k); assert.ok(ISLANDS[k].from <= age * TEN + i + 1, `${k} too early`); assert.ok(k !== p[i - 1], `${k} twice in a row`); assert.ok(!(ISLANDS[k].rest && (i === 0 || ISLANDS[p[i - 1]]?.rest))); });
     if (age === 0) assert.equal(p[0], 'trail');
   }
@@ -300,11 +356,57 @@ test('egg: every kind of island can be finished, the way it says', () => {
   const play = (type, stage, each, people = 2, sec = 60) => { const t = at(type, stage, people); for (const p of t.ps) p.hearts = 99; for (let i = 0; i < sec / DT && t.run.phase === 'play'; i++) { t.e.hp = t.e.max; for (const p of t.ps) { p.hearts = 99; p.safeT = 1; } each(t, i); t.run.step(DT); } assert.equal(t.run.phase, 'clear', `${type} never ended: ${t.run.have} of ${t.run.need}`); return t; };
   play('hunt', 5, ({ run }) => { run.waveT = Math.min(run.waveT, 1); for (const x of run.enemies) if (!x.gone) run.beat(x, run.all[0]); });
   play('toss', 5, ({ run, ps: [a, b], e }, i) => { run.world.obstacles = []; put(a, -3, 0); put(b, 3, 0); if (i === 0) give(run, a); const p = run.players.get(e.holder); if (p && i % 20 === 0) { p.actBuf = 0.2; p.actDir = { x: p === a ? 1 : -1, z: 0 }; } });
+  play('sunbeam', 5, ({ run, ps: [a] }) => { const s = run.spots[0]; put(a, s.x, s.z); give(run, a); });
+  play('stones', 5, ({ run, ps: [a, b] }) => { const s = run.spots.filter((q) => !q.on); if (s[0]) put(a, s[0].x, s[0].z); if (s[1]) put(b, s[1].x, s[1].z); });
+  play('heist', 5, ({ run, ps: [a] }, i) => { if (i > 5) { put(a, 0, 0); give(run, a); } });
+  const gang = new Run({ random: rng(5), first: '5:heist' }); gang.helpers = 0; const bird = gang.add({ name: 'A' }); gang.start(); gang.packs = gang.packs.slice(-1); gang.chaseT = 1e9; steps(gang, RULES.INTRO + 3);
+  const big = gang.enemies.find((x) => x.id === gang.egg.thief); assert.ok(big?.doze && dist(gang.egg, gang.world.goal) > 10 && !gang.got, 'they sleep on it'); assert.ok(dist(bird.body, gang.world.start) < 5, 'birds start at the other end');
+  gang.hit(big, 1, bird, {}); steps(gang, 0.1); assert.ok(!gang.egg.thief && gang.enemies.every((x) => !x.doze), 'one hit wakes them all, and the egg is free');
   play('hop', 5, ({ run, ps: [a] }) => { put(a, run.world.goal.x, run.world.goal.z); give(run, a); });
   for (const [k, n] of [['harvest', 5], ['stampede', 6]]) play(k, n, ({ run }) => { if (run.waveT > 99) run.waveT = run.rainT = 1; run.egg.hp = run.egg.max; });
   const { run } = play('crumble', 5, ({ run: r, ps: [a] }) => { if (r.falls.some((f) => f.done)) { put(a, r.world.goal.x, r.world.goal.z); give(r, a); } else { const p = r.world.platforms[1]; put(a, p.x, p.z); give(r, a); } });
   assert.ok(run.world.platforms[0].gone && !run.world.platforms.at(-1).gone);
   const t = at('boss', 7, 1); t.run.boss.y = 0; t.run.hit(t.run.boss, 1e6, t.ps[0], {}); t.run.step(DT); assert.equal(t.run.phase, 'clear');
+});
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+test('egg: the longer the bar, the further a dash and a throw go, and the harder the dash; it is ready again just as soon', () => {
+  assert.equal(barAt(0), 0); assert.equal(barAt(1), 1); assert.ok(barAt(0.5) < 0.4, 'slow at first'); assert.ok(barAt(0, 0.45) === 0.45 && barAt(1, 0.45) === 1);
+  const flat = { platforms: [{ x: 0, z: 0, r: 60 }], bridges: [], pads: [], obstacles: [], links: [] }, dash = (pow) => { const b = makeBody(0, 0); let t = 0; stepBody(b, { x: 0, z: 1, dash: true, pow }, DT, flat); assert.equal(b.ch, 0); while (b.ch < 0.999) { stepBody(b, { x: 0, z: 0 }, DT, flat); t++; } return [b.z, t]; };
+  let last = [0, 0]; for (const pow of [0, 0.25, 0.5, 0.75, 1]) { const d = dash(pow); assert.ok(d[0] > last[0] * 1.15 + 0.2, `${pow}: ${d[0]} m`); if (last[1]) assert.equal(d[1], last[1], 'same recharge'); last = d; }
+  const hit = (pow, perks = {}) => { const { run, ps: [a] } = at('guard', 1, 1); run.world.obstacles = []; a.perks = perks; a.noCatch = 9; put(a, 0, 6); const f = Object.assign(run.spawn('ram', { x: 1.8, z: 6 }), { hp: 1e6, max: 1e6, stun: 9 }); Object.assign(a, { actBuf: 0.2, actPow: pow, actDir: { x: 1, z: 0 } }); steps(run, 0.5); return 1e6 - f.hp; };
+  assert.ok(hit(0) < hit(0.5) && hit(0.5) < hit(1)); assert.ok(Math.abs(hit(0) * 3 - hit(1)) < 1e-6); assert.ok(Math.abs(hit(0.9, { golden: 2 }) / hit(0.9) - 2) < 1e-6); assert.equal(hit(0.5, { golden: 2 }), hit(0.5)); assert.ok(hit(0.9, { rocket: 1 }) > hit(0.9) + 5);
+  const thrown = (pow) => { const { run, ps: [a], e } = at('boss', 1, 1); run.enemies = []; run.world.obstacles = []; put(a, 0, 10); give(run, a); Object.assign(a, { actBuf: 0.2, actPow: pow, actDir: { x: 0, z: -1 } }); a.input = { x: 0, z: 0 }; steps(run, 0.1); a.noCatch = 9; steps(run, 1.4); return 10 - e.z; };
+  assert.ok(thrown(0.1) < thrown(0.5) - 2 && thrown(0.5) < thrown(1) - 2); assert.ok(Math.abs(thrown(0.7) - throwFar(9, 0.7)) < 1.2);
+  const { run, ps: [a, b], e } = at('boss', 1, 2); run.enemies = []; run.world.obstacles = []; put(a, 0, 9); put(b, 0.8, 3); give(run, a); Object.assign(a, { actBuf: 0.2, actPow: 0.5, actDir: { x: 0, z: -1 } }); steps(run, 1.2); assert.equal(e.holder, b.id, 'about right is good enough to reach a friend');
+});
+
+test('egg: waiting at the end of the bar makes you dizzy, and costs neither the dash nor the egg', () => {
+  const { run, ps: [a, b], e } = at('guard', 1, 2); put(a, 0, 6); a.noCatch = 9; run.events.length = 0; a.oops = true; run.step(DT);
+  assert.ok(a.body.stunT > B.OOPS * 0.9); assert.equal(a.body.ch, 1); assert.ok(run.events.some((v) => v.k === 'oops')); steps(run, B.OOPS + 0.1); assert.equal(a.body.stunT, 0);
+  put(b, 3, 6); give(run, b); b.oops = true; steps(run, 0.1); assert.ok(b.body.stunT > 0 && e.holder === b.id);
+  const t = run.tuneOf(Object.assign(a, { perks: { steady: 3, starter: 2 } })); assert.ok(t.sure && t.grace > 0.5 && t.start === 0.3);
+});
+
+test('egg: a Boinger bounces birds into the air after a warning, without hurting, and never off the island on Chick', () => {
+  for (const level of ['bird', 'chick']) {
+    const { run, ps: [a] } = at('crumble', 5, 1); run.falls = []; run.packs = []; run.setLevel(level); run.world.obstacles = []; run.egg.x = 99; run.egg.z = 99; run.egg.holder = run.egg.thief = 0; run.egg.safe = { x: 0, z: 0 };
+    const foe = run.spawn('boinger', { x: 0, z: 0 }); put(a, 0, 3.6); Object.assign(foe, { stun: 0, t: 0 }); a.hearts = 5; a.safeT = 0; let top = 0, warned = 0, low = 0;
+    run.stepEgg = () => {};
+    steps(run, 2.6, () => { if (run.events.some((v) => v.k === 'zone')) warned ||= 1; if (a.body.y > 0.1 && !top) assert.ok(warned); top = Math.max(top, a.body.y); low = Math.min(low, a.body.y); if (run.events.some((v) => v.k === 'fling')) foe.stun = 9; });
+    assert.ok(top > 2, `only ${top} m up`); assert.ok(run.events.some((v) => v.k === 'fling')); if (level === 'chick') { assert.equal(a.hearts, 5); assert.ok(low > -0.5); } else assert.ok(low < -1, 'off the edge');
+  }
+});
+
+test('egg: trails often have one enormous piece of land, full of enemies', () => {
+  let lands = 0, crowds = 0, rest = 0, others = 0;
+  for (let n = 1; n <= 60; n++) { const run = new Run({ random: rng(n * 331), feathers: 0, first: '8:trail' }); run.setHelpers(3); run.start(); run.world.platforms.forEach((p, i) => { const c = run.packs.filter((k) => k.i === i).reduce((s, k) => s + k.list.length, 0); if (p.r >= 12.9) { lands++; crowds += c; } else if (i && i <= run.world.end) { others++; rest += c; } }); }
+  assert.ok(lands > 25 && lands <= 60, `${lands} of 60`); assert.ok(crowds / lands > 2.5 * (rest / others) && crowds / lands > 6, `${crowds / lands} against ${rest / others}`);
+});
+
+test('egg: in Egg toss a drop and dawdling cost throws, but never more than half of the best', () => {
+  const { run, ps: [a] } = at('toss', 5, 2); run.need = 99; run.have = run.best = 8; give(run, a); a.heldT = 4.9; a.input = { x: 0.2, z: 0 }; steps(run, 0.3); assert.equal(run.have, 7);
+  for (let i = 0; i < 9; i++) { run.egg.holder = 0; run.lostEgg(); } assert.equal(run.have, 4);
 });
 
 test('egg: a falling island takes its bridges along, and the egg comes back on solid ground', () => {
@@ -340,7 +442,7 @@ test('egg: the market needs more than half, and cannot spend seeds twice', () =>
 
 test('egg: whole runs always end somewhere, further on easier levels, with sane numbers', () => {
   const far = {};
-  for (const [level, n, seed] of [['chick', 2, 3], ['chick', 5, 4], ['bird', 3, 5], ['bird', 8, 6], ['eagle', 4, 7], ['eagle', 1, 8]]) {
+  for (const [level, n, seed] of [['chick', 2, 3], ['chick', 5, 4], ['bird', 3, 5], ['bird', 8, 6], ['eagle', 4, 7], ['eagle', 1, 8], ['hawk', 4, 9], ['hawk', 8, 10]]) {
     const run = new Run({ random: rng(seed * 7919), feathers: seed * 10 }); run.setLevel(level); run.setHelpers(n); run.start();
     for (let i = 0; i < 30 * 60 * 120 && run.phase !== 'over'; i++) {
       if (run.phase === 'vote' && !run.vote.done) run.vote.t = 0;
@@ -350,7 +452,7 @@ test('egg: whole runs always end somewhere, further on easier levels, with sane 
     }
     assert.equal(run.phase, 'over', `${level} ${n} never ended`); (far[level] ||= []).push(run.over.stage);
   }
-  assert.ok(Math.min(...far.chick) > TEN, `Chick should get past the first hatching: ${far.chick}`); assert.ok(Math.max(...far.eagle) < Math.max(...far.chick));
+  assert.ok(Math.min(...far.chick) > TEN, `Chick should get past the first hatching: ${far.chick}`); assert.ok(Math.max(...far.eagle) < Math.max(...far.chick)); assert.ok(Math.max(...far.hawk) < Math.min(...far.chick), `Supreme Hawk is too easy: ${far.hawk}`);
 });
 
 test('egg: the record is the furthest island per level, and beating it is noticed on the way', () => {
@@ -359,6 +461,8 @@ test('egg: the record is the furthest island per level, and beating it is notice
   let o = go(3); assert.ok(!o.record && o.was === 3); assert.deepEqual(news, []);
   o = go(6); assert.ok(o.record && o.was === 3 && o.stage === 6); assert.deepEqual(news, [4], 'said once, on the first new island'); assert.equal(run.records.bird, 6);
   run.setLevel('eagle'); o = go(2); assert.ok(o.record && !o.was); assert.deepEqual(run.records, { bird: 6, eagle: 2 });
+  run.start(); while (run.stage < 5) run.advance(); run.events.length = 0; run.abandon(); // everybody closed the game in the middle of a run
+  assert.equal(run.phase, 'lobby'); assert.equal(run.records.eagle, 5); assert.ok(run.events.some((e) => e.k === 'phase' && e.phase === 'over'), 'so that it is saved');
 });
 
 test('egg: people can come, go and sleep; late birds get powers; the run waits when every phone sleeps', () => {
@@ -396,7 +500,7 @@ test('egg: The Bird talks in complete sentences through a whole run, and is quie
 
 test('egg: everything in the game is in the tables, and the written guide is up to date', () => {
   const names = TABLES.flatMap((t) => t.rows.map((r) => r[1]));
-  for (const set of [ROLES, PERKS, EGG_POWERS, SUPERS, BIOMES, HATCHLINGS, ENEMIES, AFFIXES, ISLANDS, GIFTS, GOODS, LEVELS]) for (const d of Object.values(set)) assert.ok(names.includes(d.name), d.name);
+  for (const set of [ROLES, PERKS, EGG_POWERS, SUPERS, BIOMES, HATCHLINGS, ENEMIES, AFFIXES, ISLANDS, GIFTS, GOODS, LEVELS]) for (const d of Object.values(set)) assert.equal(names.includes(d.name), !d.secret, d.name);
   for (const u of UNLOCKS) assert.ok(thing(u));
   const doc = fs.readFileSync(new URL('../docs/EGG_RUN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   for (const t of TABLES) assert.ok(doc.includes(toMarkdown(t).trim()), `run "npm run egg:tables": ${t.title} changed`);

@@ -2,10 +2,15 @@
 // Ground is y = 0. A world has round platforms, straight bridges, hop pads and obstacles.
 export const B = {
   SPEED: 7, ACCEL: 48, AIR_ACCEL: 8, STUN_DRAG: 16, DASH_SPEED: 18, DASH_TIME: 0.2, DASH_CD: 1, DASH_GAP: 0.26,
-  RADIUS: 0.62, GRAVITY: 30, PAD_TIME: 0.95, KILL_Y: -9, BUMPER: 12, STUN: 0.45,
+  RADIUS: 0.62, GRAVITY: 30, PAD_TIME: 0.95, KILL_Y: -9, BUMPER: 12, STUN: 0.45, OOPS: 0.9,
 };
+/** The bar that fills while a bird holds its button: `t` is 0-1 (a second, or a little more with a power). It starts slowly and speeds up. */
+export const BAR = { TIME: 1, GOLD: 0.75 };
+export const barAt = (t, start = 0) => start + (1 - start) * (0.35 * t + 0.65 * t * t);
+/** How far a throw goes, from the thrower's range and how full the bar is. */
+export const throwFar = (range, pow) => range * (0.3 + pow);
 /** Constants that powers change. `carry` means the egg is in our wings: no dashing and no pads. */
-export const TUNE = { SPEED: B.SPEED, ACCEL: B.ACCEL, DASH_SPEED: B.DASH_SPEED, DASH_CD: B.DASH_CD, charges: 1, carry: false, guard: false, wx: 0, wz: 0 };
+export const TUNE = { SPEED: B.SPEED, ACCEL: B.ACCEL, DASH_SPEED: B.DASH_SPEED, DASH_CD: B.DASH_CD, charges: 1, carry: false, guard: false, wx: 0, wz: 0, start: 0, grace: 0, sure: false };
 
 export const makeBody = (x = 0, z = 0, charges = 1) => ({ x, y: 0, z, vx: 0, vy: 0, vz: 0, h: Math.PI, grounded: true, dashT: 0, ch: charges, stunT: 0, launchT: 0, dead: false });
 
@@ -45,7 +50,7 @@ export function sink(w, i) {
   w.bridges = w.bridges.filter((b) => !on(b.x1, b.z1) && !on(b.x2, b.z2)); w.obstacles = w.obstacles.filter((o) => !on(o.x, o.z)); w.pads = w.pads.filter((q) => !on(q.x, q.z) && !on(q.to.x, q.to.z));
 }
 
-/** Advances one bird; returns names of things that happened. */
+/** Advances one bird; returns names of things that happened. `input.pow` (0-1) is how full the bar was for a dash, `input.oops` that its end was reached. */
 export function stepBody(b, input, dt, w, tune = TUNE) {
   const happened = [];
   if (b.dead) return happened;
@@ -58,10 +63,12 @@ export function stepBody(b, input, dt, w, tune = TUNE) {
   const free = b.stunT <= 0 && b.launchT <= 0;
   if (input.dash && free && b.grounded && b.ch >= 0.999 && b.dashT <= 0 && !tune.carry) {
     if (mag > 0.15) b.h = Math.atan2(ix, iz);
-    b.vx = Math.sin(b.h) * tune.DASH_SPEED; b.vz = Math.cos(b.h) * tune.DASH_SPEED;
-    b.dashT = B.DASH_TIME; b.ch -= 1;
+    const pow = input.pow ?? 0.5, v = tune.DASH_SPEED * (0.75 + 0.5 * pow);
+    b.vx = Math.sin(b.h) * v; b.vz = Math.cos(b.h) * v;
+    b.dashT = B.DASH_TIME * (0.6 + 0.8 * pow); b.ch -= 1; // however long it was, it is ready again just as soon
     happened.push('dash');
   }
+  if (input.oops && free && b.grounded && b.dashT <= 0) { b.vx *= 0.3; b.vz *= 0.3; b.stunT = B.OOPS; happened.push('oops'); }
   if (b.launchT <= 0 && b.dashT <= 0) {
     const stunned = b.stunT > 0, tx = (stunned ? 0 : ix * tune.SPEED) + tune.wx, tz = (stunned ? 0 : iz * tune.SPEED) + tune.wz;
     const fast = Math.hypot(b.vx, b.vz) > tune.SPEED + 0.5;
@@ -99,22 +106,22 @@ export function stepBody(b, input, dt, w, tune = TUNE) {
 }
 
 /**
- * Where a throw from (x, z) facing `h` would land. Helps out: a friend (or the nest) roughly in that
- * direction becomes the target, and a throw that would just miss the ground is pulled onto it.
+ * Where a throw from (x, z) facing `h` would land, `far` metres away. Helps out: a friend (or the nest) roughly
+ * there becomes the target, and a throw that would just miss the ground is pulled onto it.
  */
-export function aimThrow(w, x, z, h, range, friends, homing = false, kind = false) {
-  let best = null;
-  const spots = [...friends.map((f) => ({ ...f, reach: range * 1.25 })), ...(w.goalOpen && w.goal ? [{ x: w.goal.x, z: w.goal.z, goal: true, reach: range * 1.1 }] : [])];
+export function aimThrow(w, x, z, h, far, friends, homing = false, kind = false) {
+  let best = null; const slack = homing ? 8 : kind ? 5 : 3.2;
+  const spots = [...friends, ...(w.goalOpen && w.goal ? [{ x: w.goal.x, z: w.goal.z, goal: true }] : [])];
   for (const f of spots) {
     const dx = f.x - x, dz = f.z - z, d = Math.hypot(dx, dz), off = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - h), Math.cos(Math.atan2(dx, dz) - h)));
-    if (d < 1.8 || d > f.reach || off > (homing ? 1.6 : 0.7)) continue;
-    const score = off * 5 + d * 0.15 - (f.goal ? 1 : 0);
+    if (d < 1.8 || Math.abs(d - far) > slack || off > (homing ? 1.6 : 0.7)) continue;
+    const score = off * 5 + Math.abs(d - far) * 0.3 - (f.goal ? 1 : 0);
     if (!best || score < best.score) best = { score, x: f.x, z: f.z, id: f.id || 0 };
   }
   if (best) return best;
-  let spot = { x: x + Math.sin(h) * range * 0.85, z: z + Math.cos(h) * range * 0.85 };
-  for (const k of [0.85, 1, 0.7, 1.15, 0.5]) { // prefer a distance that has ground under it
-    const tx = x + Math.sin(h) * range * k, tz = z + Math.cos(h) * range * k;
+  let spot = { x: x + Math.sin(h) * far, z: z + Math.cos(h) * far };
+  for (const k of [1, 0.92, 1.08, 0.84, 1.16]) { // prefer a distance that has ground under it
+    const tx = x + Math.sin(h) * far * k, tz = z + Math.cos(h) * far * k;
     if (groundAt(w, tx, tz)) { spot = { x: tx, z: tz }; break; }
   }
   const p = clampTo(w, spot.x, spot.z, 1);

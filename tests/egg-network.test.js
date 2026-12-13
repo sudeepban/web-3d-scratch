@@ -54,6 +54,13 @@ test('egg: lobby, run, rubbish messages, reconnect, giving up and the save file 
   for (let i = 0; i < 40 && a.full.phase !== 'over'; i++) await sleep(100);
   assert.equal(a.full.phase, 'over'); assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).runs, 1);
   await sleep(3200); a.send({ t: 'lobby' }); await sleep(200); assert.equal(a.full.phase, 'lobby');
+
+  // everybody closes the game in the middle of a run: it goes back to the lobby, with the record saved, and keeps running
+  a.send({ t: 'start' }); await sleep(400); assert.notEqual(a.full.phase, 'lobby');
+  for (const c of [a, b2, late]) { c.send({ t: 'leave' }); c.ws.close(); }
+  for (let i = 0; i < 30 && tv.full.phase !== 'lobby'; i++) await sleep(100);
+  await sleep(300); assert.equal(srv.exitCode, null, crash); assert.equal(tv.full.phase, 'lobby'); assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).runs, 2);
+  const back = await client('Ada', 'ta', 2, 'mender'); assert.ok(back.id, 'and somebody can join again');
   assert.equal(crash, '');
-  for (const c of [a, b2, tv, late]) c.ws.close();
+  for (const c of [tv, back]) c.ws.close();
 });

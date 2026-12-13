@@ -1,6 +1,58 @@
 // Everything The Bird says in Egg Run. Words in {braces} are filled in: names, scores and so on.
 // Add a line to any list and it joins the mix; every line in a list is used once before one is repeated.
 export const LINES = {
+  secret: [
+    'Who told you about that button?!',
+    'The Supreme Hawk! Oh no. Oh no no no.',
+    'I am legally required to say: good luck, and goodbye, egg.',
+    'You found the secret! You will wish you had not!',
+    'Supreme Hawk mode. I will be commentating from behind the sofa.',
+  ],
+  fling: [
+    'Boing! Bye, {a}!',
+    '{a} can fly! Well, {a} can fall very high up!',
+    'Boingers! I told you not to stand in the circle, {a}!',
+    'Up, up and away, {a}!',
+    'Somebody catch {a}!',
+  ],
+  got: [
+    'You have the egg! Now run home, quick!',
+    'Egg rescued! Now for the long way back!',
+    'Got it! Oh, they look very cross. Run!',
+  ],
+  heist: [
+    'Those bandits stole our egg! Go and get it back!',
+    'Egg robbery! Follow those paw prints!',
+    'Island {n}! The bandits are asleep, and they have our egg! Sssh!',
+    'They took the egg! The cheek! The absolute cheek!',
+  ],
+  sunbeam: [
+    'The egg wants to sunbathe! Follow that sunbeam!',
+    'Keep the egg in the sunshine! I forgot the sun cream!',
+    'Island {n}! A moving sunbeam! Who designed this?',
+    'Keep it warm! Keep it in the light!',
+  ],
+  stones: [
+    'Magic stones! Make them all glow at once!',
+    'Split up, everybody! One stone each!',
+    'Island {n}! Stand on the stones! No, the other stones!',
+    'The glow fades, so be quick and spread out!',
+  ],
+  feint: [
+    'It was only pretending! What a cheat!',
+    'A fake! Do not fall for it!',
+    'Ha! It tricked you! It tricked me too!',
+    'Watch closely! If it does not tremble, it is bluffing!',
+    'Sneaky! Very sneaky! Here comes the real one!',
+  ],
+  dodge: [
+    'What a dodge, {a}! Now bonk it!',
+    'Missed! {a} was not even there!',
+    '{a} is too quick! Hit back, hit back!',
+    'Did you see that, {a}? I did not! Too fast!',
+    'Perfect dodge, {a}! Your turn!',
+    'Whoosh! {a} makes it look easy!',
+  ],
   hello: [
     'Welcome to the flock, {a}!',
     '{a} is here! Can you hold an egg, {a}? Gently?',
@@ -322,6 +374,8 @@ export const LINES = {
   ],
   tipThrow: [
     'Remember, you cannot jump with the egg. Throw it!',
+    'Dash out of the red at the last moment, and you hit three times as hard!',
+    'A perfect dodge makes your next bonk enormous! Try it!',
     'Enemies close? Throw the egg to a friend!',
     'Big gap? Throw the egg, then hop over on the gold pad!',
     'The gold pads will not carry the egg! Throw it first!',

@@ -16,11 +16,15 @@ screen if you like. Flock & Knock has its own command and port, so both can run 
 ## How to play
 
 - **Left thumb:** move. Walk into the egg to pick it up.
-- **Big button:** dash into enemies. With the egg in your wings it becomes **Throw**, and helps you aim at friends.
+- **Big button:** hold it, then let go to dash into enemies. With the egg in your wings it becomes **Throw**, and helps
+  you aim at friends. A bird runs along a bar while you hold, faster and faster: the further it got, the further and
+  harder your dash, or the further your throw. Hold for more than a second and it hits the wall, and you are dizzy.
+  However long the dash was, it is ready again just as soon.
 - **Small button:** your role's skill.
 - The one with the egg is slow and cannot fight, so the others protect them.
 - The egg is too heavy for the hop pads. Somebody hops over the gap first, then you throw it across.
 - Red on the ground means: get out of there.
+- Dash out of it in the last half second for a **perfect dodge**: your next bonk within 4 seconds does triple damage.
 - No hearts left? You become a ghost chick. Scare enemies with **Boo**, and stay in the circle round the egg to come back.
 - Nobody chooses the way. Some islands want the egg carried to a nest, others want it defended, thrown around,
   kept out of a stampede and so on. Now and then it is a boss. The line at the top says what to do.
@@ -85,6 +89,13 @@ After an island, everyone picks one of three for their own bird. Taking the same
 | 🧶 **Extra fluff** | One in six blows bounces off you. |  | Common | 4 |
 | 🍀 **Lucky peck** | One in eight of your hits does triple damage. |  | Common | 4 |
 | 📣 **Cheerleader** | Friends near you do 25% more damage. |  | Common | 3 |
+| 🌀 **Nimble wings** | Perfect dodges are easier: you can dash 0.15 seconds earlier. | A perfect dodge gives your dash straight back. | Common | 3 |
+| 💃 **Fancy footwork** | A perfect dodge heals half a heart. |  | Common | 2 |
+| ⚔️ **Counter-strike** | The bonk after a perfect dodge is even stronger: 4 times the damage, then 5, then 6. |  | Rare | 3 |
+| 🧘 **Steady hold** | The bird on your bar waits 0.2 seconds longer at the end before it bumps its head. | It never bumps its head: at the end, you simply go. | Common | 3 |
+| 🏁 **Head start** | Your bar starts 15% full, so quick taps are stronger. |  | Common | 3 |
+| 🌟 **Golden end** | Let go in the golden end of your bar, and your dash does 50% more damage. |  | Rare | 3 |
+| 🪃 **Slingshot** | A throw from the golden end of your bar does 6 damage to everything it flies over. |  | Rare | 2 |
 | ⏩ **Double dash** | One more dash in a row. |  | Rare | 2 |
 | 🔥 **Fire trail** | Your dash sets enemies on fire: 2 damage a second for 3 seconds. | Burning enemies explode when they are beaten. | Rare | 4 |
 | ❄️ **Frost peck** | Your dash freezes enemies. Frozen enemies take double damage from everyone. |  | Rare | 3 |
@@ -102,6 +113,8 @@ After an island, everyone picks one of three for their own bird. Taking the same
 | 🌩️ **Thunder wings** (opens at 48 feathers) | Using your skill also strikes 4 enemies with lightning. |  | Legendary | 2 |
 | 🦖 **Big bird** (opens at 57 feathers) | You grow! Half as much damage again, and 2 more hearts. |  | Legendary | 2 |
 | ☄️ **Comet dash** (opens at 68 feathers) | A comet lands wherever your dash ends: 10 damage. |  | Legendary | 2 |
+| 🚀 **Feather rocket** | A dash from the golden end of your bar: nothing can hurt you on the way, and it ends with a bang of 8 damage. |  | Legendary | 2 |
+| 💫 **Dizzy dodge** | A perfect dodge makes every enemy near you dizzy for 1 second, even a boss. |  | Legendary | 2 |
 | 🔁 **Encore** (opens at 80 feathers) | Your skill happens twice. |  | Legendary | 1 |
 
 ## Egg powers
@@ -157,7 +170,7 @@ On every tenth island the egg hatches, and the bird stays with you for the rest 
 
 ## Enemies
 
-Red on the ground always means: get out of there.
+Red on the ground always means: get out of there. Dash out at the very last moment for a perfect dodge: your next bonk within 4 seconds does triple damage.
 
 | Enemy | What it does | How to beat it | Health | From island |
 |---|---|---|---|---|
@@ -168,6 +181,7 @@ Red on the ground always means: get out of there.
 | 🦝 **Bandit** | Steals the egg and runs away with it! | Any hit makes it drop the egg. | 5 | 3 |
 | 🐏 **Ram** | Charges in a straight line and sends birds flying. | Dodge, then hit it while it is dizzy. | 9 | 6 |
 | 🌩️ **Grumble** | A cross little cloud that drops lightning below itself. | Hit it between the lightning strikes. | 5 | 7 |
+| 🪀 **Boinger** | Leaps at you on its spring. It does not hurt, but it bounces you high into the air, maybe right off the island! | Leave the red circle, then bonk it while it wobbles. | 4 | 4 |
 | ⛏️ **Digger** | Tunnels under the egg and bursts out of the ground. | Move when the ground shakes, then bonk it. | 6 | 8 |
 
 ## Champions
@@ -187,8 +201,8 @@ You meet one in every ten islands, and sometimes two later on. They are stronger
 
 | Boss | Moves | How to win |
 |---|---|---|
-| 🦝 **Baron Von Bandit** | Charges along a red line. Throws bombs at everyone. Leaps onto the egg and runs off with it. Whistles for Nibblers. | Hit him while he is out of breath. If he has the egg, hit him until he drops it. |
-| 🦅 **Stormclaw** | Dives across the island. Rains sharp feathers. Beats up a wind that pushes you to the edge. Calls Swoopers and Grumbles. | It can only be hit when it dives or lands to rest. |
+| 🦝 **Baron Von Bandit** | Charges along a red line. Throws bombs at everyone. Leaps onto the egg and runs off with it. Whistles for Nibblers. Stomps on everybody who stays too close (not on Chick). | Hit him while he is out of breath, then get away from his feet. If he has the egg, hit him until he drops it. On Eagle he sometimes only pretends to attack: watch whether he trembles. |
+| 🦅 **Stormclaw** | Dives across the island. Rains sharp feathers. Beats up a wind that pushes you to the edge. Calls Swoopers and Grumbles. Stomps before it takes off again (not on Chick). | It can only be hit when it dives or lands to rest. Step back before it takes off. On Eagle it sometimes only pretends to attack: watch whether it trembles. |
 
 ## Islands
 
@@ -199,10 +213,13 @@ Nobody chooses: you never know what comes next. Each can be small, middle-sized,
 | 🥾 **Trail** | Carry the egg to the nest at the far end. | A bird power | 1 |
 | 🪺 **Last stand** | Keep the egg in the nest while they come from everywhere. | An egg power and a bird power | 2 |
 | 🥊 **Bonk party** | Beat enough enemies before they get to the egg. | A bird power | 3 |
-| 🤾 **Egg toss** | Throw the egg from bird to bird, again and again. | A bird power | 3 |
+| 🤾 **Egg toss** | Throw the egg from bird to bird, far and often. Hold it too long or drop it, and you lose some. | A bird power | 3 |
 | 🐇 **Runaway nest** | The nest keeps jumping to another island. Bring the egg to it every time. | An egg power and a bird power | 3 |
 | 💀 **Danger trail** | A trail with a champion on it. Beat it to open the nest. | An egg power and a bird power, one of them rare | 5 |
 | 🏃 **Crumbling trail** | The islands fall down behind you. Run for the nest! | A bird power | 4 |
+| 🦹 **Egg robbery** | A gang of bandits has your egg! Find them, take it back, and bring it home to the first island. | An egg power and a bird power | 4 |
+| ☀️ **Sunbeam** | The egg needs sunshine, but the sunbeam never stands still. Carry the egg along in it. | An egg power and a bird power | 3 |
+| 🗿 **Magic stones** | Stand on a stone to make it glow. The glow fades, so split up: they must all glow at the same time. | A bird power | 4 |
 | 🌻 **Seed rain** | It rains seeds! Grab as many as you can, and watch out for bandits. | A bird power | 4 |
 | 🐏 **Stampede** | Herds of Rams thunder across. Carry the egg out of their way. | An egg power and a bird power | 5 |
 | 👹 **Boss** | Beat the boss and look after the egg. | An egg power and a bird power, one of them rare | 5 |
@@ -240,9 +257,9 @@ After every hatching the world changes and everything gets a lot harder. After t
 
 | Level | What it is like |
 |---|---|
-| 🐣 **Chick** | Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident. |
+| 🐣 **Chick** | Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident, and bosses do not stomp. |
 | 🐦 **Bird** | The normal way to play. |
-| 🦅 **Eagle** | For flocks that have already hatched an egg. Or two. |
+| 🦅 **Eagle** | For flocks that have already hatched an egg. Or two. Bosses sometimes only pretend to attack. |
 
 ## Golden feathers
 

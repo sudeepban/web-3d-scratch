@@ -44,7 +44,8 @@ function onMessage(c, m) {
     case 'i':
       if (!p) break;
       p.input.x = num(m.x); p.input.z = num(m.z);
-      if (m.d === 1) { p.actBuf = 0.25; p.actDir = { x: p.input.x, z: p.input.z }; }
+      if (m.d === 1) { p.actBuf = 0.25; p.actDir = { x: p.input.x, z: p.input.z }; p.actPow = m.w === undefined ? 0.5 : Math.max(0, num(m.w)); }
+      if (m.o === 1) p.oops = true; // held on too long
       if (m.k === 1) p.skillBuf = 0.25;
       if (Number.isSafeInteger(m.s)) p.ack = m.s;
       break;
@@ -91,6 +92,9 @@ ticker(TICK, (n) => {
   if (line) ev.push(line);
   if (ev.some((e) => e.k === 'phase' && e.phase === 'over')) {
     save.runs++; save.records = run.records; writeSave(FILE, save);
+  }
+  if (ev.some((e) => e.k === 'phase' && e.phase === 'intro') && run.stage > run.record) { // in the file at once, in case this PC goes to sleep or the game is restarted
+    save.records = { ...run.records, [run.level]: run.stage }; writeSave(FILE, save);
   }
   for (const e of ev) if (e.k === 'hatch') { save.eggs++; if (!save.found.includes(e.kind)) save.found.push(e.kind); writeSave(FILE, save); }
   if (ev.some((e) => FRESH.includes(e.k))) { const f = JSON.stringify(full()); for (const c of clients) send(c, f); }
