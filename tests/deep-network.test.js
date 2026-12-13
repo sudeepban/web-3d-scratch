@@ -31,7 +31,8 @@ test('The Deep: joining, swimming together, pearls, rubbish messages and coming 
   await sleep(150); assert.equal(srv.exitCode, null, crash);
   b.send({ t: 'note', text: ' too\nhard! ' }); b.send({ t: 'note', text: 'again' }); a.send({ t: 'note' }); await sleep(150); let list = a.notes; assert.equal(list.length, 1, 'one at a time'); assert.equal(list[0].text, 'too hard!'); assert.equal(list[0].name, 'Bob'); assert.equal(list[0].read, false);
   const cli = spawn(process.execPath, ['deep/server/notes.js', 'read', '1', 'Easier now'], { env: { ...process.env, DEEP_NOTES: notes } }); await once(cli, 'exit'); for (let i = 0; i < 50 && !a.notes[0].read; i++) await sleep(100);
-  assert.equal(a.notes[0].read, true); assert.equal(a.notes[0].answer, 'Easier now');
+  assert.equal(a.notes[0].read, true); assert.equal(a.notes[0].answer, 'Easier now'); assert.equal(a.notes[0].added, false);
+  const cl2 = spawn(process.execPath, ['deep/server/notes.js', 'added', '1'], { env: { ...process.env, DEEP_NOTES: notes } }); await once(cl2, 'exit'); for (let i = 0; i < 50 && !a.notes[0].added; i++) await sleep(100); assert.equal(a.notes[0].added, true); assert.equal(a.notes[0].answer, 'Easier now', 'the answer stays');
   b.ws.terminate(); await sleep(200); assert.equal(a.full.divers.find((d) => d.id === b.id).online, false);
   const b2 = await client('Bob', 'tb', 5); assert.equal(b2.id, b.id, 'coming back gives you the same diver'); assert.equal(a.full.divers.find((d) => d.id === b.id).online, true);
   b2.send({ t: 'leave' }); await sleep(150); assert.ok(!a.full.divers.some((d) => d.id === b.id), 'left for good');

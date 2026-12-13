@@ -9,7 +9,7 @@ import { ROOT, serve, send, cleanName, ticker } from '../../server/web.js';
 const diverName = (s) => { const n = cleanName(s); return n === 'Birdie' ? 'Diver' : n; };
 const TICK = 1 / 30, DEEP = path.join(ROOT, 'deep');
 const dive = new Dive(), clients = new Set(), tokens = new Map(); // reconnect token -> diver
-const notes = () => { const all = loadNotes(); return JSON.stringify({ t: 'notes', news: all.filter((n) => n.read).length, list: all.slice(-12).reverse() }); };
+const notes = () => { const all = loadNotes(); return JSON.stringify({ t: 'notes', news: all.reduce((a, n) => a + (n.read ? 1 : 0) + (n.added ? 1 : 0), 0), list: all.slice(-12).reverse() }); };
 onNotes(() => { const s = notes(); for (const c of clients) send(c, s); });
 // "We are in a game": while that is ticked, a new version of the game (from live.js) has to wait. Without it the game
 // restarts after a short warning. Nobody here for ten minutes: the tick was forgotten.

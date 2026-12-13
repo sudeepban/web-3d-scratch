@@ -140,7 +140,7 @@ const sound = () => { $('mute').textContent = isMuted() ? '🔇 Sound is off' : 
 let seen = Number(keep.get('deepRead')) || 0, readNow = 0;
 function showNotes(list, news) {
   readNow = news; const fresh = readNow > seen; $('noteBtn').classList.toggle('news', fresh && $('note').hidden);
-  $('notes').replaceChildren(...list.map((o) => { const li = el('li', o.read ? 'read' : ''), head = el('b', '', ''); head.append(el('span', '', o.name), el('em', '', o.read ? '✓ Read' : 'Not read yet')); li.append(head, el('p', '', o.text)); if (o.answer) li.append(el('p', '', `Claude: ${o.answer}`)); return li; }));
+  $('notes').replaceChildren(...list.map((o) => { const li = el('li', o.added ? 'added' : o.read ? 'read' : ''), head = el('b', '', ''); head.append(el('span', '', o.name), el('em', '', o.added ? '✅ Added' : o.read ? '👀 Read' : 'Sent')); li.append(head, el('p', '', o.text)); if (o.answer) li.append(el('p', '', `Claude: ${o.answer}`)); return li; }));
 }
 $('noteBtn').onclick = () => { $('note').hidden = false; seen = readNow; keep.set('deepRead', seen); $('noteBtn').classList.remove('news'); $('noteText').focus(); }; $('noteNo').onclick = () => { $('note').hidden = true; };
 for (const n of ['keydown', 'keyup']) $('note').addEventListener(n, (e) => e.stopPropagation()); // typing must not steer the diver
