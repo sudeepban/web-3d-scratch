@@ -57,7 +57,7 @@ export function stepBody(b, input, dt, arena, tune = C) {
       const ux = dx / d, uz = dz / d;
       nx = o.x + ux * min; nz = o.z + uz * min;
       if (o.bouncy) {
-        b.vx = ux * C.BUMPER; b.vz = uz * C.BUMPER;
+        b.vx = ux * tune.BUMPER; b.vz = uz * tune.BUMPER;
         b.dashT = 0; b.stunT = Math.max(b.stunT, 0.22);
         happened.push('bounce');
       } else {

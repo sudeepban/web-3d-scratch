@@ -46,12 +46,14 @@
       <h2>Who's playing</h2>
       <ul id="roster"></ul>
       <div class="stepper"><span>Computer birds</span><button id="botsDown" aria-label="Fewer computer birds">−</button><b id="botsN">3</b><button id="botsUp" aria-label="More computer birds">+</button><button id="level" aria-label="Computer bird skill">Normal</button></div>
+      <div class="stepper"><span>Commentator</span><button id="birdBtn" class="switch" role="switch" aria-label="Commentator"></button></div>
       <button id="start" class="big">Start round</button>
     </div>
     <div class="col side">
       <img id="qr" alt="QR code to join" src="/api/qr.svg">
       <p id="url"></p>
-      <p class="how"><b>Grab</b> crystals. <b>Dash</b> into birds to make them drop theirs. First to <b>3 trophies</b> wins the night!</p>
+      <p class="how"><b>Grab</b> crystals. <b>Dash</b> into birds to make them drop theirs. Win a round to become <b>Leader</b> and choose the next rules. First to <b>3 trophies</b> wins the night!</p>
+      <p class="rules"></p>
       <button id="tvOff" class="link" hidden>Play on this device instead</button>
     </div>
   </div>
@@ -59,12 +61,21 @@
 
 <section id="results" class="screen" hidden>
   <div class="card wide res">
-    <div><h2 id="winner"></h2><p id="night"></p></div>
+    <div><h2 id="winner"></h2><p id="night"></p><p class="rules"></p></div>
     <ol id="ranks"></ol>
     <div class="row"><button id="again" class="big">Play again</button><button id="toLobby" class="link">Back to lobby</button></div>
   </div>
 </section>
 
+<section id="setup" class="screen" hidden>
+  <div class="card">
+    <header><h2>⭐ You're the Leader! <small>Choose the rules</small></h2><b id="setupT" aria-label="Seconds left">20</b></header>
+    <div id="cards"></div>
+    <footer><button id="toNormal" type="button">↺ Back to normal</button><button id="setupDone" class="link">Done</button><button id="setupGo" class="big">Start round</button></footer>
+  </div>
+</section>
+
+<div id="caster" hidden><img src="/the-bird.png" alt="The Bird"><p id="casterText" aria-live="polite"></p></div>
 <div id="corner"><button id="mute" aria-label="Sound">♪</button><button id="fs" aria-label="Fullscreen">⛶</button></div>
 <div id="net" hidden>Reconnecting…</div>
 <script type="module" src="/src/main.js"></script>

@@ -31,6 +31,11 @@ test('lobby, round, reconnect and results over the network', async (t) => {
   assert.notEqual(bob.color, 2, 'colour clash resolved');
 
   a.ws.send('not json'); a.ws.send('null'); a.ws.send('[1]'); a.send({ t: 'i', x: 'NaN', z: null, s: 'x' }); // must not crash
+  a.send({ t: 'set', s: { islands: 8 } }); await sleep(100);
+  assert.equal(a.full.settings.islands, 4, 'nobody is Leader yet, so nobody can change the rules');
+  a.send({ t: 'dev', talk: true }); b.send({ t: 'dev', talk: true }); tv.send({ t: 'dev', tv: true, talk: true }); await sleep(100);
+  const speaks = (c) => c.got.filter((m) => m.t === 'voice').at(-1)?.on === true;
+  assert.deepEqual([a, b, tv].map(speaks), [false, false, true], 'only the big screen speaks');
   a.send({ t: 'bots', n: 2 }); a.send({ t: 'start' });
   await sleep(3900);
   assert.equal(a.snap.phase, 'play');
@@ -54,6 +59,18 @@ test('lobby, round, reconnect and results over the network', async (t) => {
   await sleep(6200); clearInterval(drive);
   assert.equal(a.full.phase, 'results');
   assert.equal(a.full.results.length, 4);
+  assert.ok(a.ev.some((e) => e.k === 'say'), 'The Bird says something');
+  const [lead, other] = a.full.leader === a.id ? [a, b2] : [b2, a];
+  assert.equal(a.full.leader, lead.id);
+  await sleep(1200); lead.send({ t: 'setup' }); await sleep(150);
+  assert.equal(other.full.setup, 'open');
+  other.send({ t: 'set', s: { islands: 1 } }); other.send({ t: 'done' }); other.send({ t: 'start' }); await sleep(150);
+  assert.equal(other.full.setup, 'open', 'only the Leader can end the turn');
+  lead.send({ t: 'set', s: { islands: 7, knock: 999 } }); await sleep(150);
+  const rules = other.ev.filter((e) => e.k === 'rules').at(-1).s;
+  assert.equal(rules.islands, 7); assert.equal(rules.knock, 100);
+  await sleep(2200); lead.send({ t: 'start' }); await sleep(200);
+  assert.equal(a.full.phase, 'countdown'); assert.equal(a.full.cfg.islands, 7);
   assert.ok(a.snaps > 150);
 
   const evil = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { origin: 'http://evil.example' });

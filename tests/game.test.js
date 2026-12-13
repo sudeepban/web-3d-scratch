@@ -104,6 +104,7 @@ test('a night: plain first round, then different surprises, three trophies win, 
     while (g.phase !== 'results') g.step(DT);
     assert.equal(p.wins, r, 'best person earns the trophy even behind a bot');
     for (let i = 0; i < 120; i++) g.step(DT);
+    g.closeSetup();
   }
   assert.equal(seen[0], null); assert.ok(seen[1] && seen[2] && seen[1] !== seen[2]);
   assert.deepEqual(g.champions, [p.id]);

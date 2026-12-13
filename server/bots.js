@@ -1,9 +1,8 @@
 // Friendly bots: greedy for crystals, occasionally mischievous, deliberately beatable.
-import { ARENA } from '../shared/arena.js';
 import { platformAt } from '../shared/sim.js';
 
 export function botThink(g, p, dt) {
-  const ai = p.ai, b = p.body, rnd = g.random;
+  const ai = p.ai, b = p.body, rnd = g.random, ARENA = g.arena;
   const easy = g.botLevel === 'easy';
   ai.t = (ai.t ?? 0) - dt;
   const here = platformAt(ARENA, b.x, b.z, 0.5);
@@ -23,9 +22,9 @@ export function botThink(g, p, dt) {
       if (d < (q.id === g.crown ? 7 : 4.5)) { ai.prey = q.id; break; }
     }
     if (here && here.id !== 'main' && !best) { // nothing left on this islet: hop home
-      const pad = ARENA.pads.slice(4).reduce((m, k) => (Math.hypot(k.x - b.x, k.z - b.z) < Math.hypot(m.x - b.x, m.z - b.z) ? k : m));
+      const pad = ARENA.pads.filter((k) => k.home).reduce((m, k) => (Math.hypot(k.x - b.x, k.z - b.z) < Math.hypot(m.x - b.x, m.z - b.z) ? k : m));
       best = pad;
-    } else if (here?.id === 'main' && rnd() < 0.03) best = ARENA.pads[Math.floor(rnd() * 4)];
+    } else if (here?.id === 'main' && ARENA.pads.length && rnd() < 0.03) best = ARENA.pads[Math.floor(rnd() * (ARENA.pads.length / 2))];
     ai.goal = best || { x: (rnd() - 0.5) * 10, z: (rnd() - 0.5) * 10 };
   }
   const prey = g.players.get(ai.prey);

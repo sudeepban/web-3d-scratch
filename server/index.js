@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { Game } from './game.js';
+import { Game, RULES } from './game.js';
+import { Commentator } from './commentator.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -54,6 +55,7 @@ if (DEV) {
 
 // --- match -----------------------------------------------------------------
 const game = new Game({ round: Number(process.env.ROUND) || undefined });
+const bird = new Commentator(game);
 const clients = new Set();
 const tokens = new Map(); // reconnect token -> player id
 const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
@@ -67,7 +69,7 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 const send = (c, m) => { if (c.ws.readyState === 1) c.ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
-const full = () => ({ t: 'full', phase: game.phase, roster: game.roster(), crystals: game.crystalList(), results: game.results, level: game.botLevel, roundNo: game.roundNo, twist: game.twist, champions: game.champions });
+const full = () => ({ t: 'full', phase: game.phase, roster: game.roster(), crystals: game.crystalList(), results: game.results, level: game.botLevel, roundNo: game.roundNo, twist: game.twist, champions: game.champions, leader: game.leader, setup: game.setup, settings: game.settings, cfg: game.cfg });
 const num = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 // Count what people see as characters, so an emoji is never cut in half. (Joined emoji need U+200D.)
 const cleanName = (s) => {
@@ -75,10 +77,23 @@ const cleanName = (s) => {
   return [...new Intl.Segmenter().segment(text)].slice(0, 12).map((g) => g.segment).join('').slice(0, 48) || 'Birdie';
 };
 
+// One device speaks for The Bird; several phones talking at once would be a mess. The big screen if there
+// is one, else the Leader's, else whoever joined first. Muting that device hands the voice to another.
+let voice = null;
+function chooseVoice() {
+  const able = [...clients].filter((c) => c.talk && (c.tv || game.players.get(c.player)?.online));
+  const best = able.find((c) => c.tv) || able.find((c) => c.player === game.leader) || able.sort((a, b) => a.player - b.player)[0] || null;
+  if (best === voice) return;
+  if (voice) send(voice, { t: 'voice', on: false });
+  voice = best;
+  if (voice) send(voice, { t: 'voice', on: true });
+}
+
 function onMessage(c, m) {
   const p = c.player && game.players.get(c.player);
   c.heard = Date.now();
   if (p && !p.online) { p.online = true; p.offT = 0; game.emit('roster'); }
+  const leads = p && p.id === game.leader && game.phase === 'results';
   switch (m.t) {
     case 'join': {
       if (p) break;
@@ -87,7 +102,7 @@ function onMessage(c, m) {
       if (q) {
         for (const o of clients) if (o !== c && o.player === q.id) { o.player = 0; o.ws.close(4001, 'replaced'); }
         q.online = true; q.offT = 0; q.name = cleanName(m.name); game.recolor(q, m.color); game.emit('roster');
-      } else q = game.add({ name: cleanName(m.name), color: m.color });
+      } else { q = game.add({ name: cleanName(m.name), color: m.color }); if (q) game.emit('joined', { id: q.id }); }
       if (!q) { send(c, { t: 'full-house' }); break; }
       if (tokens.size > 200) for (const [k, id] of tokens) if (!game.players.has(id)) tokens.delete(k);
       if (token) tokens.set(token, q.id);
@@ -102,7 +117,13 @@ function onMessage(c, m) {
       if (m.d === 1) { p.dashBuf = 0.25; p.dashDir = { x: p.input.x, z: p.input.z }; }
       if (Number.isSafeInteger(m.s)) p.ack = m.s;
       break;
-    case 'start': game.start(); break;
+    case 'start': if (leads && game.phaseT >= RULES.RESULTS_MIN) game.closeSetup(); game.start(); break;
+    // Only the Leader may change the rules, and only during their turn.
+    case 'setup': if (leads && game.phaseT > 1) game.openSetup(); break;
+    case 'set': if (leads && game.setup === 'open') game.change(m.s); break;
+    case 'done': if (leads && game.setup === 'open') game.closeSetup(); break;
+    case 'bird': if (game.phase === 'lobby') game.change({ bird: !!m.v }); break;
+    case 'dev': c.tv = !!m.tv; c.talk = !!m.talk; chooseVoice(); break;
     case 'lobby': game.toLobby(); break;
     case 'bots': if (game.phase === 'lobby' || game.phase === 'results') game.setBots(Number(m.n)); break;
     case 'level': if (game.phase === 'lobby' || game.phase === 'results') game.setLevel(m.v); break;
@@ -116,7 +137,7 @@ wss.on('connection', (ws) => {
   ws.on('pong', () => { c.alive = true; });
   ws.on('error', () => {});
   ws.on('close', () => {
-    clients.delete(c);
+    clients.delete(c); chooseVoice();
     const p = game.players.get(c.player);
     if (p) { p.online = false; p.offT = 0; game.emit('roster'); }
   });
@@ -130,6 +151,7 @@ setInterval(() => {
     const p = game.players.get(c.player);
     if (p?.online && Date.now() - c.heard > 6000) { p.online = false; p.offT = 0; game.emit('roster'); }
   }
+  chooseVoice();
 }, 1000);
 
 let last = performance.now(), acc = 0, n = 0;
@@ -139,9 +161,10 @@ setInterval(() => {
   while (acc >= TICK) {
     acc -= TICK; n++;
     game.step(TICK);
-    const ev = game.events.splice(0);
+    const ev = game.events.splice(0), line = bird.tick(TICK, ev);
+    if (line) ev.push(line);
     if (ev.some((e) => e.k === 'roster' || e.k === 'phase' || e.k === 'sync')) { const f = JSON.stringify(full()); for (const c of clients) send(c, f); }
-    const evs = ev.filter((e) => e.k !== 'roster' && e.k !== 'sync');
+    const evs = ev.filter((e) => !['roster', 'sync', 'joined', 'setup'].includes(e.k));
     if (evs.length) { const s = JSON.stringify({ t: 'ev', e: evs }); for (const c of clients) send(c, s); }
     if (n % 3 !== 0 || game.phase === 'play' || game.phase === 'countdown') {
       const snap = JSON.stringify(game.snapshot()).slice(0, -1);

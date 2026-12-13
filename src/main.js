@@ -1,12 +1,15 @@
 import './style.css';
-import { ARENA } from '../shared/arena.js';
-import { C, makeBody, stepBody } from '../shared/sim.js';
+import { buildArena } from '../shared/arena.js';
+import { makeBody, stepBody } from '../shared/sim.js';
+import { NORMAL, changes, tuneFor } from '../shared/settings.js';
 import { TWISTS } from '../shared/twists.js';
 import { Net, SEAT } from './net.js';
 import { Controls } from './controls.js';
 import { View } from './view.js';
 import { COLORS, COLOR_NAMES } from './palette.js';
 import { sfx, unlock, toggleMute, isMuted, playMusic, buzz } from './audio.js';
+import { say, setVoice, canTalk, hush, hideBird } from './bird.js';
+import { Setup } from './setup.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 30, DELAY = 0.1; // sim step; how far in the past other birds are drawn
@@ -14,15 +17,25 @@ const params = new URLSearchParams(location.search);
 const touch = matchMedia('(pointer: coarse)').matches;
 
 // G: what the server says. L: our own bird, predicted locally so the stick feels instant.
-const G = { phase: 'lobby', roster: [], me: 0, tv: params.has('tv'), snaps: [], off: null, crown: 0, lucky: 0, results: null, frenzy: false, twist: null, tune: C, champions: [], ending: false, youT: 0 };
+const G = { phase: 'lobby', roster: [], me: 0, tv: params.has('tv'), snaps: [], off: null, crown: 0, lucky: 0, results: null, frenzy: false, twist: null, tune: tuneFor(null, NORMAL), champions: [], ending: false, youT: 0, leader: 0, setup: 'done', settings: { ...NORMAL, bird: true }, arena: buildArena(), backAt: 0 };
 const PREVIEW = -1; // the bird shown while choosing a colour
 const L = { body: makeBody(), prev: { x: 0, y: 0, z: 0 }, acc: 0, seq: 0, hist: new Map(), adopt: true, score: 0, safe: false, ex: 0, ez: 0 };
+/** Where birds pose: the islet nearest the front right, or else the clearest spot at the front of the main island. */
+function stageIn(a) {
+  const isles = a.platforms.slice(1).filter((p) => p.z > 5);
+  if (isles.length) return isles.reduce((m, p) => (p.x + p.z > m.x + m.z ? p : m));
+  const open = (s) => Math.min(9, ...[...a.obstacles, ...a.pads].map((o) => Math.hypot(o.x - s.x, o.z - s.z - 1.3) - o.r));
+  return [50, 90, 70, 110, 35, 130].map((d) => ({ x: Math.cos((d * Math.PI) / 180) * 7.4, z: Math.sin((d * Math.PI) / 180) * 7.4 })).reduce((m, s) => (open(s) > open(m) ? s : m));
+}
+let STAGE = stageIn(G.arena);
 let ready = false, pending = null;
 
 const view = new View($('view'));
 const ctl = new Controls({ stickZone: $('stickZone'), dashZone: $('dashZone'), stick: $('stick'), dash: $('dash') });
+const setup = new Setup((s) => net.send({ t: 'set', s }));
 const who = (id) => G.roster.find((p) => p.id === id);
 const el = (tag, cls = '', text) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const badge = (id) => (id && id === G.leader ? [el('em', 'badge', '⭐ Leader')] : []);
 const dot = (c) => { const d = el('i', 'dot'); d.style.setProperty('--c', COLORS[c]); return d; };
 
 // ------------------------------------------------------------------ screens
@@ -49,7 +62,10 @@ function screens() {
   const inGame = !!G.me || G.tv, live = G.phase === 'play' || G.phase === 'countdown' || G.ending;
   $('join').hidden = inGame;
   $('lobby').hidden = !inGame || G.phase !== 'lobby';
-  $('results').hidden = !inGame || G.phase !== 'results' || G.ending;
+  const choosing = G.phase === 'results' && !G.ending && G.setup === 'open' && !!G.me && G.me === G.leader;
+  if (choosing && $('setup').hidden) { setup.open(G.settings); sfx.crown(); buzz([30, 40, 30]); }
+  $('setup').hidden = !choosing;
+  $('results').hidden = !inGame || G.phase !== 'results' || G.ending || choosing;
   $('hud').hidden = !inGame || !live;
   document.body.classList.toggle('tv', G.tv && !G.me);
   document.body.classList.toggle('counting', G.phase === 'countdown');
@@ -62,28 +78,46 @@ function screens() {
   drawColors();
   $('roster').replaceChildren(...G.roster.map((p) => {
     const li = el('li', `${p.bot ? 'bot' : ''} ${p.id === G.me ? 'me' : ''} ${p.online ? '' : 'off'}`);
-    li.append(dot(p.color), el('span', '', p.name));
+    li.append(dot(p.color), el('span', '', p.name), ...badge(p.id));
     if (p.wins) li.append(el('em', '', `🏆 ${p.wins}`));
     return li;
   }));
   $('botsN').textContent = G.roster.filter((p) => p.bot).length;
   $('start').disabled = !G.roster.length;
   if (G.phase === 'results' && G.results) drawResults();
+  drawRules(); drawAgain();
 }
+function drawRules() {
+  const list = changes(G.settings);
+  for (const e of document.querySelectorAll('.rules')) e.replaceChildren(...list.map((t) => el('span', '', t)));
+  $('birdBtn').textContent = G.settings.bird ? 'On' : 'Off'; $('birdBtn').setAttribute('aria-checked', G.settings.bird);
+  if (!G.settings.bird) hideBird();
+}
+/** The results button: waits for the Leader's turn, or opens it. */
+function drawAgain(left = 0) {
+  const b = $('again'), mine = !!G.me && G.leader === G.me, wait = G.phase === 'results' && G.setup !== 'done';
+  const text = !wait ? (G.champions.length ? 'New night' : 'Play again') : mine ? 'Choose the rules' : `${who(G.leader)?.name ?? 'The Leader'} is choosing the rules${left ? ` · ${left}` : '…'}`;
+  if (b.textContent !== text) b.textContent = text;
+  b.disabled = wait && !mine; b.classList.toggle('waiting', b.disabled); $('toLobby').hidden = wait;
+}
+let drawn = '';
 function drawResults() {
+  const key = JSON.stringify([G.roundNo, G.results, G.champions, G.leader, G.me]);
+  if (key === drawn) return; // drawing it again would replay the entrance
+  drawn = key;
   const win = G.results.filter((r) => r.rank === 1), champs = G.results.filter((r) => G.champions.includes(r.id)), mine = G.results.find((r) => r.id === G.me);
   const cups = (n) => '🏆'.repeat(Math.min(n, 3));
   $('winner').textContent = champs.length ? `${champs.map((r) => (r.id === G.me ? 'You' : r.name)).join(' & ')} ${champs.length > 1 || champs[0].id === G.me ? 'win' : 'wins'} the night!` : !win[0]?.score ? 'Nobody wins!' : win.length > 1 ? "It's a tie!" : win[0].id === G.me ? 'You win!' : `${win[0].name} wins!`;
   const cup = G.results.find((r) => r.trophy && r.rank > 1);
   $('night').textContent = champs.length ? 'Three trophies! A new night starts next round.' : mine?.nemesis ? `Your nemesis: ${mine.nemesis.name}, who hit you ${mine.nemesis.n} times` : cup ? `${cup.id === G.me ? 'You take' : `${cup.name} takes`} the trophy. Computer birds can't win those!` : 'First to 3 trophies wins the night';
-  $('again').textContent = champs.length ? 'New night' : 'Play again';
   $('ranks').replaceChildren(...G.results.map((r, i) => {
     const li = el('li', r.id === G.me ? 'me' : '');
     li.style.animationDelay = `${i * 0.08}s`;
-    li.append(el('span', '', r.rank), dot(r.color), el('span', 'n', `${r.name} ${r.bot ? '' : cups(r.wins)}`), el('small', '', [r.award, `${r.knocks} knock${r.knocks === 1 ? '' : 's'}`].filter(Boolean).join(' · ')), el('span', 's', r.score));
+    li.append(el('span', '', r.rank), dot(r.color), nameCell(r, cups), el('small', '', [r.award, `${r.knocks} knock${r.knocks === 1 ? '' : 's'}`].filter(Boolean).join(' · ')), el('span', 's', r.score));
     return li;
   }));
 }
+const nameCell = (r, cups) => { const n = el('span', 'n', `${r.name} ${r.bot ? '' : cups(r.wins)}`); n.append(...badge(r.id)); return n; };
 let bannerT;
 function banner(text, ms = 1000) {
   const s = el('span', '', text);
@@ -126,15 +160,28 @@ $('joinForm').onsubmit = (e) => {
   localStorage.setItem('name' + SEAT, name); localStorage.setItem('color' + SEAT, color); sessionStorage.setItem('joined' + SEAT, '1');
   net.join({ name, color });
 };
-$('tvBtn').onclick = () => { G.tv = true; screens(); };
-$('tvOff').onclick = () => { G.tv = false; screens(); };
+$('tvBtn').onclick = () => { G.tv = true; screens(); tellDevice(); };
+$('tvOff').onclick = () => { G.tv = false; screens(); tellDevice(); };
+$('birdBtn').onclick = () => net.send({ t: 'bird', v: !G.settings.bird });
+$('setupGo').onclick = () => { setup.flush(); net.send({ t: 'start' }); };
+$('setupDone').onclick = () => { setup.flush(); net.send({ t: 'done' }); };
+/** Lets the server pick which single device speaks for The Bird. */
+let told = '';
+function tellDevice(again) {
+  const m = { t: 'dev', tv: G.tv && !G.me, talk: canTalk() }, key = JSON.stringify(m);
+  if (key === told && !again) return;
+  told = key; net.send(m);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); tellDevice(); });
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => tellDevice());
+addEventListener('pointerup', () => setTimeout(tellDevice, 50));
 $('level').onclick = () => net.send({ t: 'level', v: G.level === 'easy' ? 'normal' : 'easy' });
-$('start').onclick = $('again').onclick = () => { if (touch && !document.fullscreenElement) goFull(); net.send({ t: 'start' }); };
+$('start').onclick = $('again').onclick = () => { if (G.phase === 'results' && G.setup !== 'done') return net.send({ t: 'setup' }); if (touch && !document.fullscreenElement) goFull(); net.send({ t: 'start' }); };
 $('toLobby').onclick = () => net.send({ t: 'lobby' });
 const bots = (d) => net.send({ t: 'bots', n: G.roster.filter((p) => p.bot).length + d });
 $('botsUp').onclick = () => bots(1);
 $('botsDown').onclick = () => bots(-1);
-$('mute').onclick = () => $('mute').classList.toggle('off', toggleMute());
+$('mute').onclick = () => { $('mute').classList.toggle('off', toggleMute()); if (isMuted()) hush(); tellDevice(); };
 $('mute').classList.toggle('off', isMuted());
 $('fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : goFull());
 document.body.classList.toggle('keys', !touch);
@@ -150,25 +197,31 @@ const keepAwake = () => { if (!document.hidden) navigator.wakeLock?.request('scr
 document.addEventListener('visibilitychange', keepAwake); keepAwake();
 
 // ------------------------------------------------------------------ network
-const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; if (!ok) { G.snaps = []; G.off = null; } });
+const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; if (!ok) { G.snaps = []; G.off = null; setVoice(false); } else tellDevice(true); });
 if (sessionStorage.getItem('joined' + SEAT) && !G.tv) net.join({ name: localStorage.getItem('name' + SEAT) || 'Birdie', color });
 
 function onMessage(m) {
   if (m.t === 's') onSnap(m);
   else if (m.t === 'ev') { if (ready) m.e.forEach(onEvent); }
   else if (m.t === 'full') {
-    Object.assign(G, { roster: m.roster, results: m.results, level: m.level, champions: m.champions });
-    if (G.twist !== m.twist || m.phase === 'lobby') setTwist(m.phase === 'lobby' ? null : m.twist);
+    Object.assign(G, { roster: m.roster, results: m.results, level: m.level, champions: m.champions, leader: m.leader, setup: m.setup, settings: m.settings, roundNo: m.roundNo });
+    setRound(m.phase === 'lobby' ? null : m.twist, m.cfg);
     if (ready) setPhase(m.phase); else G.phase = m.phase;
     if (G.me && !who(G.me)) { G.me = 0; if (net.profile) net.join(net.profile); } // dropped while asleep: hop back in
     if (ready) { syncBirds(); syncCrystals(G.phase === 'results' && !G.ending ? [] : m.crystals); } else pending = m;
     screens();
-  } else if (m.t === 'you') { G.me = m.id; G.tv = false; L.adopt = true; L.hist.clear(); screens(); }
+  } else if (m.t === 'you') { G.me = m.id; G.tv = false; L.adopt = true; L.hist.clear(); screens(); tellDevice(true); }
+  else if (m.t === 'voice') setVoice(m.on);
   else if (m.t === 'full-house') { net.profile = null; sessionStorage.removeItem('joined' + SEAT); banner('The flock is full', 2500); }
 }
-function setTwist(id) {
-  G.twist = id; G.tune = { ...C, ...TWISTS[id]?.tune };
-  view.setTwist(id);
+/** This round's surprise, layout and movement constants. */
+let roundKey = '';
+function setRound(twist, cfg) {
+  const key = JSON.stringify([twist, cfg]);
+  if (key === roundKey) return;
+  roundKey = key;
+  G.twist = twist; G.tune = tuneFor(twist, cfg); G.arena = buildArena(cfg); STAGE = stageIn(G.arena);
+  view.setTwist(twist); view.setArena(G.arena); view.blastOn = cfg.blast > 0;
 }
 let endT;
 function setPhase(phase) {
@@ -187,8 +240,6 @@ function setPhase(phase) {
       G.ending = false;
       view.clearCrystals(); view.confetti(STAGE);
       if (loud) sfx.win();
-      $('again').classList.add('arming'); $('again').disabled = true; // the server needs a moment too
-      setTimeout(() => { $('again').classList.remove('arming'); $('again').disabled = false; }, 2300);
       screens();
     }, 1300);
   }
@@ -222,7 +273,7 @@ function reconcile({ ack, b }) {
     // That state is a round trip old: replay what the thumbs have done since, or lag would yank the bird backwards.
     for (const [seq, q] of L.hist) {
       if (seq <= ack) { L.hist.delete(seq); continue; }
-      stepBody(s, q.input, STEP, ARENA, G.tune);
+      stepBody(s, q.input, STEP, G.arena, G.tune);
       Object.assign(q, { x: s.x, y: s.y, z: s.z });
     }
     Object.assign(L.prev, { x: s.x, y: s.y, z: s.z });
@@ -246,7 +297,13 @@ function onEvent(e) {
       setPhase(e.phase); break;
     case 'c+': view.addCrystal(e.c, e.from); break;
     case 'c-': view.takeCrystal(e.c, e.id); if (mine) { sfx.pick(e.v); buzz(e.v >= 3 ? 25 : 8); if (e.v >= 3) float(e.id, `+${e.v}`, 'good'); } break;
-    case 'dash': if (!mine) view.squash(e.id, -3); break;
+    case 'dash':
+      if (mine || !b) break; // our own was played the moment the thumb came down
+      view.dash(e.id, false);
+      if (loud) { const me = view.birds.get(G.me), far = me ? Math.hypot(b.x - me.x, b.z - me.z) : 6; if (far < 14) sfx.dash(0.4 * (1 - far / 14)); }
+      break;
+    case 'rules': G.settings = e.s; drawRules(); break;
+    case 'say': if (loud && G.settings.bird) say(e); break;
     case 'hit': {
       const byMe = !!G.me && e.by === G.me;
       const a = view.birds.get(e.by), close = mine || byMe || G.tv;
@@ -274,21 +331,35 @@ function onEvent(e) {
     case 'pad': if (b) view.burst(b.x, 0.3, b.z, '#ffd45c', 10, 3, 6); view.squash(e.id, 5); if (G.tv) sfx.pad(); break;
     case 'fall':
       if (b) view.burst(b.x, -3, b.z, '#ffffff', 22, 6, 9, 2.4);
-      if (mine) { toast(e.lost ? `Whoops! You dropped ${e.lost}` : 'Whoops! Back in a moment'); L.adopt = true; sfx.fall(); buzz([20, 40, 20, 40, 90]); } else if (G.tv) sfx.fall();
+      if (mine) { if (e.wait >= 2.5) G.backAt = performance.now() + e.wait * 1000; toast(e.lost ? `Whoops! You dropped ${e.lost}` : 'Whoops! Back in a moment'); L.adopt = true; sfx.fall(); buzz([20, 40, 20, 40, 90]); } else if (G.tv) sfx.fall();
       if (e.by) feed(`${name(e.by)} knocked ${obj(e.id)} off!`); else if (mine || G.tv) feed(`${name(e.id)} took a tumble`);
       break;
-    case 'respawn': if (mine) { L.adopt = true; G.youT = performance.now() + 1300; } break;
+    case 'respawn': if (mine) { L.adopt = true; G.backAt = 0; $('toast').replaceChildren(); G.youT = performance.now() + 1300; } break;
     case 'crown': if (mine) { sfx.crown(); if (!crownToasts++) toast('You have the crown. Everyone is after you!', 2600); else float(e.id, '👑', 'huge'); } break;
-    case 'geyserWarn': view.geyserWarn(); if (loud) sfx.rumble(); break;
+    case 'geyserWarn': view.geyserWarn(e.for); if (loud) sfx.rumble(); break;
     case 'geyser': view.geyser(); view.shake = Math.max(view.shake, 0.45); if (loud) sfx.geyser(); break;
     case 'frenzy': G.frenzy = true; screens(); if (loud) { banner('Double crystals!', 1500); sfx.crown(); buzz([30, 30, 30]); } break;
   }
 }
 let crownToasts = 0;
-let lastCount = null, lastRows = '';
+let lastCount = null, lastRows = '', backN = 0;
 function tickClock(m) {
   if (!G.me && !G.tv) return;
   const s = Math.ceil(m.left);
+  if (m.phase === 'results') {
+    if (s !== lastCount) {
+      $('setupT').textContent = s; $('setupT').classList.toggle('hot', s <= 5);
+      if (s > 0 && s <= 5 && !$('setup').hidden) sfx.beep(false);
+      drawAgain(s);
+    }
+    lastCount = s;
+    return;
+  }
+  if (G.backAt && m.phase === 'play') { // a long wait after falling: say how long
+    const n = Math.ceil((G.backAt - performance.now()) / 1000);
+    if (n > 0 && n !== backN && performance.now() > G.backAt - n * 1000 - 1) toast(`Back in ${n}…`, 1200);
+    backN = n;
+  }
   if (m.phase === 'countdown') {
     $('clock').textContent = 'Ready'; $('clock').className = '';
     if (s !== lastCount && s > 0) {
@@ -349,8 +420,8 @@ function predict(dt) {
     net.send({ t: 'i', s: ++L.seq, x, z, ...(dash && { d: 1 }) });
     Object.assign(L.prev, { x: b.x, y: b.y, z: b.z });
     if (G.phase !== 'play') continue;
-    for (const h of stepBody(b, { x, z, dash }, STEP, ARENA, G.tune)) {
-      if (h === 'dash') { sfx.dash(); buzz(15); view.burst(b.x, 0.3, b.z, '#ffffff', 6, 3, 2); }
+    for (const h of stepBody(b, { x, z, dash }, STEP, G.arena, G.tune)) {
+      if (h === 'dash') { sfx.dash(); buzz([22, 12, 14]); view.dash(G.me, true); }
       if (h === 'bounce') { sfx.bounce(); buzz(30); view.shake = 0.35; }
       if (h === 'pad') { sfx.pad(); buzz(30); }
       if (h === 'land') view.squash(G.me, -5);
@@ -367,12 +438,13 @@ function predict(dt) {
   const decay = Math.exp(-12 * dt);
   L.ex *= decay; L.ez *= decay;
   $('dash').style.setProperty('--p', 1 - b.dashCd / G.tune.DASH_CD);
-  $('dash').classList.toggle('wait', b.dashCd > 0);
+  const waiting = b.dashCd > 0, btn = $('dash').classList;
+  if (btn.contains('wait') && !waiting && G.phase === 'play') { sfx.ready(); btn.remove('ready'); void $('dash').offsetWidth; btn.add('ready'); }
+  btn.toggle('wait', waiting);
 }
 // ?debug runs on a timer, because browsers pause animation frames in background windows.
 const nextFrame = params.has('debug') ? (f) => setTimeout(() => f(performance.now()), 15) : (f) => requestAnimationFrame(f);
-/** Victory scene: the winner up front on the south-east islet, everybody else in an arc behind. */
-const STAGE = ARENA.platforms.slice(1).reduce((a, p) => (p.x + p.z > a.x + a.z ? p : a));
+/** Victory scene: the winner up front, everybody else in an arc behind. */
 function stage(star) {
   const rest = [...states.keys()].filter((id) => id !== star);
   for (const [id, s] of states) {
@@ -410,7 +482,7 @@ function frame(ms) {
     });
   }
   view.frame(dt, states, G.me, {
-    follow: !!G.me && live, tv: G.tv && !G.me && live, scores: play || G.ending, frenzy: G.frenzy, crown: picking ? (live ? G.crown : 0) : star || (live ? G.crown : 0), star,
+    follow: !!G.me && live, tv: G.tv && !G.me && live, scores: play || G.ending, frenzy: G.frenzy, crown: picking ? (live ? G.crown : 0) : star || (live ? G.crown : 0), star, leader: G.leader,
     lucky: play ? G.lucky : 0, you: !!G.me && live && ms < G.youT,
     dance: picking ? new Set(ms - pickedAt < 1400 ? [PREVIEW] : []) : res ? new Set([star, ...(G.results || []).filter((r) => r.rank === 1 && r.score).map((r) => r.id)]) : null,
   });

@@ -1,20 +1,27 @@
 // Authoritative game rules. No networking in here, so tests can drive it directly.
-import { ARENA } from '../shared/arena.js';
+import { buildArena } from '../shared/arena.js';
 import { C, makeBody, stepBody, platformAt } from '../shared/sim.js';
 import { TWISTS } from '../shared/twists.js';
+import { NORMAL, applySettings, tuneFor } from '../shared/settings.js';
 import { botThink } from './bots.js';
 
 export const RULES = {
   MAX: 8, COUNTDOWN: 3.5, ROUND: 120, FRENZY: 20,
-  GEYSER_EVERY: 20, GEYSER_WARN: 2.5, GEYSER_COUNT: 14,
-  RESPAWN: 1.6, SAFE: 1.1, SAFE_LOW: 2.8, SAFE_SPAWN: 1.5, HIT_RANGE: 1.5, // SAFE_LOW protects the bottom half from being picked on
-  HIT_LOSS: 0.3, CROWN_LOSS: 0.5, FALL_LOSS: 0.5,
+  GEYSER_WARN: 2.5, SAFE: 1.1, SAFE_LOW: 2.8, SAFE_SPAWN: 1.5, HIT_RANGE: 1.5, // SAFE_LOW protects the bottom half from being picked on
+  CROWN_EXTRA: 5 / 3, HIT_CAP: 30, FALL_LOSS: 0.5, // the crown drops 5/3 of what others drop (50% against the normal 30%)
   CROWN_MIN: 5, CROWN_LEAD: 2, LUCKY_AFTER: 20, ISLET_REFILL: 20, NIGHT: 3, // trophies needed to win the night
-  RESULTS_MIN: 3.5, AWAY_PLAY: 30, AWAY_IDLE: 180, // seconds before an absent player is removed
+  RESULTS_MIN: 3.5, SETUP_AT: 6, SETUP: 20, MAX_CRYSTALS: 450, // the Leader gets 20 s to change the rules
+  AWAY_PLAY: 30, AWAY_IDLE: 180, // seconds before an absent player is removed
 };
 const BOT_NAMES = ['Pip', 'Waddles', 'Biscuit', 'Noodle', 'Pickle', 'Mango', 'Tofu'];
 const AUTO_BOTS = [3, 3, 3, 2, 1, 1, 0, 0, 0]; // by number of people, until somebody picks a number
 const newStats = () => ({ knocks: 0, falls: 0, got: 0, gold: 0, hops: 0, hurt: 0, revenge: 0, crownT: 0, by: new Map() });
+/** Splits points into crystals: small ones where possible, bigger ones rather than a huge heap. */
+export function split(points, pieces = 10) {
+  const out = [], size = [5, 10, 25].find((d) => points / d <= pieces) || 25;
+  for (const d of [25, 10, 5, 3, 1]) while (d <= size && points >= d) { out.push(d); points -= d; }
+  return out;
+}
 const r2 = (n) => Math.round(n * 100) / 100;
 
 export class Game {
@@ -27,12 +34,27 @@ export class Game {
     this.nextId = 1; this.nextCrystal = 1;
     this.botTarget = null; this.botLevel = 'normal'; this.crown = 0; this.lucky = 0; this.results = null;
     this.roundNo = 0; this.twist = null; this.twistBag = []; this.champions = []; this.cdLen = countdown;
+    this.leader = 0; this.setup = 'done'; this.setupT = 0; // the Leader's turn: wait -> open -> done
+    this.settings = { ...NORMAL, bird: true };
+    this.applyRules();
     this.syncBots();
   }
   emit(k, data = {}) { this.events.push({ k, ...data }); }
   get humans() { return [...this.players.values()].filter((p) => !p.bot); }
   get timeLeft() { return this.phase === 'play' ? Math.max(0, this.round - this.phaseT) : this.round; }
-  get tune() { return { ...C, ...TWISTS[this.twist]?.tune }; }
+  get tune() { return tuneFor(this.twist, this.cfg); }
+  /** Settings chosen between rounds only take effect here, so nothing changes under anybody's feet. */
+  applyRules() { this.cfg = { ...this.settings }; this.arena = buildArena(this.cfg); }
+  change(wish) { this.settings = applySettings(this.settings, wish); this.emit('rules', { s: this.settings }); }
+  openSetup() { if (this.phase === 'results' && this.setup === 'wait') { this.setup = 'open'; this.setupT = RULES.SETUP; this.emit('setup', { id: this.leader }); this.emit('sync'); } }
+  closeSetup() { if (this.setup !== 'done') { this.setup = 'done'; this.emit('sync'); } }
+  stepSetup(dt) {
+    if (this.setup === 'done') return;
+    const p = this.players.get(this.leader);
+    if (!p || p.offT > 5) this.closeSetup(); // gone: don't keep the others waiting
+    else if (this.setup === 'wait') { if (this.phaseT >= RULES.SETUP_AT) this.openSetup(); }
+    else if ((this.setupT -= dt) <= 0) this.closeSetup();
+  }
   get frenzy() { return this.phase === 'play' && this.timeLeft <= RULES.FRENZY; }
 
   // --- roster -------------------------------------------------------------
@@ -67,6 +89,7 @@ export class Game {
   remove(id, sync = true) {
     if (!this.players.delete(id)) return;
     if (this.crown === id) this.crown = 0;
+    if (this.leader === id) this.leader = 0;
     if (sync) this.syncBots();
     this.emit('roster');
   }
@@ -110,10 +133,11 @@ export class Game {
   // --- phases -------------------------------------------------------------
   start() {
     if (this.phase === 'countdown' || this.phase === 'play') return false;
-    if (this.phase === 'results' && this.phaseT < RULES.RESULTS_MIN) return false;
+    if (this.phase === 'results' && (this.phaseT < RULES.RESULTS_MIN || this.setup !== 'done')) return false;
     if (!this.players.size) return false;
     if (this.champions.length) { for (const p of this.players.values()) p.wins = 0; this.roundNo = 0; this.champions = []; } // a new night
     this.roundNo++;
+    this.applyRules();
     this.pickTwist();
     this.cdLen = this.countdown + (this.twist && this.countdown > 1 ? 1.5 : 0); // time to read the surprise
     this.setPhase('countdown');
@@ -124,24 +148,28 @@ export class Game {
     }
     for (const p of this.players.values()) this.spawn(p);
     this.nextGeyser = this.geyserEvery * 0.6; this.geyserWarned = false;
-    this.isletT = [0, 0, 0, 0]; this.trickleT = 0; this.wasFrenzy = false;
-    for (let i = 0; i < 14; i++) this.spawnOnMain();
+    this.isletT = this.arena.platforms.slice(1).map(() => 0); this.trickleT = 0; this.wasFrenzy = false;
+    for (let i = Math.max(2, Math.round(14 * this.cfg.crystals)); i > 0; i--) this.spawnOnMain();
     this.emit('sync');
     return true;
   }
-  get geyserEvery() { return RULES.GEYSER_EVERY / (this.twist === 'eruption' ? 2 : 1); }
-  /** The first round is plain so newcomers learn the rules; then every twist once before any repeats. */
+  get geyserEvery() { return this.cfg.ventEvery / (this.twist === 'eruption' ? 2 : 1); }
+  get warnTime() { return Math.min(RULES.GEYSER_WARN, this.geyserEvery * 0.6); }
+  /** The Leader's pick, or at random: the first round is plain so newcomers learn the rules, then every twist once before any repeats. */
   pickTwist() {
+    const pick = this.cfg.surprise;
+    if (pick !== 'random') { this.twist = TWISTS[pick] ? pick : null; return; }
     if (this.roundNo === 1) { this.twist = null; return; }
     if (!this.twistBag.length) {
       this.twistBag = Object.keys(TWISTS).map((k) => [this.random(), k]).sort((a, b) => a[0] - b[0]).map((e) => e[1]);
       if (this.twistBag.at(-1) === this.twist) this.twistBag.reverse();
     }
     this.twist = this.twistBag.pop();
+    if (this.twist === 'isles' && !this.cfg.islands) this.pickTwist();
   }
   toLobby() {
-    if (this.phase !== 'results') return;
-    this.setPhase('lobby'); this.crystals.clear(); this.emit('sync');
+    if (this.phase !== 'results' || this.setup !== 'done') return;
+    this.applyRules(); this.setPhase('lobby'); this.crystals.clear(); this.emit('sync');
   }
   setPhase(phase) { this.phase = phase; this.phaseT = 0; this.emit('phase', { phase }); }
   finish() {
@@ -153,6 +181,11 @@ export class Game {
     for (const p of people) if (trophy.includes(p.id)) p.wins++;
     this.champions = people.filter((p) => p.wins >= RULES.NIGHT && trophy.includes(p.id)).map((p) => p.id);
     this.crown = top > 0 ? ranked[0].id : 0; this.lucky = 0;
+    // The round's best person becomes the Leader; on a tie, whoever already was one keeps it.
+    const best = people.filter((p) => p.score > 0 && p.score === bestHuman);
+    if (best.length && !best.some((p) => p.id === this.leader)) this.leader = best[0].id;
+    if (!this.players.has(this.leader)) this.leader = people[0]?.id || 0;
+    this.setup = this.leader ? 'wait' : 'done';
     const awards = this.awards(ranked);
     this.results = ranked.map((p) => {
       const [foe, n] = [...p.stats.by].sort((a, b) => b[1] - a[1])[0] || [0, 0];
@@ -178,6 +211,10 @@ export class Game {
 
   // --- crystals -----------------------------------------------------------
   addCrystal(x, z, v, { from, raw = false, not = 0 } = {}) {
+    if (this.crystals.size >= RULES.MAX_CRYSTALS) { // extreme settings: the oldest makes room
+      const old = [...this.crystals.values()].find((c) => !c.raw) || this.crystals.values().next().value;
+      this.crystals.delete(old.id); this.emit('c-', { c: old.id, id: 0, v: 0 });
+    }
     const c = { id: this.nextCrystal++, x: r2(x), z: r2(z), v, raw, readyAt: this.time + (from ? 0.45 : 0), not, notUntil: this.time + 0.9 };
     this.crystals.set(c.id, c);
     this.emit('c+', { c: [c.id, c.x, c.z, c.v], from });
@@ -186,26 +223,26 @@ export class Game {
   openSpot(p, pad = 0.9) {
     for (let i = 0; i < 30; i++) {
       const a = this.random() * Math.PI * 2, r = Math.sqrt(this.random()) * (p.r - pad), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-      if ([...ARENA.obstacles, ...ARENA.pads].every((o) => Math.hypot(o.x - x, o.z - z) > o.r + 0.7)) return { x, z };
+      if ([...this.arena.obstacles, ...this.arena.pads].every((o) => Math.hypot(o.x - x, o.z - z) > o.r + 0.7)) return { x, z };
     }
     return { x: p.x, z: p.z };
   }
   spawnOnMain(opts) {
-    const s = this.openSpot(ARENA.platforms[0]), lump = this.twist === 'gold' ? this.random() : 1;
+    const s = this.openSpot(this.arena.platforms[0]), lump = this.twist === 'gold' ? this.random() : 1;
     return this.addCrystal(s.x, s.z, lump < 0.12 ? 5 : lump < 0.4 ? 3 : 1, opts);
   }
   /** Scatter `points` worth of dropped crystals; on the ground around (x,z) or raining on the main island. */
   scatter(points, x, z, not, rain) {
     let left = points;
     while (left > 0) {
-      const v = left >= 15 ? 5 : left >= 8 ? 3 : 1;
+      const v = left >= 150 ? 25 : left >= 50 ? 10 : left >= 15 ? 5 : left >= 8 ? 3 : 1;
       left -= v;
       let spot = null;
       for (let i = 0; i < 12 && !rain && !spot; i++) {
         const a = this.random() * Math.PI * 2, r = 1.8 + this.random() * 2.2, sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r;
-        if (platformAt(ARENA, sx, sz, -0.5) && ARENA.obstacles.every((o) => Math.hypot(o.x - sx, o.z - sz) > o.r + 0.5)) spot = { x: sx, z: sz };
+        if (platformAt(this.arena, sx, sz, -0.5) && this.arena.obstacles.every((o) => Math.hypot(o.x - sx, o.z - sz) > o.r + 0.5)) spot = { x: sx, z: sz };
       }
-      spot ||= this.openSpot(ARENA.platforms[0]);
+      spot ||= this.openSpot(this.arena.platforms[0]);
       this.addCrystal(spot.x, spot.z, v, { from: rain ? [r2(spot.x), 9, r2(spot.z)] : [r2(x), 1, r2(z)], raw: true, not });
     }
   }
@@ -217,6 +254,7 @@ export class Game {
       if (!p.online && (p.offT += dt) > (this.phase === 'play' ? RULES.AWAY_PLAY : RULES.AWAY_IDLE)) this.remove(p.id);
     }
     if (this.phase === 'countdown' && this.phaseT >= this.cdLen) this.setPhase('play');
+    if (this.phase === 'results') this.stepSetup(dt);
     if (this.phase !== 'play') return;
 
     for (const p of this.players.values()) this.stepPlayer(p, dt);
@@ -238,18 +276,18 @@ export class Game {
     // Dash the way the thumb pointed when it tapped, even if a later stick update arrived first.
     const can = b.grounded && b.dashCd <= dt && b.stunT <= dt && b.launchT <= dt;
     const input = p.dashBuf > 0 && can ? { ...p.dashDir, dash: true } : p.input;
-    for (const h of stepBody(b, input, dt, ARENA, this.tune)) {
+    for (const h of stepBody(b, input, dt, this.arena, this.tune)) {
       if (h === 'dash') p.dashBuf = 0;
       if (h === 'pad' || h === 'bounce') p.stats.hops++;
       if (h !== 'land') this.emit(h, { id: p.id });
     }
     p.input.dash = false;
     if (b.y < C.KILL_Y) {
-      b.dead = true; p.deadT = RULES.RESPAWN; p.stats.falls++;
+      b.dead = true; p.deadT = this.cfg.fallWait; p.stats.falls++;
       const lost = Math.ceil(p.score * RULES.FALL_LOSS);
       p.score -= lost;
       const by = this.time - p.lastHitAt < 3 ? p.lastHitBy : 0;
-      this.emit('fall', { id: p.id, by, lost });
+      this.emit('fall', { id: p.id, by, lost, wait: p.deadT });
       if (lost) this.scatter(lost, 0, 0, 0, true);
     }
   }
@@ -266,8 +304,8 @@ export class Game {
       const min = C.RADIUS * 2;
       if (d < min) { // gentle shove apart, but never over the edge
         const push = (min - d) / 2;
-        if (platformAt(ARENA, a.x - ux * push, a.z - uz * push)) { a.x -= ux * push; a.z -= uz * push; }
-        if (platformAt(ARENA, b.x + ux * push, b.z + uz * push)) { b.x += ux * push; b.z += uz * push; }
+        if (platformAt(this.arena, a.x - ux * push, a.z - uz * push)) { a.x -= ux * push; a.z -= uz * push; }
+        if (platformAt(this.arena, b.x + ux * push, b.z + uz * push)) { b.x += ux * push; b.z += uz * push; }
       }
     }
   }
@@ -291,7 +329,9 @@ export class Game {
     q.grudge = p.id;
     p.combo = this.time - p.comboAt < 4 ? p.combo + 1 : 1; p.comboAt = this.time;
     const crowned = this.crown === q.id;
-    const lost = Math.min(30, Math.ceil(q.score * (crowned ? RULES.CROWN_LOSS : RULES.HIT_LOSS)));
+    const share = Math.min(1, (this.cfg.knock / 100) * (crowned ? RULES.CROWN_EXTRA : 1));
+    const cap = this.cfg.knock === NORMAL.knock && this.cfg.crystals === NORMAL.crystals ? RULES.HIT_CAP : Infinity; // a chosen percentage is meant literally
+    const lost = Math.min(cap, Math.ceil(q.score * share - 1e-9));
     q.score -= lost;
     if (lost) this.scatter(lost, q.body.x, q.body.z, q.id, false);
     this.emit('hit', { by: p.id, id: q.id, lost, crowned, revenge, combo: p.combo });
@@ -309,7 +349,7 @@ export class Game {
       }
       if (!who) continue;
       const v = c.v * (this.frenzy && !c.raw ? 2 : 1) * (this.lucky === who.id && !c.raw ? 2 : 1);
-      who.score += v; who.stats.got += v; if (c.v === 5 && !c.raw) who.stats.gold++;
+      who.score += v; who.stats.got += v; if (c.v >= 5 && !c.raw) who.stats.gold++;
       this.crystals.delete(c.id);
       this.emit('c-', { c: c.id, id: who.id, v });
     }
@@ -333,24 +373,35 @@ export class Game {
   spawnLoop(dt) {
     const main = [...this.crystals.values()].filter((c) => Math.hypot(c.x, c.z) <= 11).length;
     this.trickleT -= dt;
-    if (this.trickleT <= 0 && main < 8 + this.players.size * 2) { this.spawnOnMain(); this.trickleT = this.frenzy ? 0.25 : 0.5; }
-    ARENA.platforms.slice(1).forEach((p, i) => {
+    for (let n = main, full = Math.max(3, (8 + this.players.size * 2) * this.cfg.crystals); this.trickleT <= 0; n++) {
+      if (n >= full) { this.trickleT = 0; break; }
+      this.spawnOnMain(); this.trickleT += (this.frenzy ? 0.25 : 0.5) / this.cfg.crystals;
+    }
+    this.arena.platforms.slice(1).forEach((p, i) => {
       const on = (o) => Math.hypot(o.x - p.x, o.z - p.z) < p.r + 0.5, rich = this.twist === 'isles';
       if ([...this.crystals.values()].some(on)) { this.isletT[i] = rich ? 12 : RULES.ISLET_REFILL; return; }
       if ([...this.players.values()].some((q) => on(q.body))) return; // never refills under a camper
-      if ((this.isletT[i] -= dt) <= 0) for (let k = rich ? 3 : 1; k > 0; k--) { const s = this.openSpot(p); this.addCrystal(s.x, s.z, 5); }
+      if ((this.isletT[i] -= dt) <= 0) for (const v of split(this.cfg.islandValue * (rich ? 3 : 1))) { const s = this.openSpot(p); this.addCrystal(s.x, s.z, v); }
     });
-    if (!this.geyserWarned && this.phaseT >= this.nextGeyser - RULES.GEYSER_WARN) { this.geyserWarned = true; this.emit('geyserWarn'); }
+    if (!this.geyserWarned && this.phaseT >= this.nextGeyser - this.warnTime) { this.geyserWarned = true; this.emit('geyserWarn', { for: this.warnTime }); }
     if (this.phaseT >= this.nextGeyser) {
       this.nextGeyser += this.geyserEvery; this.geyserWarned = false;
       this.emit('geyser');
       for (const p of this.players.values()) {
         const b = p.body, d = Math.hypot(b.x, b.z);
-        if (!b.dead && b.y < 1 && d < 2.4) { this.knock(b, d > 0.1 ? b.x / d : 1, d > 0.1 ? b.z / d : 0, 0.8); this.emit('blast', { id: p.id }); }
+        if (!b.dead && b.y < 1 && d < 2.4 && this.cfg.blast > 0) {
+          const f = 0.8 * this.cfg.blast;
+          this.knock(b, d > 0.1 ? b.x / d : 1, d > 0.1 ? b.z / d : 0, f);
+          b.stunT = Math.min(b.stunT, 0.8);
+          this.emit('blast', { id: p.id });
+        }
       }
-      for (let i = 0; i < RULES.GEYSER_COUNT; i++) {
-        const a = (i / RULES.GEYSER_COUNT) * Math.PI * 2 + this.random() * 0.3, r = 2.2 + this.random() * 2.2;
-        this.addCrystal(Math.cos(a) * r, Math.sin(a) * r, i % 7 === 0 ? 3 : 1, { from: [0, 1, 0] });
+      const N = this.cfg.ventSize, reach = Math.min(8, 2.2 * Math.sqrt(N / NORMAL.ventSize)); // more crystals fly further
+      for (let i = 0; i < N; i++) {
+        let x, z, tries = 0;
+        do { const a = (i / N) * Math.PI * 2 + this.random() * (tries ? 6.3 : 0.3), r = 2.2 + this.random() * reach; x = Math.cos(a) * r; z = Math.sin(a) * r; }
+        while (this.arena.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.5) && ++tries < 12);
+        this.addCrystal(x, z, i % 7 === 0 ? 3 : 1, { from: [0, 1, 0] });
       }
     }
   }
@@ -360,7 +411,7 @@ export class Game {
   crystalList() { return [...this.crystals.values()].map((c) => [c.id, c.x, c.z, c.v]); }
   snapshot() {
     return {
-      t: 's', time: r2(this.time), phase: this.phase, left: r2(this.phase === 'countdown' ? this.cdLen - this.phaseT : this.timeLeft), crown: this.crown, lucky: this.lucky,
+      t: 's', time: r2(this.time), phase: this.phase, left: r2(this.phase === 'countdown' ? this.cdLen - this.phaseT : this.phase === 'results' ? (this.setup === 'open' ? this.setupT : 0) : this.timeLeft), crown: this.crown, lucky: this.lucky,
       ps: [...this.players.values()].map((p) => {
         const b = p.body;
         const flags = (b.dead ? 1 : 0) | (b.dashT > 0 ? 2 : 0) | (b.stunT > 0 ? 4 : 0) | (p.safeT > 0 ? 8 : 0) | (b.grounded ? 16 : 0);

@@ -1,5 +1,6 @@
 /** Every sound is synthesised in the browser, so there is nothing to download. */
 let ctx, master, music, timer = null, noise, step = 0, nextT = 0, fast = false;
+let level = 0.16; // music volume
 let muted = localStorage.getItem('muted') === '1';
 export const isMuted = () => muted;
 
@@ -10,7 +11,7 @@ export function unlock() {
   ctx = new AudioContext({ latencyHint: 'interactive' });
   const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
   master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(comp);
-  music = ctx.createGain(); music.gain.value = 0.16; music.connect(master);
+  music = ctx.createGain(); music.gain.value = level; music.connect(master);
   noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -40,11 +41,16 @@ function hiss(dur, f, f2, vol, delay = 0, out = master) {
 const semi = (base, n) => base * 2 ** (n / 12);
 const arp = (base, notes, gap, dur) => notes.forEach((n, i) => tone(semi(base, n), semi(base, n), dur, 'triangle', 0.28, i * gap));
 
+/** Softer music while The Bird is talking. */
+export function quiet(on) {
+  level = on ? 0.055 : 0.16;
+  if (ctx) { music.gain.cancelScheduledValues(ctx.currentTime); music.gain.setTargetAtTime(level, ctx.currentTime, 0.12); }
+}
 /** Dip the music for a moment so big hits land. */
 function duck() {
   if (!ctx) return;
   const g = music.gain, t = ctx.currentTime;
-  g.cancelScheduledValues(t); g.setValueAtTime(0.05, t); g.linearRampToValueAtTime(0.16, t + 0.45);
+  g.cancelScheduledValues(t); g.setValueAtTime(0.05, t); g.linearRampToValueAtTime(level, t + 0.45);
 }
 document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
 
@@ -58,7 +64,15 @@ export const sfx = {
     tone(f, f, 0.12, 'triangle', 0.3);
     if (v >= 3) tone(f * 1.5, f * 2, 0.25, 'triangle', 0.25, 0.06);
   },
-  dash() { hiss(0.2, 500, 2600, 1.2); },
+  /** Thump, whoosh and a rising chirp. `vol` is lower for other birds further away. */
+  dash(vol = 1) {
+    const up = 0.94 + Math.random() * 0.12; // never exactly the same twice
+    tone(150 * up, 48, 0.16, 'sine', 0.7 * vol);
+    hiss(0.3, 380 * up, 4200 * up, 2.2 * vol); hiss(0.16, 2600, 900, 0.8 * vol, 0.12);
+    tone(300 * up, 1250 * up, 0.15, 'sawtooth', 0.13 * vol); tone(620 * up, 1900 * up, 0.13, 'triangle', 0.22 * vol, 0.02);
+  },
+  ready() { tone(1180, 1180, 0.07, 'triangle', 0.13); tone(1770, 1770, 0.11, 'triangle', 0.13, 0.055); },
+  squawk() { tone(900, 1500, 0.07, 'sawtooth', 0.12); tone(1500, 800, 0.11, 'sawtooth', 0.12, 0.07); },
   clink() { tone(1900, 1700, 0.18, 'triangle', 0.3); tone(2850, 2600, 0.12, 'sine', 0.2); },
   revenge() { arp(392, [0, 3, 7, 12], 0.06, 0.18); },
   lucky() { arp(784, [0, 4, 7, 11, 14], 0.05, 0.16); },
