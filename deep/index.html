@@ -25,6 +25,7 @@
   <label class="hold lobby"><input type="checkbox"><span>We are in a game, don't restart</span></label>
   <button id="start" class="big" type="button" hidden>Start the dive</button>
 </div>
+<div id="fade"></div>
 <div id="awake" hidden><p><b>Stay awake!</b><span>Tap the bubbles</span></p></div>
 <div id="toasts" aria-live="polite"></div>
 <div id="banner" aria-live="assertive"></div>
@@ -41,7 +42,7 @@
   </form>
 </section>
 <section id="over" class="screen" hidden>
-  <div class="card"><h2>The mama whale saved you all</h2><p id="why"></p><p id="stats"></p><button id="again" class="big" type="button">Dive again</button></div>
+  <div class="card"><h2 id="end"></h2><p id="why"></p><p id="stats"></p><button id="again" class="big" type="button">Dive again</button></div>
 </section>
 <button id="noteBtn" type="button" aria-label="Write a note about the game">💬</button>
 <section id="note" class="screen" hidden>

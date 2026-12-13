@@ -7,6 +7,8 @@ button, input { font: inherit; color: inherit; } button { border: 0; cursor: poi
 /* the dark that creeps in when your air is low */
 #edge { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #0000 38%, #060b20e0 92%); } #edge.beat { animation: beat 1s infinite; } @keyframes beat { 0%, 60%, 100% { transform: scale(1.12); } 15% { transform: scale(1); } 30% { transform: scale(1.08); } 42% { transform: scale(1.02); } }
 
+#fade { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: #020512; }
+
 #top { position: fixed; top: calc(8px + var(--t)); left: calc(12px + var(--l)); right: calc(12px + var(--r)); display: grid; justify-items: center; gap: 6px; pointer-events: none; color: #fff; font-weight: 800; text-shadow: 0 2px 4px #0007; }
 .tank { display: flex; align-items: center; gap: 8px; } .tank i { position: relative; width: min(320px, 56vw); height: 24px; border: 4px solid #fff; border-radius: 8px; background: #16304fb0; overflow: hidden; }
 .tank u { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(var(--v, 1)); background: #5fe3ff; transition: background .3s; } #air span { font-size: 24px; } #air.low u { background: #ff5a4d; }
@@ -52,6 +54,6 @@ textarea { resize: none; font-size: 18px; margin-bottom: 10px; } .link { backgro
 #qr { position: fixed; right: 18px; bottom: 170px; width: 170px; padding: 10px; border-radius: 16px; background: #fff; text-align: center; font-weight: 800; pointer-events: none; } #qr img { width: 100%; display: block; } #qr p { margin: 4px 0 0; font-size: 15px; } body.tv #qr { bottom: 18px; width: 240px; }
 #net { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); padding: 12px 22px; border-radius: 16px; background: #16304f; color: #fff; font-weight: 800; z-index: 9; }
 @media (max-height: 430px) { #help { bottom: calc(26px + var(--b)); right: calc(160px + var(--r)); } h1 { font-size: 32px; margin-bottom: 4px; } .card { padding: 12px 22px; } #colors { margin: 9px 0; } .card a { padding: 4px; } #toasts { width: 34vw; left: 41%; } #toasts p { font-size: 14px; padding: 6px 12px; } #awake p { top: calc(60px + var(--t)); } }
-@media (orientation: portrait) { #start { bottom: calc(196px + var(--b)); } .hold.lobby { bottom: calc(268px + var(--b)); } #toasts { bottom: auto; top: calc(150px + var(--t)); width: calc(100vw - 40px); } body.out #toasts { top: calc(160px + var(--t)); } #row { gap: 10px; font-size: 15px; } #sub i { width: 116px; } #sub em { font-size: 13px; } }
+@media (orientation: portrait) { #start { bottom: calc(196px + var(--b)); } .hold.lobby { bottom: calc(268px + var(--b)); } #toasts { bottom: auto; top: calc(150px + var(--t)); width: calc(100vw - 40px); } body.out #toasts { top: calc(160px + var(--t)); } #row { gap: 8px; font-size: 14px; } #sub { gap: 5px; } #sub i { width: 104px; } #sub em { font-size: 12px; } #pearls { gap: 3px; } #pearls i { width: 17px; height: 17px; } #air i { width: 50vw; } #noteBtn { width: 38px; height: 36px; font-size: 18px; top: calc(5px + var(--t)); } }
 body.tv #goal { font-size: 28px; } body.tv #row { font-size: 26px; } body.tv #tags div { font-size: 22px; } body.tv #toasts p { font-size: 26px; }
 @media (prefers-reduced-motion: reduce) { #edge.beat, #tags .help .ring { animation: none; } }

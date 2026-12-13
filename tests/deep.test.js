@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEA, PEARLS, BUBBLERS, GLOWS, space, hull } from '../deep/shared/sea.js';
+import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
@@ -45,6 +45,17 @@ test('The Deep: a diver can swim from the submarine to every pearl and every spr
   for (const [x, y] of GLOWS) assert.ok(space(x, y) > -0.6, `crystal ${x}, ${y} is inside the stone (${space(x, y).toFixed(2)})`);
 });
 
+test('The Deep: every kind of layer is fair: pearls on both sides, nobody stuck, and the same on every device', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const kind of Object.keys(KINDS)) for (let i = 0; i < 6; i++) {
+    const g = goodSea(kind, rnd); assert.equal(map.kind, kind, `${kind} always works out`); assert.ok(g.pearls.length >= 8);
+    const all = JSON.stringify([PEARLS, GLOWS, BUBBLERS]); setSea('reef'); setSea(kind, g.seed); assert.equal(JSON.stringify([PEARLS, GLOWS, BUBBLERS]), all);
+    for (let k = 0; k < 8; k++) { const s = diver(SEA.sub.x + 8 + (k % 4) * 2.1, SEA.sub.y + 2 - (k >> 2) * 2.2); assert.ok(space(s.x, s.y) > 0.5, 'room to start'); }
+    const s = diver(...g.pearls[i]); let a = 0; for (let n = 0; n < 900; n++) { if (n % 30 === 0) a = rnd() * 7; swim(s, { x: Math.cos(a), y: Math.sin(a), kick: n % 45 ? null : rnd() }, SWIM.STEP); assert.ok(space(s.x, s.y) > SWIM.R - 0.2, `${kind} ${g.seed} at ${s.x.toFixed(1)}, ${s.y.toFixed(1)}`); }
+  }
+  setSea('reef'); assert.ok(reachable().pearls.length >= 10); for (let l = 2; l <= LAYERS; l++) assert.ok(lightAt(l) < lightAt(l - 1), 'always darker');
+});
+
 test('The Deep: staying awake gets harder, and playing well lasts about a minute', () => {
   let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const last = (taps) => { const all = []; for (let k = 0; k < 40; k++) { const a = new Awake(rnd); let c = 0; while (a.cover < 1 && a.t < 300) { a.step(1 / 60); c += taps / 60; if (c >= 1 && a.list.length) { c = 0; if (rnd() < 0.93) a.tap(a.list.reduce((m, b) => (b.s > m.s ? b : m)).id); } } all.push(a.t); } return all.sort((x, y) => x - y)[20]; };
@@ -71,7 +82,7 @@ test('The Deep: sharing air wakes a friend and costs your own; after that the su
   run(d, 2, () => { a.give = b.id; a.x = b.x + 1; a.y = b.y; });
   assert.equal(b.st, 'swim'); assert.ok(b.tired); assert.ok(a.air < 0.68); assert.ok(a.air + b.air <= had + 1e-9, 'no air comes from nowhere');
   b.give = 0; a.give = 0; at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); assert.equal(b.st, 'sub', 'the Captain for this layer');
-  d.hear(b, { n: b.n, x: 20, y: -20, vx: 0, vy: 0, a: 0 }); assert.equal(b.x, 20, 'can look around'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev[0].k, 'mark');
+  d.hear(b, { n: b.n, x: 20, y: -20, vx: 0, vy: 0, a: 0 }); assert.equal(b.x, 20, 'can look around'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev[0].k, 'mark'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev.length, 0, 'it needs a rest');
 });
 
 test('The Deep: carrying a friend home; being carried does not stop the bubbles', () => {
@@ -102,6 +113,18 @@ test('The Deep: three pearls and everybody home takes you down, with the air you
   at(b, 100, -10); run(d, 0.2); assert.equal(d.phase, 'dive', 'not without your friend');
   at(b, SEA.sub.x + 9, SEA.sub.y); run(d, 0.2); assert.equal(d.phase, 'down'); const s = d.sub; run(d, R.DOWN + 0.1);
   assert.equal(d.layer, 2); assert.equal(d.phase, 'dive'); assert.ok(d.sub > s + 2); assert.ok(d.tank < R.TANK);
+});
+
+test('The Deep: ten layers, the reef first, never the same twice in a row, and the baby whale wins it', () => {
+  const [d, a, b] = team(2), kinds = [];
+  for (let l = 1; l < LAYERS; l++) {
+    assert.equal(d.layer, l); kinds.push(d.kind); assert.equal(d.pearls.length, 3); assert.deepEqual([map.kind, map.seed], d.full().map); assert.ok(l >= KINDS[d.kind].from && l <= KINDS[d.kind].to);
+    for (const o of d.pearls) o.st = 2; a.air = b.air = 1; at(a, 67, -12); at(b, 68, -12); run(d, R.DOWN + 0.3);
+  }
+  assert.equal(kinds[0], 'reef'); assert.ok(kinds.every((k, i) => k !== kinds[i - 1]), kinds.join()); assert.equal(d.kind, 'den'); assert.equal(d.pearls.length, 0); assert.ok(d.baby && hull(d.baby.x, d.baby.y) > 20);
+  at(b, SEA.sub.x + 8, SEA.sub.y); at(a, d.baby.x, d.baby.y); run(d, 0.1); assert.equal(d.baby.by, a.id); assert.equal(d.snap().y[4], a.id);
+  d.baby.x = 78; d.baby.y = -12; d.baby.trail = []; at(a, 77, -12); run(d, 3, () => { a.x = Math.max(70, a.x - 5 / 30); a.air = 1; }); assert.equal(d.baby.by, a.id); assert.ok(Math.hypot(d.baby.x - a.x, d.baby.y - a.y) < 4, 'it follows');
+  at(a, 67.5, -12); run(d, 2); assert.equal(d.phase, 'whale'); assert.equal(d.won, true); run(d, R.WHALE); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.won, false); assert.equal(d.kind, 'reef'); assert.equal(d.baby, null);
 });
 
 test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {

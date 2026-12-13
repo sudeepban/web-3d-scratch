@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, GLOWS, BUBBLERS, room, space, cliff, floorAt, inCave } from '../shared/sea.js';
+import { SEA, GLOWS, BUBBLERS, map, room, space, cliff, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, damp = THREE.MathUtils.damp;
@@ -12,7 +12,17 @@ const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(
 const C = (c) => new THREE.Color(c), TMP = new THREE.Color();
 const wob = (x, y) => Math.sin(x * 2.1 + y * 1.3) * Math.sin(y * 1.7 - x * 0.9); // the same bumps every time
 const gem = (r, detail = 1) => new THREE.IcosahedronGeometry(r, detail), FLAT = { vertexColors: true, flatShading: true };
-const TOPSEA = C('#48c9ee'), DEEPSEA = C('#0f3f7d'), DARK = C('#101a3f');
+const DARK = C('#101a3f'), NIGHT = C('#01030c'), CORALS = ['#ff7fa8', '#ff9d5c', '#ffd35c', '#c58bff', '#ff6a6a'];
+/** How each kind of layer looks. top and deep: the water; stone: two colours; moss: what grows on it; glow: the crystals; kelp and coral: how much grows there. */
+const LOOK = {
+  reef: { top: '#48c9ee', deep: '#0f3f7d', sand: '#ffe2a6', stone: ['#8f83d6', '#5f74c4'], moss: '#6fd0a0', inner: '#6a5cb0', glow: '#62ffd8', kelp: 0.5, tall: 7, coral: 34, fish: ['#ffb02e', '#ff7fa8', '#8ff0ff', '#c9ff7a', '#ffd35c', '#c58bff', '#8ff0ff'] },
+  kelp: { top: '#5fd3b4', deep: '#0f5a58', sand: '#dccf8e', stone: ['#7f9c8a', '#54796f'], moss: '#a3d468', inner: '#4b6f6a', glow: '#d8ff62', kelp: 1.9, tall: 21, coral: 14, fish: ['#ffb02e', '#e7ff8a', '#ffd35c', '#9be86a', '#ffd35c', '#ffa45c', '#e7ff8a'] },
+  wreck: { top: '#58b6cc', deep: '#123f5f', sand: '#dccba0', stone: ['#a8764a', '#7d5433'], moss: '#5f9a80', inner: '#5f4230', glow: '#ffc76a', kelp: 0.5, tall: 6, coral: 18, fish: ['#c9d6e6', '#ffb02e', '#c9d6e6', '#ff9d5c', '#8ff0ff', '#c9d6e6', '#ffd35c'] },
+  vents: { top: '#7f86a8', deep: '#43203a', sand: '#8d6b62', stone: ['#6b5566', '#473b50'], moss: '#c4603e', inner: '#4a3346', glow: '#ff8a4a', kelp: 0.12, tall: 4, coral: 10, fish: ['#ff8a4a', '#ffd35c', '#ff6a6a', '#ffb02e', '#ff8a4a', '#ffd35c', '#ff6a6a'] },
+  crystal: { top: '#6a7de0', deep: '#241a66', sand: '#b7a4e0', stone: ['#6f5fc0', '#4a4698'], moss: '#b48aec', inner: '#4b3f94', glow: '#ff8fe6', kelp: 0, tall: 0, coral: 22, fish: ['#ff8fe6', '#8ff0ff', '#c58bff', '#ffffff', '#8ff0ff', '#ff8fe6', '#c58bff'] },
+  dark: { top: '#2f5f96', deep: '#0a1a44', sand: '#7f8cae', stone: ['#51609a', '#384679'], moss: '#4a8fa0', inner: '#33406e', glow: '#6fd0ff', kelp: 0.3, tall: 6, coral: 12, fish: ['#6fd0ff', '#b8f4ff', '#6fd0ff', '#b8f4ff', '#6fd0ff', '#b8f4ff', '#6fd0ff'] },
+  den: { top: '#3a4a86', deep: '#0c1038', sand: '#7c78a0', stone: ['#59548c', '#3a3a6c'], moss: '#6a5f9c', inner: '#37335f', glow: '#8fb4ff', kelp: 0.15, tall: 5, coral: 8, fish: ['#8fb4ff', '#c9d6ff', '#8fb4ff', '#c9d6ff', '#8fb4ff', '#c9d6ff', '#8fb4ff'] },
+};
 
 /** Shapes painted in plain colours and joined into one mesh. */
 function paint(list) {
@@ -31,8 +41,11 @@ export class SeaView {
     this.cam = new THREE.PerspectiveCamera(40, 1, 1, 160); this.at = { x: SEA.sub.x + 9, y: SEA.sub.y };
     this.sky = new THREE.HemisphereLight('#e6fbff', '#4a5fb0', 2.6); this.sun = new THREE.DirectionalLight('#fff3d6', 1.7); this.sun.position.set(-5, 12, 9);
     this.lamp = new THREE.PointLight('#fff0c4', 0, 17, 1.2); this.scene.add(this.sky, this.sun, this.lamp);
-    this.mat = new THREE.MeshLambertMaterial(FLAT); this.hidden = 1; this.divers = new Map(); this.drones = []; this.gone = 0;
-    this.rock(); this.water(); this.plants(); this.sub(); this.pearls(); this.fish(); this.bubbles(); this.whale();
+    this.mat = new THREE.MeshLambertMaterial(FLAT); this.hidden = 1; this.divers = new Map(); this.drones = []; this.light = this.lit = 1;
+    this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
+    this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
+    this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
+    this.water(); this.sub(); this.pearls(); this.bubbles(); this.whale(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -43,9 +56,18 @@ export class SeaView {
     this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
   }
 
+  /** Draws the sea of this layer, instead of the one before. */
+  build() {
+    if (this.world) { this.scene.remove(this.world); this.world.traverse((o) => { o.geometry?.dispose(); if (o.material && o.material !== this.mat && o.material !== this.glowM) o.material.dispose(); o.dispose?.(); }); }
+    this.world = new THREE.Group(); this.scene.add(this.world); const k = (this.look = LOOK[map.kind]);
+    this.TOP = C(k.top); this.DEEP = C(k.deep); this.back.material.uniforms.a.value = this.TOP; this.back.material.uniforms.b.value = this.DEEP;
+    this.glowM.color.set(k.glow); this.glowM.emissive.set(k.glow).multiplyScalar(0.75); for (const l of this.lights) { l.color.set(k.glow); l.userData.k = -1; l.intensity = 0; }
+    this.rock(); this.plants(); this.fish();
+  }
+
   rock() {
     const st = 0.9, x0 = -16, y0 = -(SEA.h + 10), nx = Math.ceil((SEA.w + 32) / st), ny = Math.ceil((SEA.h + 13) / st), shake = (k) => { const v = Math.sin(k * 127.1) * 43758.5453; return (v - Math.floor(v) - 0.5) * st * 0.62; };
-    const sand = C('#ffe2a6'), stone = C('#8f83d6'), stone2 = C('#5f74c4'), moss = C('#6fd0a0'), inner = C('#6a5cb0'), c = new THREE.Color();
+    const k = this.look, sand = C(k.sand), stone = C(k.stone[0]), stone2 = C(k.stone[1]), moss = C(k.moss), inner = C(k.inner), c = new THREE.Color();
     const color = (x, y, d) => {
       const w = wob(x, y); c.copy(stone).lerp(stone2, 0.5 + 0.5 * Math.sin(x * 0.4 + y * 0.9 + w));
       if (cliff(x, y) > -0.5 && y < floorAt(x) + 0.7 && x > 1 && x < SEA.w - 1) return c.copy(sand).lerp(stone, clamp((floorAt(x) - y - 1) / 6, 0, 0.7));
@@ -77,19 +99,20 @@ export class SeaView {
       if (q.some((v) => v[3] < -1.2 && v[2] > -0.9)) fan(q, (v) => put(wall, v[0], v[1], -3.4 + shake(v[0] + v[1] * 5) * 1.6, c.copy(inner).lerp(stone2, 0.35 + 0.3 * wob(v[1], v[0]))));
       if (q.some((v) => v[2] > -1.4)) fan(clip(q, (v) => v[3] + 2.2)[0], (v) => put(lid, v[0], v[1], 2.45 + shake(v[0] * 2 + v[1]) * 0.8, color(v[0], v[1], -2)));
     }
-    const mesh = (o, extra) => { for (let i = 0; i < o.c.length; i += 9) for (let k = 0; k < 3; k++) o.c[i + k] = o.c[i + k + 3] = o.c[i + k + 6] = (o.c[i + k] + o.c[i + k + 3] + o.c[i + k + 6]) / 3; /* one colour for each facet */ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ ...FLAT, side: THREE.DoubleSide, ...extra })); this.scene.add(m); return m; };
+    const mesh = (o, extra) => { for (let i = 0; i < o.c.length; i += 9) for (let k = 0; k < 3; k++) o.c[i + k] = o.c[i + k + 3] = o.c[i + k + 6] = (o.c[i + k] + o.c[i + k + 3] + o.c[i + k + 6]) / 3; /* one colour for each facet */ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ ...FLAT, side: THREE.DoubleSide, ...extra })); this.world.add(m); return m; };
     mesh(face); mesh(side); mesh(wall);
     this.front = mesh(lid, { transparent: true }); this.front.renderOrder = 5; // solid from outside; it fades away when you swim in
 
     const g = new THREE.PlaneGeometry(250, 46, 68, 9).rotateX(-Math.PI / 2).translate(SEA.w / 2, 0, -37), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, floorAt(p.getX(i)) - 0.3 - (p.getZ(i) + 14) * 0.1 + wob(p.getX(i) * 0.3, p.getZ(i) * 0.3) * 1.2 * clamp((-14 - p.getZ(i)) / 6, 0, 1));
-    g.computeVertexNormals(); this.scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: '#e9cf9c', flatShading: true })));
+    g.computeVertexNormals(); this.world.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: C(k.sand).multiplyScalar(0.88), flatShading: true })));
+    if (map.roof) { const r = new THREE.PlaneGeometry(250, 46, 68, 9).rotateX(Math.PI / 2).translate(SEA.w / 2, 0, -37), q = r.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, roofAt(q.getX(i)) + 0.4 + wob(q.getX(i) * 0.4, q.getZ(i) * 0.3) * 1.8 * clamp((-14 - q.getZ(i)) / 6, 0, 1)); r.computeVertexNormals(); this.world.add(new THREE.Mesh(r, new THREE.MeshLambertMaterial({ color: C(k.stone[1]), flatShading: true }))); }
   }
 
   water() {
-    this.back = new THREE.Mesh(new THREE.PlaneGeometry(500, 190), new THREE.ShaderMaterial({ depthWrite: false, uniforms: { a: { value: TOPSEA }, b: { value: DEEPSEA }, dark: { value: 0 } },
+    this.back = new THREE.Mesh(new THREE.PlaneGeometry(500, 190), new THREE.ShaderMaterial({ depthWrite: false, uniforms: { lit: { value: 1 }, a: { value: C('#48c9ee') }, b: { value: C('#0f3f7d') }, dark: { value: 0 } },
       vertexShader: 'varying float y; void main(){ vec4 w = modelMatrix*vec4(position,1.); y = w.y; gl_Position = projectionMatrix*viewMatrix*w; }',
-      fragmentShader: 'uniform vec3 a,b; uniform float dark; varying float y; void main(){ float t = clamp((y+60.)/64.,0.,1.); gl_FragColor = vec4(mix(mix(b,a,t), vec3(.004,.01,.05), dark), 1.);\n#include <colorspace_fragment>\n}' }));
+      fragmentShader: 'uniform vec3 a,b; uniform float dark,lit; varying float y; void main(){ float t = clamp((y+60.)/64.,0.,1.); gl_FragColor = vec4(mix(mix(vec3(.001,.003,.012), mix(b,a,t*lit), lit*lit*.85+lit*.15), vec3(.004,.01,.05), dark), 1.);\n#include <colorspace_fragment>\n}' }));
     this.back.position.set(SEA.w / 2, -20, -50); this.back.renderOrder = -1; this.scene.add(this.back);
     // the surface, seen from below, with light falling through it
     this.waves = new THREE.Mesh(new THREE.PlaneGeometry(250, 60, 92, 14).rotateX(Math.PI / 2).translate(SEA.w / 2, 0.15, -26), new THREE.MeshLambertMaterial({ color: '#a8f0ff', emissive: '#4fb4d8', flatShading: true, transparent: true, opacity: 0.85, side: THREE.DoubleSide })); this.scene.add(this.waves);
@@ -100,27 +123,29 @@ export class SeaView {
   }
 
   plants() {
-    // kelp that sways
-    const leaf = new THREE.PlaneGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0), kelp = new THREE.MeshLambertMaterial({ color: '#4fbf6a', flatShading: true, side: THREE.DoubleSide });
-    this.sway = { value: 0 };
-    kelp.onBeforeCompile = (s) => { s.uniforms.sway = this.sway; s.vertexShader = 'uniform float sway;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat o = instanceMatrix[3].x*3.; transformed.x += sin(sway*1.3+o+position.y*5.)*.55*position.y + sin(position.y*22.+o)*.16; transformed.x *= 1.1-position.y*.55;'); };
-    const spots = []; for (let i = 0; i < 78; i++) { const x = 34 + i * 0.8 + Math.sin(i * 5.1) * 0.5; if (Math.sin(x * 0.55) > -0.25) spots.push([x, -0.8 - (i * 7 % 5) * 1.5, 3 + (i * 13 % 7) * 0.9]); }
-    const k = new THREE.InstancedMesh(leaf, kelp, spots.length); k.frustumCulled = false;
-    spots.forEach(([x, z, h], i) => k.setMatrixAt(i, M4.compose(P.set(x, floorAt(x) - 0.4, z), Q.identity(), S.set(1, h, 1)))); this.scene.add(k);
-    // corals on the sand
-    const bits = [], cols = ['#ff7fa8', '#ff9d5c', '#ffd35c', '#c58bff', '#ff6a6a'];
-    for (let i = 0; i < 34; i++) {
-      const x = 34.5 + i * 1.8, z = -1 - (i * 3 % 4) * 1.1, y = floorAt(x) - 0.2, color = cols[i % 5];
-      for (let j = 0; j < 4; j++) bits.push([i % 3 ? new THREE.CylinderGeometry(0.1, 0.17, 0.9 + (j * 5 % 3) * 0.3, 5).rotateZ((j - 1.5) * 0.45).translate(x + (j - 1.5) * 0.34, y + 0.4, z) : gem(0.34 + j * 0.07, 0).translate(x + (j - 1.5) * 0.4, y + 0.1, z + (j % 2) * 0.4), color]);
+    const look = this.look, deco = []; // places on the sea floor where something can grow
+    for (let x = 3; x < SEA.w - 3; x += 0.55) if (space(x, floorAt(x) + 1.1) > 0.45) deco.push(x);
+    const some = (n) => Array.from({ length: deco.length ? n : 0 }, (_, i) => deco[Math.floor(((i + 0.5) / n) * deco.length)] + Math.sin(i * 5.1) * 0.25);
+    if (look.kelp) { // kelp that sways
+      const leaf = new THREE.PlaneGeometry(0.6, 1, 1, 8).translate(0, 0.5, 0), kelp = new THREE.MeshLambertMaterial({ color: map.kind === 'kelp' ? '#5cb552' : '#4fbf6a', flatShading: true, side: THREE.DoubleSide });
+      kelp.onBeforeCompile = (s) => { s.uniforms.sway = this.sway; s.vertexShader = 'uniform float sway;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat o = instanceMatrix[3].x*3.; transformed.x += sin(sway*1.3+o+position.y*5.)*.55*position.y + sin(position.y*22.+o)*.16; transformed.x *= 1.1-position.y*.55;'); };
+      const spots = some(Math.round(120 * look.kelp)).map((x, i) => [x, map.kind === 'kelp' && i % 9 === 0 ? 1.6 : -0.8 - ((i * 7) % 5) * 1.5, look.tall * (0.4 + (((i * 13) % 7) / 7) * 0.75)]).filter(([x], i) => map.kind === 'kelp' || Math.sin(x * 0.55 + i * 0.01) > -0.25);
+      const m = new THREE.InstancedMesh(leaf, kelp, spots.length); m.frustumCulled = false; let n = 0;
+      for (const [x, z, h] of spots) { let up = 1; const y = floorAt(x); while (up < h && room(x, y + up + 1) > 0.2) up += 1; if (z > 0 || up >= 2) m.setMatrixAt(n++, M4.compose(P.set(x, y - 0.4, z), Q.identity(), S.set(look.tall > 12 ? 1.5 : 1, Math.min(h, up), 1))); }
+      m.count = n; this.world.add(m);
     }
-    this.scene.add(new THREE.Mesh(paint(bits), this.mat));
-    // glowing plants show the way into the cave
-    const glow = []; const put = (x, y, z, s) => { for (let j = 0; j < 3; j++) glow.push(gem((0.2 + j * 0.06) * s, 0).translate(x + (j - 1) * 0.42 * s, y + [0.1, 0.5, 0.2][j] * s, z)); };
-    for (const [x, y0, k] of GLOWS) { let y = y0; while (space(x, y) > 0.2) y -= 0.1; put(x, y, -1.6, k); }
-    this.glowM = new THREE.MeshLambertMaterial({ color: '#5fe8c8', emissive: '#2fd8b0', flatShading: true }); this.scene.add(new THREE.Mesh(mergeGeometries(glow), this.glowM));
-    this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#62ffd8', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
-    // vents for the springs
-    this.scene.add(new THREE.Mesh(paint(BUBBLERS.flatMap((b) => [[new THREE.CylinderGeometry(0.5, 1.5, 1.5, 7).translate(b.x, b.y + 0.4, -0.6), '#7a5a66'], [new THREE.CylinderGeometry(0.42, 0.42, 0.1, 7).translate(b.x, b.y + 1.17, -0.6), '#ffb35c'], [gem(0.6, 0).translate(b.x + 1.5, b.y + 0.2, -1), '#6a4f60'], [gem(0.45, 0).translate(b.x - 1.4, b.y + 0.2, 0), '#8a6672']])), this.mat));
+    const bits = []; // corals on the sand
+    some(look.coral).forEach((x, i) => {
+      const z = -1 - (i * 3 % 4) * 1.1, y = floorAt(x) - 0.2, color = map.kind === 'reef' ? CORALS[i % 5] : i % 3 ? look.moss : look.glow;
+      for (let j = 0; j < 4; j++) bits.push([i % 3 ? new THREE.CylinderGeometry(0.1, 0.17, 0.9 + (j * 5 % 3) * 0.3, 5).rotateZ((j - 1.5) * 0.45).translate(x + (j - 1.5) * 0.34, y + 0.4, z) : gem(0.34 + j * 0.07, 0).translate(x + (j - 1.5) * 0.4, y + 0.1, z + (j % 2) * 0.4), color]);
+    });
+    // vents for the springs, with hot stone around them
+    for (const b of BUBBLERS) bits.push([new THREE.CylinderGeometry(0.5, 1.5, 1.5, 7).translate(b.x, b.y + 0.4, -0.6), '#7a5a66'], [new THREE.CylinderGeometry(0.42, 0.42, 0.1, 7).translate(b.x, b.y + 1.17, -0.6), '#ffb35c'], [gem(0.6, 0).translate(b.x + 1.5, b.y + 0.2, -1), '#6a4f60'], [gem(0.45, 0).translate(b.x - 1.4, b.y + 0.2, 0), '#8a6672']);
+    this.world.add(new THREE.Mesh(paint(bits), this.mat));
+    // glowing crystals show the way into the caves
+    const glow = [], tall = map.kind === 'crystal'; const put = (x, y, z, s) => { for (let j = 0; j < 3; j++) glow.push((tall ? new THREE.ConeGeometry(0.26 * s, (1 + j * 0.5) * s, 5).rotateZ((1 - j) * 0.4).toNonIndexed() : gem((0.2 + j * 0.06) * s, 0)).translate(x + (j - 1) * 0.42 * s, y + [0.1, 0.5, 0.2][j] * s, z)); };
+    this.crystals = []; for (const [x, y0, k] of GLOWS) { let y = y0; while (y > -SEA.h && space(x, y) > 0.2) y -= 0.1; if (this.crystals.some((o) => Math.hypot(o[0] - x, o[1] - y) < 3)) continue; put(x, y, -1.6, k); this.crystals.push([x, y, k]); }
+    this.world.add(new THREE.Mesh(mergeGeometries(glow), this.glowM));
   }
 
   sub() {
@@ -184,14 +209,19 @@ export class SeaView {
     this.mama = new THREE.Group(); this.mama.add(new THREE.Mesh(paint(parts), this.mat));
     this.fluke = new THREE.Group(); this.fluke.position.set(-11.4, 1.5, 0); this.fluke.add(new THREE.Mesh(paint([-1, 1].map((s) => [gem(1, 1).scale(1.5, 0.28, 3).rotateY(s * 0.5).translate(-1.2, 0, s * 2.3), '#3f6ba3'])), this.mat)); this.mama.add(this.fluke);
     this.mama.visible = false; this.scene.add(this.mama);
+    this.baby = this.mama.clone(); this.baby.scale.setScalar(0.17); this.baby.visible = false; this.scene.add(this.baby); this.babyA = 0;
+    this.babyL = new THREE.PointLight('#8fd4ff', 0, 18, 1.2); this.scene.add(this.babyL);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), this.haloM.clone()); halo.material.uniforms = this.haloM.uniforms; halo.material.fragmentShader = halo.material.fragmentShader.replace('1.,.72,.9', '.35,.7,1.'); halo.position.z = -6; this.baby.add(halo);
   }
 
   fish() {
     const g = paint([[new THREE.OctahedronGeometry(0.36).scale(1.25, 0.8, 0.5), '#ffffff'], [new THREE.ConeGeometry(0.24, 0.36, 4).scale(1, 1, 0.35).rotateZ(-Math.PI / 2).translate(-0.5, 0, 0), '#ffffff'], [gem(0.055, 0).translate(0.2, 0.06, 0.09), '#16304f']]);
-    this.schools = [[82, -9, 9, 2.5, '#ffb02e', 12, -1], [34, -13, 10, 4, '#ff7fa8', 12, -2], [88, -19, 5, 4, '#8ff0ff', 12, -3], [68, -45, 3, 2, '#c9ff7a', 7, -1], [56, -30, 8, 4, '#ffd35c', 12, -3], [80, -37, 7, 3, '#c58bff', 10, -2], [116, -8, 8, 2, '#8ff0ff', 8, -2]];
+    const pick = (i) => { for (let k = 0; k < 60; k++) { const v = Math.abs(Math.sin((i + 1) * 91.7 + k * 13.3 + map.seed % 997)), x = 10 + v * (SEA.w - 20), y = -7 - Math.abs(Math.sin(k * 7.1 + i * 3.7)) * 38; if (room(x, y) > 4) return [x, y]; } return [SEA.sub.x + 20, -14]; };
+    this.schools = map.kind === 'reef' && !map.seed ? [[82, -9, 9, 2.5, '#ffb02e', 12, -1], [34, -13, 10, 4, '#ff7fa8', 12, -2], [88, -19, 5, 4, '#8ff0ff', 12, -3], [68, -45, 3, 2, '#c9ff7a', 7, -1], [56, -30, 8, 4, '#ffd35c', 12, -3], [80, -37, 7, 3, '#c58bff', 10, -2], [116, -8, 8, 2, '#8ff0ff', 8, -2]]
+      : this.look.fish.map((c, i) => { const [x, y] = pick(i), r = Math.max(2, Math.min(9, room(x, y) - 1)); return [x, y, r, Math.min(4, r * 0.5), c, 11, -1 - (i % 3)]; });
     const all = this.schools.flatMap((s, k) => Array.from({ length: s[5] }, (_, i) => ({ s, k, i, x: s[0], y: s[1], ox: 0, oy: 0, dir: 1 }))); this.shoal = all;
-    this.fishes = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial(FLAT), all.length); this.fishes.frustumCulled = false;
-    all.forEach((f, i) => this.fishes.setColorAt(i, TMP.set(f.s[4]))); this.scene.add(this.fishes);
+    this.fishes = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ ...FLAT, ...(map.roof && { emissive: this.look.glow, emissiveIntensity: 0.35 }) }), all.length); this.fishes.frustumCulled = false;
+    all.forEach((f, i) => this.fishes.setColorAt(i, TMP.set(f.s[4]))); this.world.add(this.fishes);
   }
 
   bubbles() {
@@ -230,24 +260,34 @@ export class SeaView {
       this.boat.rotation.z = up * 0.08; if (Math.random() < dt * 30 && wt > 2) this.blow(x - 8 + Math.random() * 16, y + lift - 3, 0, 0, 0.15 + Math.random() * 0.2);
     }
     this.boat.position.y = by + lift;
+    const b = w.baby; this.baby.visible = !!b; this.babyL.intensity = b ? 22 + 6 * Math.sin(t * 2) : 0;
+    if (b) {
+      let { x, y } = b, a = Math.hypot(b.vx, b.vy) > 0.4 ? Math.atan2(b.vy, b.vx) : Math.cos(this.babyA) < 0 ? Math.PI : 0;
+      if (wt >= 0) { const c = clamp((wt - 2) / 3.4, 0, 1); x = lerp(b.x, bx + 11 + Math.sin(t * 1.3) * 1.5, c); y = lerp(b.y, by + 1 + Math.sin(t * 2.6) * 1.2, c) + lift; a = Math.sin(t * 1.3) * 0.5 + (lift ? 0.8 : 0); }
+      this.babyA = turn(this.babyA, a, 1 - Math.exp(-4 * dt)); this.baby.position.set(x, y + Math.sin(t * 1.5) * 0.12, 0); this.babyL.position.set(x, y + 0.5, 3.5);
+      const flip = Math.cos(this.babyA) < 0; this.baby.rotation.set(flip ? Math.PI : 0, 0, this.babyA, 'ZYX'); this.baby.children[1].rotation.z = Math.sin(t * 4) * 0.4; if (Math.random() < dt * 2) this.blow(x, y + 0.6, 0, 1, 0.1);
+    }
 
     // the camera looks a little ahead and never past the edges of the sea
     const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : 3.4;
     this.at.x = damp(this.at.x, wt >= 0 ? bx - 2 : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
     this.at.y = damp(this.at.y, wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
     this.back2 = damp(this.back2 || 0, wt >= 0 ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : 0, 1.6, dt); // further away, so all of the whale fits
-    this.cam.position.set(this.at.x, this.at.y, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2);
+    this.cam.position.set(this.at.x, this.at.y, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
 
     // light: blue and bright above, dark in the caves, where your lamp comes on
     this.hidden = damp(this.hidden, inCave(f.x, f.y) && wt < 0 ? 0 : 1, 9, dt); this.front.material.opacity = this.hidden; this.front.visible = this.hidden > 0.01;
-    const dark = 1 - this.hidden, deep = clamp(-this.at.y / (SEA.h - 6), 0, 1), night = wt >= 0 ? clamp(Math.min(wt * 1.5, (7.5 - wt) * 0.6), 0, 0.75) : 0;
-    this.sky.intensity = lerp(2.9 - 1.5 * deep, 0.75, dark) * (1 - night * 0.8); this.sun.intensity = lerp(1.7 - 1.1 * deep, 0.15, dark) * (1 - night * 0.8);
-    this.lamp.intensity = w.lamp ? lerp(deep * 14, 30, dark) : 0; this.lamp.position.set(f.x + Math.cos(w.face || 0) * 1.2, f.y + Math.sin(w.face || 0) * 1.2 + 0.4, 4);
-    this.scene.fog.color.copy(TOPSEA).lerp(DEEPSEA, deep).lerp(DARK, Math.max(dark * 0.6, night)); this.back.material.uniforms.dark.value = Math.max(dark * 0.6, night); this.rays.visible = dark < 0.6 && night < 0.3;
-    const near = GLOWS.map(([x, y], i) => [Math.hypot(x - this.at.x, y - this.at.y), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((o) => o[1]);
+    const dark = 1 - this.hidden, deep = clamp(-this.at.y / (SEA.h - 6), 0, 1), night = wt >= 0 && !w.won ? clamp(Math.min(wt * 1.5, (7.5 - wt) * 0.6), 0, 0.75) : 0;
+    this.lit = damp(this.lit, wt >= 0 ? Math.max(this.light, clamp((wt - 4) / 4, 0, 1)) : this.light, 1.5, dt); const lit = this.lit, dim = 0.06 + 0.94 * lit; // the deeper the layer, the less light is left
+    this.sky.intensity = lerp(2.9 - 1.5 * deep, 0.75, dark) * (1 - night * 0.8) * dim; this.sun.intensity = lerp(1.7 - 1.1 * deep, 0.15, dark) * (1 - night * 0.8) * lit;
+    this.lamp.intensity = w.lamp ? lerp(lerp(34, deep * 14, lit), 30, dark) : 0; this.lamp.distance = lerp(22, 17, lit); this.lamp.position.set(f.x + Math.cos(w.face || 0) * 1.2, f.y + Math.sin(w.face || 0) * 1.2 + 0.4, 4);
+    this.scene.fog.color.copy(this.TOP).lerp(this.DEEP, deep).lerp(NIGHT, 1 - (lit * lit * 0.85 + lit * 0.15)).lerp(DARK, Math.max(dark * 0.6, night) * lit); this.back.material.uniforms.dark.value = Math.max(dark * 0.6, night); this.back.material.uniforms.lit.value = lit; this.rays.visible = dark < 0.6 && night < 0.3 && lit > 0.55 && !map.roof; this.waves.visible = !map.roof;
+    this.waves.material.emissiveIntensity = lit; this.airs.material.emissiveIntensity = 0.15 + 0.85 * lit;
+    const pals = w.divers.filter((d) => d.st === 'swim' && Math.hypot(d.x - f.x, d.y - f.y) > 0.5).sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y)); this.pals.forEach((l, i) => { const d = pals[i]; l.intensity = d ? 26 * (1 - lit) : 0; if (d) l.position.set(d.x + Math.cos(d.a) * 1.2, d.y + Math.sin(d.a) * 1.2 + 0.4, 4); });
+    const near = this.crystals.map(([x, y], i) => [Math.hypot(x - this.at.x, y - this.at.y), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((o) => o[1]);
     for (const l of this.lights) {
-      const ok = near.includes(l.userData.k); l.intensity = damp(l.intensity, ok ? 30 * GLOWS[l.userData.k][2] : 0, 5, dt);
-      if (!ok && l.intensity < 0.5) { const k = near.find((i) => !this.lights.some((o) => o.userData.k === i)); if (k !== undefined) { l.userData.k = k; l.position.set(GLOWS[k][0], GLOWS[k][1] + 1.4, 0.5); } }
+      const ok = near.includes(l.userData.k); l.intensity = damp(l.intensity, ok ? 30 * this.crystals[l.userData.k][2] : 0, 5, dt);
+      if (!ok && l.intensity < 0.5) { const k = near.find((i) => !this.lights.some((o) => o.userData.k === i)); if (k !== undefined) { l.userData.k = k; l.position.set(this.crystals[k][0], this.crystals[k][1] + 1.4, 0.5); } }
     }
     if ((this.puff -= dt) < 0) { this.puff = 0.09; for (const b of BUBBLERS) if (Math.abs(b.x - this.at.x) < this.halfW + 3 && b.y + b.h > this.at.y - this.halfH) this.blow(b.x + (Math.random() - 0.5) * 0.8, b.y + 1.3, (Math.random() - 0.5) * 1.6, 2.5, 0.1 + Math.random() * 0.17, 3.6); }
 
