@@ -41,7 +41,7 @@ const sfx = {
 /** The baby whale sings. `v`: how loud, from 0 to 1. */
 function sing(v) { for (const [f, g, d, at] of [[330, 494, 0.7, 0], [494, 415, 0.6, 0.7], [415, 622, 1.1, 1.3]]) { tone(f, g, d, 'sine', 0.3 * v, at); tone(f * 2.01, g * 2, d, 'sine', 0.06 * v, at + 0.04); } }
 const met = new Set(); // the materials this player has seen
-const MODES = ['roam', 'hunt', 'grip', 'flee', 'look'];
+const MODES = ['roam', 'hunt', 'grip', 'flee', 'zoom'];
 function onEvent(e) {
   const mine = e.id === G.id, n = who(e.id);
   if (e.k === 'bit') {
@@ -61,7 +61,7 @@ function onEvent(e) {
   if (e.k === 'hunt') { sfx.growl(); if (mine) { banner('The octopus!', 'Swim! It is too big for narrow caves, and afraid of the submarine', 3); buzz([60, 60, 60, 60, 200]); } else toast(`The octopus is after ${n}!`, 'bad'); }
   if (e.k === 'grip') { sfx.grab(); if (mine) { banner('It has you!', 'Tap WRIGGLE, again and again!', 2.2, true); buzz(400); } else { banner(`The octopus has ${n}!`, 'WHOOSH right into it!', 2.4, true); buzz(150); } }
   if (e.k === 'free') { sfx.saved(); $('banner').classList.remove('on'); toast(mine ? (e.by ? `${who(e.by)} saved you!` : 'You got away!') : e.by === G.id ? `You saved ${n} from the octopus!` : e.by ? `${who(e.by)} saved ${n}!` : `${n} got away!`, 'good'); }
-  if (e.k === 'look') { sfx.growl(); if (mine) banner('What was that?', 'Something big is looking at you…', 2.6); else toast(`Something big is looking at ${n}…`); }
+  if (e.k === 'zoom') { hiss(0.9, 1800, 120, mine ? 1.6 : 0.5); tone(150, 36, 1.1, 'sawtooth', mine ? 0.3 : 0.1); if (mine) { buzz([60, 30, 200]); setTimeout(() => banner('What was THAT?', 'Something big shot down into the deep…', 2.6, true), 1100); } else toast(`Something big shot past ${n}…`); }
   if (e.k === 'shoo') toast(mine ? 'You scared the octopus away!' : `${n} scared the octopus away!`, 'good');
   if (e.k === 'sting') { tone(900, 200, 0.18, 'square', mine ? 0.18 : 0.05); if (mine) { toast('Ouch! A jellyfish.', 'bad'); buzz(90); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 9; me.vy = Math.sin(a) * 9; } }
   if (e.k === 'eel' && mine) { tone(1400, 2100, 0.1, 'square', 0.07); tone(1400, 2100, 0.1, 'square', 0.07, 0.14); buzz(40); if (!met.has('eel')) { met.add('eel'); toast('👀 Something looks out of that hole…', 'bad'); } }
@@ -319,7 +319,7 @@ function frame(now) {
     const names = (v) => s.vo[1].filter((o) => o[1] === v).map((o) => who(o[0])), my = s.vo[1].find((o) => o[0] === G.id)?.[1], put = (id, v, txt) => { const b = $(id), key = txt + names(v); b.classList.toggle('my', my === v); if (b.dataset.k !== key) { b.dataset.k = key; b.replaceChildren(txt, el('small', '', names(v).join(', ') || '…')); } };
     $('vote').firstElementChild.textContent = `Go deeper? ${s.vo[0]}`; put('yes', true, '⬇ Deeper'); put('no', false, '🔍 Stay');
   }
-  $('hornBtn').hidden = !(s?.hn && diving && playing && st !== 'out' && oc && [1, 2, 4].includes(oc[4]));
+  $('hornBtn').hidden = !(s?.hn && diving && playing && st !== 'out' && oc && [1, 2].includes(oc[4]));
 
   // asleep
   $('awake').hidden = !(awake && free); if (awake && free) { awake.step(dt); drawAwake(); }

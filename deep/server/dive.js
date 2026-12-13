@@ -219,6 +219,6 @@ export class Dive {
     const r = (v, k = 100) => Math.round(v * k) / k;
     return { t: 's', ph: this.phase, pt: r(this.phaseT), l: this.layer, sub: r(this.sub), tank: this.tank,
       d: [...this.players.values()].filter((p) => p.st !== 'away').map((p) => ({ i: p.id, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), a: r(p.a), o: r(p.air, 1000), s: p.st, p: p.pearl, bg: p.bag.join(''), h: p.hold, b: p.by, g: p.give, c: r(p.cover), w: p.w, n: p.n, t: p.tired && this.here.length > 1 ? (p.st === 'swim' ? Math.max(1, Math.ceil(p.dizzy)) : 99) : 0, k: p.grip, q: r(p.charge) })),
-      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.vote && { vo: [Math.ceil(this.vote.t), [...this.vote.by]] }), ...(this.going && { go: 1 }), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && { o: this.octo.snap() }), ...(this.eels?.list.length && { e: this.eels.snap() }), ...this.gear.snap() };
+      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.vote && { vo: [Math.ceil(this.vote.t), [...this.vote.by]] }), ...(this.going && { go: 1 }), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && this.octo.mode !== 'gone' && { o: this.octo.snap() }), ...(this.eels?.list.length && { e: this.eels.snap() }), ...this.gear.snap() };
   }
 }

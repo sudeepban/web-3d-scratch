@@ -323,19 +323,19 @@ export class SeaView {
     this.eelB.count = n; this.eelB.instanceMatrix.needsUpdate = true; this.eelHole.count = holes; this.eelHole.instanceMatrix.needsUpdate = true;
   }
   octopus(o, dt, t) {
-    this.octo.visible = this.arms.visible = !!o; this.eyeL.intensity = o ? (o.mode === 'roam' ? 6 : 22) : 0; if (!o) return;
-    const c = this.oc, v = Math.hypot(o.vx, o.vy), flee = o.mode === 'flee', hunt = o.mode === 'hunt', grip = o.mode === 'grip', near = o.prey && Math.hypot(o.prey.x - o.x, o.prey.y - o.y) < 5;
+    this.octo.visible = this.arms.visible = !!o; this.eyeL.intensity = o ? (o.mode === 'roam' ? 6 : 22) : 0; if (!o && this.zoomed) for (let i = 0; i < 9; i++) this.ink(this.zoomed[0] + (Math.random() - 0.5) * 3, this.zoomed[1] - Math.random() * 2); this.zoomed = o?.mode === 'zoom' ? [o.x, o.y] : null; if (!o) return;
+    const c = this.oc, v = Math.hypot(o.vx, o.vy), flee = o.mode === 'flee', hunt = o.mode === 'hunt', grip = o.mode === 'grip', zoom = o.mode === 'zoom', near = o.prey && Math.hypot(o.prey.x - o.x, o.prey.y - o.y) < 5;
     c.lean = damp(c.lean, clamp(o.vx * (flee ? -0.16 : 0.07), -0.9, 0.9), 4, dt); c.grab = damp(c.grab, grip ? 1 : hunt && near ? 0.7 : hunt ? 0.35 : 0, 4, dt); c.wave += dt * (grip ? 5 : 1.6 + v * 0.75);
-    const breathe = 1 + Math.sin(c.wave) * 0.05, y = o.y + 0.9; this.octo.position.set(o.x, y, -0.2); this.octo.rotation.set(0.1, clamp(o.vx * 0.12, -0.6, 0.6), -c.lean); this.octo.scale.set(1.25 * breathe, 1.25 / breathe, 1.25 * breathe); this.eyeL.position.set(o.x, o.y + 1, 4); this.eyesM.emissiveIntensity = hunt || grip ? 1.6 + Math.sin(t * 12) * 0.4 : 1;
+    const breathe = 1 + Math.sin(c.wave) * 0.05, y = o.y + (zoom ? -0.9 : 0.9); this.octo.position.set(o.x, y, -0.2); this.octo.rotation.set(0.1, clamp(o.vx * 0.12, -0.6, 0.6), zoom ? Math.PI : -c.lean); this.octo.scale.set(1.25 * breathe * (zoom ? 0.85 : 1), (1.25 / breathe) * (zoom ? 1.3 : 1), 1.25 * breathe); /* it zooms head first, with its arms behind it */ this.eyeL.position.set(o.x, o.y + 1, 4); this.eyesM.emissiveIntensity = hunt || grip ? 1.6 + Math.sin(t * 12) * 0.4 : 1;
     const aim = o.prey ? Math.atan2(o.prey.y - o.y + 0.6, o.prey.x - o.x) : -Math.PI / 2; let n = 0;
     for (let i = 0; i < 8; i++) {
-      const s = (i - 3.5) / 3.5; let x = o.x + s * 0.95, yy = o.y + 0.15, z = (i % 2 ? 0.75 : -0.75), a = -Math.PI / 2 + s * 1.15 - c.lean * 0.8; a = turn(a, aim + s * 0.5, c.grab * (grip ? 0.25 : 0.75));
+      const s = (i - 3.5) / 3.5; let x = o.x + s * 0.95, yy = o.y + 0.15, z = (i % 2 ? 0.75 : -0.75), a = -Math.PI / 2 + s * 1.15 - c.lean * 0.8; a = zoom ? Math.PI / 2 - s * 0.4 : turn(a, aim + s * 0.5, c.grab * (grip ? 0.25 : 0.75));
       for (let k = 0; k < 8; k++) {
-        const size = 0.42 * (1 - k / 9.5); a += (Math.sin(c.wave * 1.1 - k * 0.75 + i * 1.3) * 0.26 + s * (grip ? -0.42 : 0.1)) * (flee ? 0.3 : 1);
+        const size = 0.42 * (1 - k / 9.5); a += (Math.sin(c.wave * 1.1 - k * 0.75 + i * 1.3) * 0.26 + s * (grip ? -0.42 : 0.1)) * (flee || zoom ? 0.3 : 1);
         this.arms.setMatrixAt(n++, M4.compose(P.set(x, yy, z), Q.setFromEuler(E.set(0, 0, a - Math.PI / 2)), S.set(size, 0.62, size))); x += Math.cos(a) * 0.6; yy += Math.sin(a) * 0.6; z += grip ? (0.4 - z) * 0.12 : 0;
       }
     }
-    this.arms.instanceMatrix.needsUpdate = true; if (flee && Math.random() < dt * 40) this.ink(o.x, o.y);
+    this.arms.instanceMatrix.needsUpdate = true; if (flee && Math.random() < dt * 40) this.ink(o.x, o.y); if (zoom) for (let i = 0; i < 3; i++) this.blow(o.x + Math.random() * 2 - 1, o.y + 2 + Math.random() * 3, 0, 1, 0.1 + Math.random() * 0.2, 1);
   }
   /** A dark cloud behind it when it swims away. */
   ink(x, y) { const b = this.inks.find((o) => o.life <= 0); if (b) Object.assign(b, { x: x + Math.random() - 0.5, y: y + Math.random() - 0.5, life: 2.2, size: 0.5 + Math.random() * 0.6 }); }

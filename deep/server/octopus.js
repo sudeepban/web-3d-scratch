@@ -1,11 +1,11 @@
 // The octopus. It wanders about until it sees a diver or hears a whoosh, and then it comes. It is a little slower than a
 // diver, too big for narrow tunnels, and stays away from the light of the submarine. Whoever it catches loses their pearl
 // and a lot of air, until a friend whooshes into it, or they wriggle free.
-import { clear, hull, room, space } from '../shared/sea.js';
+import { SEA, clear, hull, room, space } from '../shared/sea.js';
 import { settle } from '../shared/swim.js';
 
-export const O = { R: 1.5, SEE: 12, HEAR: 22, REACH: 2.1, SAFE: 8, ROAM: 2.4, HUNT: 5.1, FLEE: 8, HUNT_TIME: 13, LOST: 2.5, GRIP: 6, WRIGGLE: 0.45, BUMP: 4, REST: 7, HUNTS: 4, LOOK: 4.5 }; // HUNTS: the first layer where it hunts. Before that it only comes to have a look
-export const MODES = ['roam', 'hunt', 'grip', 'flee', 'look'];
+export const O = { R: 1.5, SEE: 12, HEAR: 22, REACH: 2.1, SAFE: 8, ROAM: 2.4, HUNT: 5.1, FLEE: 8, HUNT_TIME: 13, LOST: 2.5, GRIP: 6, WRIGGLE: 0.45, BUMP: 4, REST: 7, HUNTS: 4, ZOOM: 17, WAIT: [16, 55], PASS: 2 }; // HUNTS: the first layer where it hunts. Before that it is nowhere to be seen, and shoots past you into the deep (PASS times, after WAIT seconds)
+export const MODES = ['roam', 'hunt', 'grip', 'flee', 'zoom', 'gone'];
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class Octopus {
@@ -13,31 +13,40 @@ export class Octopus {
     this.d = dive; this.homes = spots.filter(([x, y]) => space(x, y + 1.5) > O.R + 0.6 && hull(x, y) > 24).map(([x, y]) => ({ x, y: y + 1.5 }));
     if (!this.homes.length) this.homes = [{ x: 98, y: -18 }];
     const h = this.any(); Object.assign(this, { x: h.x, y: h.y, vx: 0, vy: 0, mode: 'roam', t: 0, lost: 0, rest: 5, prey: 0, to: this.any(), bump: 0 }); /* bump: how hard it touched a rock, see settle */ settle(this, O.R);
+    if (dive.layer < O.HUNTS) { this.mode = 'gone'; this.rest = O.WAIT[0] * (0.7 + dive.rnd() * 0.8); this.passed = 0; }
   }
   any() { return this.homes[Math.floor(this.d.rnd() * this.homes.length)]; }
   set(mode) { this.mode = mode; this.t = 0; this.lost = 0; }
   can(p) { return p && p.online && p.st === 'swim' && !p.grip && hull(p.x, p.y) > O.SAFE; }
   /** Somebody whooshed. Right into it: it lets go and swims away. */
   rammed(p) {
-    if (this.mode === 'roam' || this.mode === 'flee') return; if (p.id === this.prey && this.mode === 'grip') return;
+    if (!['hunt', 'grip'].includes(this.mode)) return; if (p.id === this.prey && this.mode === 'grip') return;
     if (far(p, this) > O.BUMP) return; if (this.mode === 'hunt' && p.id === this.prey) return;
     const was = this.mode === 'grip' ? this.prey : 0; this.letGo(p.id); this.set('flee'); if (!was) this.d.emit('shoo', { id: p.id });
   }
   /** Somebody blew the horn. False when there was nothing to scare. */
-  scare(p) { if (!['hunt', 'grip', 'look'].includes(this.mode)) return false; if (this.mode === 'grip') this.letGo(p.id); else this.set('flee'); this.calm = 14; return true; }
+  scare(p) { if (!['hunt', 'grip'].includes(this.mode)) return false; if (this.mode === 'grip') this.letGo(p.id); else this.set('flee'); this.calm = 14; return true; }
   wriggle(p) { if (this.mode === 'grip' && p.id === this.prey) this.t += O.WRIGGLE; }
   letGo(by = 0) {
     if (this.mode !== 'grip') return;
     const p = this.d.players.get(this.prey); if (p) { p.grip = 0; p.n++; p.vx = p.vy = 0; } this.set('flee'); this.d.emit('free', { id: this.prey, by });
   }
+  /** Before it hunts: straight down past a diver, as fast as it can, and gone. Only where there is open water all the way. */
+  haunt(dt) {
+    if (this.mode === 'zoom') { this.vx = 0; this.vy = -O.ZOOM; this.y += this.vy * dt; if (this.y < this.end) { this.mode = 'gone'; this.rest = O.WAIT[1]; } return; }
+    if (this.rest || this.passed >= O.PASS) return; this.rest = 0.4; const who = this.d.here.filter((p) => this.can(p) && p.y < -9), p = who[Math.floor(this.d.rnd() * who.length)]; if (!p) return;
+    let best = null; for (const dx of [-6, -5, -4, 4, 5, 6]) { // the deepest way down, close to the diver
+      const x = p.x + dx; let y = Math.min(-3, p.y + 10); while (y > -SEA.h && y > p.y - 16 && room(x, y) > O.R) y -= 0.5; if (y < p.y - 3 && (!best || y < best.y)) best = { x, y };
+    }
+    if (best) { Object.assign(this, { x: best.x, y: p.y + 13, end: best.y + 0.5, vx: 0, vy: -O.ZOOM, mode: 'zoom' }); this.passed++; this.d.emit('zoom', { id: p.id }); }
+  }
   step(dt) {
-    this.t += dt; this.rest = Math.max(0, this.rest - dt); const all = this.d.here; let p = this.d.players.get(this.prey), gx = this.to.x, gy = this.to.y, v = O.ROAM;
+    this.t += dt; this.rest = Math.max(0, this.rest - dt); if (this.d.layer < O.HUNTS) return this.haunt(dt); const all = this.d.here; let p = this.d.players.get(this.prey), gx = this.to.x, gy = this.to.y, v = O.ROAM;
     if (this.mode === 'roam') {
       if (far(this, this.to) < 2 || this.t > 14) { this.to = this.any(); this.t = 0; }
-      const shy = this.d.layer < O.HUNTS; if (shy && !this.rest) { const q = all.filter((o) => this.can(o)).sort((a, b) => far(a, this) - far(b, this))[0]; if (q && !this.stuck) { gx = q.x; gy = q.y; v = 3.4; } }
       if (!this.rest) {
         p = all.filter((q) => this.can(q) && ((far(q, this) < O.SEE && clear(this.x, this.y, q.x, q.y)) || (q.loud && far(q, this) < O.HEAR))).sort((a, b) => far(a, this) - far(b, this))[0];
-        if (p) { this.prey = p.id; const m = shy ? 'look' : 'hunt'; this.set(m); this.d.emit(m, { id: p.id }); }
+        if (p) { this.prey = p.id; this.set('hunt'); this.d.emit('hunt', { id: p.id }); }
       }
     }
     if (this.mode === 'hunt') {
@@ -47,16 +56,13 @@ export class Octopus {
         if (far(p, this) < O.REACH) { this.d.letGo(p); this.d.drop(p); p.give = 0; p.grip = 1; p.n++; this.set('grip'); this.d.emit('grip', { id: p.id }); }
       }
     }
-    if (this.mode === 'look') { // curious: not too near, and then away
-      if (!this.can(p) || this.t > O.LOOK || far(p, this) < 4.5) this.set('flee'); else if (far(p, this) < 7) { gx = this.x; gy = this.y + Math.sin(this.t * 2); v = 0.5; } else { gx = p.x; gy = p.y; v = 3.2; }
-    }
     if (this.mode === 'grip') {
       if (!p || p.st !== 'swim') this.letGo(); else if (this.t > O.GRIP) this.letGo();
       else { v = 0.8; gx = this.x; gy = this.y - 4; const k = 1 - Math.exp(-6 * dt); p.x += (this.x + Math.sin(this.t * 5) * 0.25 - p.x) * k; p.y += (this.y - 1.5 - p.y) * k; p.vx = p.vy = 0; settle(p); }
     }
     if (this.mode === 'flee') {
       v = O.FLEE; const q = all.filter((o) => o.st === 'swim').sort((a, b) => far(a, this) - far(b, this))[0]; if (q) { gx = this.x * 2 - q.x; gy = this.y * 2 - q.y + 2; }
-      if (this.t > 2.2) { this.set('roam'); this.rest = this.d.layer < O.HUNTS ? 35 : O.REST + (this.calm || 0); this.calm = 0; this.to = this.homes.reduce((m, h) => (far(h, this) > far(m, this) ? h : m)); }
+      if (this.t > 2.2) { this.set('roam'); this.rest = O.REST + (this.calm || 0); this.calm = 0; this.to = this.homes.reduce((m, h) => (far(h, this) > far(m, this) ? h : m)); }
     }
     const d = Math.hypot(gx - this.x, gy - this.y) || 1, k = 1 - Math.exp(-(this.mode === 'hunt' ? 2.6 : 2) * dt); // it needs a moment to turn
     this.vx += (((gx - this.x) / d) * v - this.vx) * k; this.vy += (((gy - this.y) / d) * v - this.vy) * k;
