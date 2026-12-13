@@ -122,19 +122,20 @@ test('The Deep: the submarine has one tank for everybody, and springs help a lit
 test('The Deep: three pearls and everybody home takes you down, with the air you saved', () => {
   const [d, a, b] = team(2); assert.equal(d.pearls.length, 3);
   for (const o of d.pearls) { at(a, o.x, o.y); run(d, 0.1); assert.equal(a.pearl, o.id); at(a, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); assert.equal(o.st, 2); }
-  at(b, 100, -10); run(d, 0.2); assert.equal(d.phase, 'dive', 'not without your friend');
-  at(b, SEA.sub.x + 9, SEA.sub.y); run(d, 0.2); assert.equal(d.phase, 'down'); const s = d.sub; run(d, R.DOWN + 0.1);
-  assert.equal(d.layer, 2); assert.equal(d.phase, 'dive'); assert.ok(Math.abs(d.sub - s - 2 * R.MORE) < 0.1, 'one refill each comes back'); assert.ok(d.tank < R.TANK);
+  assert.ok(d.vote, 'the pearls are home: vote'); d.say(a, true); run(d, 0.1); assert.ok(d.vote, 'waits for the other one'); d.say(b, false); run(d, 0.1); assert.equal(d.vote, null); assert.equal(d.going, false, 'a tie: we stay'); at(b, SEA.sub.x + 9, SEA.sub.y); run(d, 1, () => { a.air = 1; }); assert.equal(d.phase, 'dive');
+  at(b, 100, -10); d.call(b); assert.equal(d.vote, null, 'only at the submarine'); d.call(a); assert.ok(d.vote); d.say(b, true); run(d, 0.1); assert.ok(d.going); run(d, 0.2); assert.equal(d.phase, 'dive', 'not without your friend');
+  at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.2); assert.equal(d.phase, 'dive', 'only from inside'); d.hatch(a); d.hatch(b); run(d, 0.2); assert.equal(d.phase, 'down'); const s = d.sub; run(d, R.DOWN + 0.1);
+  assert.equal(d.layer, 2); assert.equal(d.phase, 'dive'); assert.ok(a.st === 'in' && b.st === 'in', 'we arrive inside'); d.hatch(a); assert.equal(a.st, 'swim'); assert.ok(Math.abs(d.sub - s - 2 * R.MORE) < 0.1, 'one refill each comes back'); assert.ok(d.tank < R.TANK);
 });
 
 test('The Deep: ten layers, the reef first, never the same twice in a row, and the baby whale wins it', () => {
   const [d, a, b] = team(2), kinds = [];
   for (let l = 1; l < LAYERS; l++) {
     assert.equal(d.layer, l); kinds.push(d.kind); assert.equal(d.pearls.length, 3); assert.deepEqual([map.kind, map.seed], d.full().map); assert.ok(l >= KINDS[d.kind].from && l <= KINDS[d.kind].to);
-    for (const o of d.pearls) o.st = 2; a.air = b.air = 1; at(a, 67, -12); at(b, 68, -12); run(d, R.DOWN + 0.3);
+    for (const o of d.pearls) o.st = 2; a.air = b.air = 1; for (const p of [a, b]) if (p.st === 'swim') { at(p, 67, -12); d.hatch(p); } run(d, 0.1); d.say(a, true); d.say(b, true); run(d, R.DOWN + 0.2);
   }
   assert.equal(kinds[0], 'reef'); assert.ok(kinds.every((k, i) => k !== kinds[i - 1]), kinds.join()); assert.equal(d.kind, 'den'); assert.equal(d.pearls.length, 0); assert.ok(d.baby && hull(d.baby.x, d.baby.y) > 20);
-  at(b, SEA.sub.x + 8, SEA.sub.y); at(a, d.baby.x, d.baby.y); run(d, 0.1); assert.equal(d.baby.by, a.id); assert.equal(d.snap().y[4], a.id);
+  d.hatch(a); d.hatch(b); at(b, SEA.sub.x + 8, SEA.sub.y); at(a, d.baby.x, d.baby.y); run(d, 0.1); assert.equal(d.baby.by, a.id); assert.equal(d.snap().y[4], a.id);
   d.baby.x = 78; d.baby.y = -12; d.baby.trail = []; at(a, 77, -12); run(d, 3, () => { a.x = Math.max(70, a.x - 5 / 30); a.air = 1; }); assert.equal(d.baby.by, a.id); assert.ok(Math.hypot(d.baby.x - a.x, d.baby.y - a.y) < 4, 'it follows');
   at(a, 67.5, -12); run(d, 2); assert.equal(d.phase, 'whale'); assert.equal(d.won, true); run(d, R.WHALE); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.won, false); assert.equal(d.kind, 'reef'); assert.equal(d.baby, null);
 });

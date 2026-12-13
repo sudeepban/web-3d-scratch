@@ -51,6 +51,8 @@ function onMessage(c, m) {
     case 'grab': if (p) dive.grab(p); break;
     case 'buy': if (p) dive.gear.buy(p, String(m.k)); break;
     case 'bell': if (p) dive.gear.take(p); break;
+    case 'deeper': if (p) dive.call(p); break;
+    case 'vote': if (p) dive.say(p, m.v); break;
     case 'hatch': if (p) dive.hatch(p); break;
     case 'helm': if (p) dive.helm(p); break;
     case 'med': if (p) dive.gear.cure(p); break;
