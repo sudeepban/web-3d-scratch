@@ -1,5 +1,7 @@
 // The Deep: the shape of the sea. One function says how far any point is from the nearest rock; the swimming, the
 // server and the drawing all use it, so what you see is exactly what you bump into.
+/** How long the submarine needs to sink to the next layer. Seconds. */
+export const DOWN = 6.5;
 export const SEA = { w: 140, h: 54, sub: { x: 62, y: -12, half: 3.4, r: 1.9 } };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

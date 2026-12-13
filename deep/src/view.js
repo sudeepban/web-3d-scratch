@@ -3,15 +3,17 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, GLOWS, BUBBLERS, JELLIES, jellyAt, map, room, space, cliff, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, GLOWS, BUBBLERS, JELLIES, jellyAt, map, room, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
+import { gem, paint } from './shapes.js';
+import { Cabin } from './cabin.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, damp = THREE.MathUtils.damp;
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3();
 const C = (c) => new THREE.Color(c), TMP = new THREE.Color();
 const wob = (x, y) => Math.sin(x * 2.1 + y * 1.3) * Math.sin(y * 1.7 - x * 0.9); // the same bumps every time
-const gem = (r, detail = 1) => new THREE.IcosahedronGeometry(r, detail), FLAT = { vertexColors: true, flatShading: true };
+const FLAT = { vertexColors: true, flatShading: true };
 const DARK = C('#101a3f'), NIGHT = C('#01030c'), CORALS = ['#ff7fa8', '#ff9d5c', '#ffd35c', '#c58bff', '#ff6a6a'];
 /** How each kind of layer looks. top and deep: the water; stone: two colours; moss: what grows on it; glow: the crystals; kelp and coral: how much grows there. */
 const LOOK = {
@@ -24,16 +26,6 @@ const LOOK = {
   den: { top: '#3a4a86', deep: '#0c1038', sand: '#7c78a0', stone: ['#59548c', '#3a3a6c'], moss: '#6a5f9c', inner: '#37335f', glow: '#8fb4ff', kelp: 0.15, tall: 5, coral: 8, fish: ['#8fb4ff', '#c9d6ff', '#8fb4ff', '#c9d6ff', '#8fb4ff', '#c9d6ff', '#8fb4ff'] },
 };
 
-/** Shapes painted in plain colours and joined into one mesh. */
-function paint(list) {
-  return mergeGeometries(list.map(([g, color]) => {
-    g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
-    const c = C(color), a = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < a.length; i += 3) c.toArray(a, i);
-    return g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  }));
-}
-
 export class SeaView {
   constructor(canvas) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -45,7 +37,7 @@ export class SeaView {
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
-    this.water(); this.sub(); this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
+    this.water(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -146,13 +138,6 @@ export class SeaView {
     const glow = [], tall = map.kind === 'crystal'; const put = (x, y, z, s) => { for (let j = 0; j < 3; j++) glow.push((tall ? new THREE.ConeGeometry(0.26 * s, (1 + j * 0.5) * s, 5).rotateZ((1 - j) * 0.4).toNonIndexed() : gem((0.2 + j * 0.06) * s, 0)).translate(x + (j - 1) * 0.42 * s, y + [0.1, 0.5, 0.2][j] * s, z)); };
     this.crystals = []; for (const [x, y0, k] of GLOWS) { let y = y0; while (y > -SEA.h && space(x, y) > 0.2) y -= 0.1; if (this.crystals.some((o) => Math.hypot(o[0] - x, o[1] - y) < 3)) continue; put(x, y, -1.6, k); this.crystals.push([x, y, k]); }
     this.world.add(new THREE.Mesh(mergeGeometries(glow), this.glowM));
-  }
-
-  sub() {
-    const { x, y, half, r } = SEA.sub, yel = '#ffc933', red = '#ff6a4d', parts = [[new THREE.CapsuleGeometry(r, half * 2, 3, 10).rotateZ(Math.PI / 2), yel], [new THREE.CylinderGeometry(0.8, 0.95, 1.5, 8).translate(0.4, r + 0.5, 0), yel], [new THREE.CylinderGeometry(0.95, 0.95, 0.24, 8).translate(0.4, r + 1.25, 0), red], [new THREE.TorusGeometry(r + 0.03, 0.15, 4, 10).rotateZ(Math.PI / 10).rotateY(Math.PI / 2).translate(-2.6, 0, 0), red], [new THREE.TorusGeometry(r + 0.03, 0.15, 4, 10).rotateZ(Math.PI / 10).rotateY(Math.PI / 2).translate(3.2, 0, 0), red]];
-    for (let i = -1; i <= 1; i++) parts.push([new THREE.TorusGeometry(0.58, 0.14, 4, 8).translate(0.3 + i * 1.9, 0.15, r - 0.12), '#e6eef8'], [gem(0.58).scale(1, 1, 0.35).translate(0.3 + i * 1.9, 0.15, r - 0.12), '#8fe8ff']);
-    const g = (this.boat = new THREE.Group()); g.position.set(x, y, 0); g.add(new THREE.Mesh(paint(parts), this.mat));
-    this.prop = new THREE.Mesh(paint([0, 1, 2].map((i) => [new THREE.BoxGeometry(0.12, 1.5, 0.5).translate(0, 0.75, 0).rotateX(i * 2.094), '#e6eef8'])), this.mat); this.prop.position.x = -half - r - 0.1; g.add(this.prop); this.scene.add(g);
   }
 
   pearls() {
@@ -317,7 +302,7 @@ export class SeaView {
     this.airs = new THREE.InstancedMesh(gem(1.1, 0), new THREE.MeshLambertMaterial({ color: '#e8fdff', emissive: '#5fa8c0', flatShading: true, transparent: true, opacity: 0.6, depthWrite: false }), 330); this.airs.frustumCulled = false; this.airs.renderOrder = 6; this.scene.add(this.airs);
     this.inks = Array.from({ length: 40 }, () => ({ life: 0 })); this.inkM = new THREE.InstancedMesh(gem(1, 1), new THREE.MeshLambertMaterial({ color: '#1a1030', flatShading: true, transparent: true, opacity: 0.75, depthWrite: false }), 40); this.inkM.frustumCulled = false; this.inkM.renderOrder = 6; this.scene.add(this.inkM);
   }
-  blow(x, y, vx, vy, size, life = 1.6 + Math.random(), rise = 2.1) { const b = this.air.find((o) => o.life <= 0); if (b) Object.assign(b, { x, y, z: Math.random() - 0.3, vx, vy, size, life, rise }); }
+  blow(x, y, vx, vy, size, life = 1.6 + Math.random(), rise = 2.1) { const b = this.air.find((o) => o.life <= 0); if (b) Object.assign(b, { x, y, z: Math.random() - 0.3, vx, vy, size, life, rise }); return b; }
   whoosh(id, s, pow) { const o = this.divers.get(id); if (o) o.fast = 0.35; const c = Math.cos(s.a), n = Math.sin(s.a); for (let i = 0; i < 8 + pow * 14; i++) { const v = -2 - Math.random() * 5, o = (Math.random() - 0.5) * 3; this.blow(s.x - c * 0.7, s.y - n * 0.7, c * v - n * o, n * v + c * o, 0.06 + Math.random() * 0.13); } }
 
   /** `w`: { focus: {x, y, vx, vy}, divers: [...], pearls: [[id, x, y, state]], lamp: whether we light our own way, mark: {x, y, age}, whale: seconds or -1 } */
@@ -326,7 +311,8 @@ export class SeaView {
     let drones = 0, beam = null; const f = w.focus;
     for (const s of w.divers) {
       if (!this.divers.has(s.id)) this.divers.set(s.id, this.diver(s));
-      const o = this.divers.get(s.id); o.man.visible = s.st !== 'sub';
+      const o = this.divers.get(s.id); o.man.visible = s.st !== 'sub' && !w.down;
+      if (w.down) continue; // everybody is inside
       if (s.st === 'sub') {
         const d = (this.drones[drones] ||= this.scene.add(new THREE.Mesh(this.droneG, this.mat)).children.at(-1)); drones++;
         d.visible = w.whale < 0; d.position.set(s.x, s.y + Math.sin(t * 2) * 0.1, 1); d.rotation.y = Math.sin(t) * 0.3;
@@ -336,7 +322,7 @@ export class SeaView {
     }
     for (let i = drones; i < this.drones.length; i++) this.drones[i].visible = false;
     this.beamL.intensity = beam ? 30 : 0; if (beam) this.beamL.position.set(beam.x, beam.y, 4.5);
-    this.gems.forEach((g, i) => { const o = w.pearls[i]; g.visible = !!o && o[3] !== 2 && w.whale < 0; if (g.visible) { g.position.set(o[1], o[2] + (o[3] ? -0.75 : Math.sin(t * 1.6 + i) * 0.12), o[3] ? 0.5 : 0); g.scale.setScalar(o[3] ? 0.7 : 1); g.children[0].rotation.y = t * 0.8 + i; } });
+    this.gems.forEach((g, i) => { const o = w.pearls[i]; const home = o?.[3] === 2; g.visible = !!o && w.whale < 0 && (!home || this.cabin.open > 0.05); if (g.visible && home) { g.position.set(SEA.sub.x - 4.4 + i * 0.65, SEA.sub.y - 0.28 + Math.sin(t * 2 + i) * 0.04, 0.1); g.scale.setScalar(0.6 * this.cabin.open); g.children[0].rotation.y = t * (w.down ? 6 : 1) + i; } else if (g.visible) { g.position.set(o[1], o[2] + (o[3] ? -0.75 : Math.sin(t * 1.6 + i) * 0.12), o[3] ? 0.5 : 0); g.scale.setScalar(o[3] ? 0.7 : 1); g.children[0].rotation.y = t * 0.8 + i; } });
     this.haloM.uniforms.t.value = t;
     this.ring.visible = !!w.mark; if (w.mark) { const k = (t * 1.2) % 1; this.ring.position.set(w.mark.x, w.mark.y, 1.5); this.ring.scale.setScalar(0.8 + k * 1.8); this.ring.material.opacity = 1 - k; }
 
@@ -363,13 +349,13 @@ export class SeaView {
 
     // the camera looks a little ahead and never past the edges of the sea
     const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : 3.4;
-    this.at.x = damp(this.at.x, wt >= 0 ? bx - 2 : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
-    this.at.y = damp(this.at.y, wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
-    this.back2 = damp(this.back2 || 0, wt >= 0 || w.mama ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : 0, 1.6, dt); // further away, so all of the whale fits
+    this.at.x = damp(this.at.x, wt >= 0 || w.down ? bx - (w.down ? 0 : 2) : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
+    this.at.y = damp(this.at.y, w.down ? by + 0.5 : wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
+    this.back2 = damp(this.back2 || 0, wt >= 0 || w.mama ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : w.down ? (Math.max(4.1, 6 / this.cam.aspect) - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20)) : 0, w.down ? 2.6 : 1.6, dt); // further away, so all of the whale fits
     const sh = this.shake; this.cam.position.set(this.at.x + Math.sin(t * 47) * sh, this.at.y + Math.sin(t * 61) * sh, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
 
     // light: blue and bright above, dark in the caves, where your lamp comes on
-    this.hidden = damp(this.hidden, inCave(f.x, f.y) && wt < 0 ? 0 : 1, 9, dt); this.front.material.opacity = this.hidden; this.front.visible = this.hidden > 0.01;
+    this.hidden = damp(this.hidden, inCave(f.x, f.y) && wt < 0 && !w.down ? 0 : 1, 9, dt); this.front.material.opacity = this.hidden; this.front.visible = this.hidden > 0.01;
     const dark = 1 - this.hidden, deep = clamp(-this.at.y / (SEA.h - 6), 0, 1), night = wt >= 0 && !w.won ? clamp(Math.min(wt * 1.5, (7.5 - wt) * 0.6), 0, 0.75) : 0;
     this.lit = damp(this.lit, wt >= 0 ? Math.max(this.light, clamp((wt - 4) / 4, 0, 1)) : this.light, 1.5, dt); const lit = this.lit, dim = 0.06 + 0.94 * lit; // the deeper the layer, the less light is left
     this.sky.intensity = lerp(2.9 - 1.5 * deep, 0.75, dark) * (1 - night * 0.8) * dim; this.sun.intensity = lerp(1.7 - 1.1 * deep, 0.15, dark) * (1 - night * 0.8) * lit;
@@ -384,7 +370,7 @@ export class SeaView {
     }
     if ((this.puff -= dt) < 0) { this.puff = 0.09; for (const [i, b] of BUBBLERS.entries()) if (w.gear?.fire?.[i] !== 3 && Math.abs(b.x - this.at.x) < this.halfW + 3 && b.y + b.h > this.at.y - this.halfH) this.blow(b.x + (Math.random() - 0.5) * 0.8, b.y + 1.3, (Math.random() - 0.5) * 1.6, 2.5, 0.1 + Math.random() * 0.17, 3.6); }
 
-    this.sway.value = t; this.rays.material.uniforms.t.value = t; this.prop.rotation.x = t * 1.5; this.glowM.emissiveIntensity = 0.85 + 0.3 * Math.sin(t * 2);
+    this.sway.value = t; this.rays.material.uniforms.t.value = t; this.glowM.emissiveIntensity = 0.85 + 0.3 * Math.sin(t * 2);
     const v = this.waves.geometry.attributes.position; if (this.at.y > -30) { for (let i = 0; i < v.count; i++) v.setY(i, 0.3 + 0.26 * Math.sin(v.getX(i) * 0.8 + t * 1.4) + 0.24 * Math.sin(v.getZ(i) * 0.7 + v.getX(i) * 0.3 + t)); v.needsUpdate = true; }
     const me = w.focus;
     this.shoal.forEach((f, n) => { // fish go round in groups and dart away from you
@@ -400,6 +386,9 @@ export class SeaView {
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
     this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
+    const inside = this.cabin.draw({ crew: w.divers.filter((d) => wt < 0 && (w.down || d.st === 'sub')), open: w.down || (wt < 0 && !w.mama && hull(f.x, f.y) < 5), air: w.air || 0, down: w.down }, dt, t);
+    if (inside && !this.fireL.intensity) { this.fireL.color.set('#ffd9a0'); this.fireL.position.set(SEA.sub.x + 0.3, SEA.sub.y + 0.9, 1.6); this.fireL.intensity = 9 * this.cabin.open; } // the lamp in the submarine
+    if (w.down) for (let k = dt * 90; k > Math.random(); k--) { const b = this.blow(SEA.sub.x + (Math.random() - 0.5) * 26, SEA.sub.y - 9, 0, 9, 0.08 + Math.random() * 0.24, 1.9, 10); if (b) b.z = -3 - Math.random() * 5; } // the sea rushes past
     JELLIES.forEach((j, i) => { const [x, y] = jellyAt(j, w.time), q = Math.sin(t * 2.6 + i * 1.9); this.jelly.setMatrixAt(i, M4.compose(P.set(x, y, 0), Q.setFromEuler(E.set(0, t * 0.2 + i, Math.sin(t * 0.8 + i) * 0.16)), S.set(1 + q * 0.12, 1 - q * 0.14, 1 + q * 0.12))); }); this.jelly.instanceMatrix.needsUpdate = true;
     this.r.render(this.scene, this.cam);
   }

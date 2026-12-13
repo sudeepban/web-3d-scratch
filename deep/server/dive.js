@@ -1,6 +1,6 @@
 // The rules of a dive. Divers who are awake move themselves on their own device, so swimming never feels late; the
 // server decides about everything people share: air, pearls, who is asleep, who carries whom, and the end.
-import { SEA, BUBBLERS, KINDS, LAYERS, JELLIES, jellyAt, clear, setSea, goodSea, reachable, space, hull, map } from '../shared/sea.js';
+import { SEA, BUBBLERS, KINDS, LAYERS, JELLIES, jellyAt, clear, setSea, goodSea, reachable, space, hull, map, DOWN } from '../shared/sea.js';
 import { pickTimes } from '../shared/pick.js';
 import { Gear } from './gear.js';
 import { Octopus } from './octopus.js';
@@ -10,7 +10,7 @@ export const R = {
   TANK: 38, TANK_LESS: 2, TANK_MIN: 26, // seconds of air: on the first layer, less on each deeper one, and never under
   WHOOSH: 0.025, REFILL: 0.45, GIVE: 0.16, GIVE_FAR: 3, GIVE_KEEP: 0.04, WAKE: 0.25, // parts of a tank (a second)
   GRAB_FAR: 3, DOCK: 1.5, HOME: 5, PER_DIVER: 1.5, // refills in the submarine for each diver, at the start and on every layer
-  SPRING: 0.085, SPRING_MAX: 0.5, HOT: 0.3, PEARLS: 3, SHOW: 5, SINK: 1.7, DOWN: 4, WHALE: 11, AWAY: 90,
+  SPRING: 0.085, SPRING_MAX: 0.5, HOT: 0.3, PEARLS: 3, SHOW: 5, SINK: 1.7, DOWN, WHALE: 11, AWAY: 90,
   BABY_FAR: 2.4, BABY_SPEED: 6.2, // how near you must be for the baby whale to follow you, and how fast it swims
   STING: 0.12, OCTO_FROM: 3, // what a jellyfish costs, and the first layer with the octopus
 };
