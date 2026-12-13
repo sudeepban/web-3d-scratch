@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 import { gem, paint } from './shapes.js';
 import { Cabin } from './cabin.js';
@@ -20,7 +20,7 @@ const DARK = C('#101a3f'), NIGHT = C('#01030c'), CORALS = ['#ff7fa8', '#ff9d5c',
 const LOOK = {
   reef: { top: '#48c9ee', deep: '#0f3f7d', sand: '#ffe2a6', stone: ['#8f83d6', '#5f74c4'], moss: '#6fd0a0', inner: '#6a5cb0', glow: '#62ffd8', kelp: 0.5, tall: 7, coral: 34, fish: ['#ffb02e', '#ff7fa8', '#8ff0ff', '#c9ff7a', '#ffd35c', '#c58bff', '#8ff0ff'] },
   kelp: { top: '#5fd3b4', deep: '#0f5a58', sand: '#dccf8e', stone: ['#7f9c8a', '#54796f'], moss: '#a3d468', inner: '#4b6f6a', glow: '#d8ff62', kelp: 1.9, tall: 21, coral: 14, fish: ['#ffb02e', '#e7ff8a', '#ffd35c', '#9be86a', '#ffd35c', '#ffa45c', '#e7ff8a'] },
-  wreck: { top: '#58b6cc', deep: '#123f5f', sand: '#dccba0', stone: ['#a8764a', '#7d5433'], moss: '#5f9a80', inner: '#5f4230', glow: '#ffc76a', kelp: 0.5, tall: 6, coral: 18, fish: ['#c9d6e6', '#ffb02e', '#c9d6e6', '#ff9d5c', '#8ff0ff', '#c9d6e6', '#ffd35c'] },
+  wreck: { top: '#58b6cc', deep: '#123f5f', sand: '#dccba0', stone: ['#7f8f96', '#5d6d78'], moss: '#5f9a80', inner: '#5f4230', glow: '#ffc76a', kelp: 0.5, tall: 6, coral: 18, fish: ['#c9d6e6', '#ffb02e', '#c9d6e6', '#ff9d5c', '#8ff0ff', '#c9d6e6', '#ffd35c'] },
   vents: { top: '#7f86a8', deep: '#43203a', sand: '#8d6b62', stone: ['#6b5566', '#473b50'], moss: '#c4603e', inner: '#4a3346', glow: '#ff8a4a', kelp: 0.12, tall: 4, coral: 10, fish: ['#ff8a4a', '#ffd35c', '#ff6a6a', '#ffb02e', '#ff8a4a', '#ffd35c', '#ff6a6a'] },
   crystal: { top: '#6a7de0', deep: '#241a66', sand: '#b7a4e0', stone: ['#6f5fc0', '#4a4698'], moss: '#b48aec', inner: '#4b3f94', glow: '#ff8fe6', kelp: 0, tall: 0, coral: 22, fish: ['#ff8fe6', '#8ff0ff', '#c58bff', '#ffffff', '#8ff0ff', '#ff8fe6', '#c58bff'] },
   dark: { top: '#2f5f96', deep: '#0a1a44', sand: '#7f8cae', stone: ['#51609a', '#384679'], moss: '#4a8fa0', inner: '#33406e', glow: '#6fd0ff', kelp: 0.3, tall: 6, coral: 12, fish: ['#6fd0ff', '#b8f4ff', '#6fd0ff', '#b8f4ff', '#6fd0ff', '#b8f4ff', '#6fd0ff'] },
@@ -59,7 +59,8 @@ export class SeaView {
   }
 
   rock() {
-    const st = 0.9, x0 = -16, y0 = -(SEA.h + 10), nx = Math.ceil((SEA.w + 32) / st), ny = Math.ceil((SEA.h + 13) / st), shake = (k) => { const v = Math.sin(k * 127.1) * 43758.5453; return (v - Math.floor(v) - 0.5) * st * 0.62; };
+    const fleet = ships(), even = fleet.length ? 0.12 : 1, st = fleet.length ? 0.8 : 0.9, x0 = -16, // a ship is straight, a rock is not
+       y0 = -(SEA.h + 10), nx = Math.ceil((SEA.w + 32) / st), ny = Math.ceil((SEA.h + 13) / st), shake = (k) => { const v = Math.sin(k * 127.1) * 43758.5453; return (v - Math.floor(v) - 0.5) * st * 0.62 * even; };
     const k = this.look, sand = C(k.sand), stone = C(k.stone[0]), stone2 = C(k.stone[1]), moss = C(k.moss), inner = C(k.inner), c = new THREE.Color();
     const color = (x, y, d) => {
       const w = wob(x, y); c.copy(stone).lerp(stone2, 0.5 + 0.5 * Math.sin(x * 0.4 + y * 0.9 + w));
@@ -80,7 +81,7 @@ export class SeaView {
       return [poly, cut];
     };
     const fan = (poly, each) => { for (let k = 1; k + 1 < poly.length; k++) [poly[0], poly[k], poly[k + 1]].forEach(each); };
-    const at = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = x0 + i * st + shake(i + j * 311), y = y0 + j * st + shake(i * 7.3 + j * 91 + 5); at.push([x, y, room(x, y), cliff(x, y)]); }
+    const at = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = x0 + i * st + shake(i + j * 311), y = y0 + j * st + shake(i * 7.3 + j * 91 + 5); at.push([x, y, solid(x, y), cliff(x, y)]); }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = j * (nx + 1) + i, q = [at[a], at[a + 1], at[a + nx + 2], at[a + nx + 1]];
       const [poly, cut] = clip(q, (v) => v[2]);
@@ -104,14 +105,46 @@ export class SeaView {
         }
       }
     }
+    const board = [C('#9a6a42'), C('#875a36'), C('#a87850'), C('#7a5030')], green = C('#5c7a55');
+    const planks = (o, shade, deck) => { for (let i = 0; i < o.p.length; i += 9) { // boards: each a little different
+      const x = (o.p[i] + o.p[i + 3] + o.p[i + 6]) / 3, y = (o.p[i + 1] + o.p[i + 4] + o.p[i + 7]) / 3, z = (o.p[i + 2] + o.p[i + 5] + o.p[i + 8]) / 3; if (!fleet.length || cliff(x, y) > 0.35 || y < floorAt(x) + 0.4) continue;
+      const row = deck ? Math.floor(z / 1.3) : Math.floor((y - y0) / st + 0.02), n = Math.abs(row * 7 + Math.floor((x + row * 3.7) / 5.5) * 3) % 4; c.copy(board[n]).multiplyScalar(shade); if (!deck && shade > 0.7 && y < floorAt(x) + 3.5) c.lerp(green, 0.45); for (let k = 0; k < 9; k += 3) c.toArray(o.c, i + k);
+    } }; planks(face, 1); planks(lid, 1); planks(wall, 0.55); planks(side, 0.9, true);
     const mesh = (o, extra) => { for (let i = 0; i < o.c.length; i += 9) for (let k = 0; k < 3; k++) o.c[i + k] = o.c[i + k + 3] = o.c[i + k + 6] = (o.c[i + k] + o.c[i + k + 3] + o.c[i + k + 6]) / 3; /* one colour for each facet */ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ ...FLAT, side: THREE.DoubleSide, ...extra })); this.world.add(m); return m; };
     mesh(face); mesh(side); mesh(wall);
     this.front = mesh(lid, { transparent: true }); this.front.renderOrder = 5; // solid from outside; it fades away when you swim in
+    for (const s of fleet) this.ship(s);
 
     const g = new THREE.PlaneGeometry(250, 46, 68, 9).rotateX(-Math.PI / 2).translate(SEA.w / 2, 0, -37), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, floorAt(p.getX(i)) - 0.3 - (p.getZ(i) + 14) * 0.1 + wob(p.getX(i) * 0.3, p.getZ(i) * 0.3) * 1.2 * clamp((-14 - p.getZ(i)) / 6, 0, 1));
     g.computeVertexNormals(); this.world.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: C(k.sand).multiplyScalar(0.88), flatShading: true })));
     if (map.roof) { const r = new THREE.PlaneGeometry(250, 46, 68, 9).rotateX(Math.PI / 2).translate(SEA.w / 2, 0, -37), q = r.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, roofAt(q.getX(i)) + 0.4 + wob(q.getX(i) * 0.4, q.getZ(i) * 0.3) * 1.8 * clamp((-14 - q.getZ(i)) / 6, 0, 1)); r.computeVertexNormals(); this.world.add(new THREE.Mesh(r, new THREE.MeshLambertMaterial({ color: C(k.stone[1]), flatShading: true }))); }
+  }
+
+  /** All that makes a wreck look like a ship: railings, masts with torn sails, portholes, an anchor. */
+  ship(s) {
+    const { cx, y, w, h, side, decks } = s, dark = '#5b3a22', wood = '#8a5c38', light = '#b98a58', brass = '#e0a03c', cloth = '#e9dfc6', iron = '#4a5566', still = [], hullside = [];
+    const rod = (ax, ay, bx, by, r, z = 0, r2 = r) => new THREE.CylinderGeometry(r2, r, Math.hypot(bx - ax, by - ay), 6).rotateZ(Math.atan2(by - ay, bx - ax) - Math.PI / 2).translate((ax + bx) / 2, (ay + by) / 2, z);
+    const box = (bw, bh, bd, x, yy, z) => new THREE.BoxGeometry(bw, bh, bd).translate(x, yy, z), X = (u) => cx + side * u, whole = (x, yy) => solid(x, yy) < -0.05;
+    // the railing, with gaps where the way in is
+    const from = -w * 0.6, to = w + 4; for (let u = from, last = null; u <= to; u += 1.5) { const x = X(u), top = deckAt(s, x); if (!whole(x, top - 0.5)) { last = null; continue; } still.push([box(0.2, 1.3, 0.2, x, top + 0.6, 1.7), light]); if (last) still.push([rod(last[0], last[1] + 1.25, x, top + 1.25, 0.13, 1.7), wood], [rod(last[0], last[1] + 0.7, x, top + 0.7, 0.07, 1.7), wood]); last = [x, top]; }
+    // the cabin on the stern: a roof, windows and a lantern
+    const sx = X(-w * 0.82), st = deckAt(s, sx) + 3.2; still.push([box(w * 0.44, 0.35, 4.4, sx, st + 0.1, 0.2), dark], [rod(X(-w), st, X(-w), st + 1.5, 0.1), iron], [gem(0.36, 0).translate(X(-w), st + 1.8, 0), '#ffd27a']);
+    for (const k of [-0.1, 0.02]) still.push([box(1.3, 1.1, 0.2, X(-w * (0.82 + k)), st - 1.9, 2.3), brass], [box(1, 0.8, 0.24, X(-w * (0.82 + k)), st - 1.9, 2.32), '#2b4a63']);
+    // the bow: a long pole in front, a golden figure below it
+    const bx = X(w + 4.4), by = deckAt(s, bx); still.push([rod(X(w + 1), by + 0.1, X(w + 11), by + 3.6, 0.34, 0.3, 0.16), wood], [gem(0.55, 1).scale(0.9, 1.3, 0.9).translate(X(w + 5.5), by - 1.1, 0.4), brass], [gem(0.34, 1).translate(X(w + 5.8), by - 0.1, 0.4), '#f2c46a']);
+    still.push([box(1.6, 5.5, 0.5, X(-w - 1), y + 3.6, 0.5), dark]); // the rudder
+    s.masts.forEach(([[ax, ay, tx, ty], [lx, ly, rx, ry]], i) => {
+      still.push([rod(ax, ay, tx, ty, 0.52, 0, 0.3), wood], [rod(lx, ly, rx, ry, 0.26), dark], [new THREE.CylinderGeometry(0.95, 0.7, 0.8, 8).translate(ax + (tx - ax) * 0.8, ay + (ty - ay) * 0.8 + (ly > ay + (ty - ay) * 0.7 ? 1.7 : 0), 0), light], [gem(0.36, 0).translate(tx, ty + 0.2, 0), brass]);
+      const len = rx - lx, drop = Math.min(7, Math.max(2, ly - ay - 2.2)), cut = [0.75, 1, 0.55, 0.9, 0.35, 0.7, 0.5], shape = new THREE.Shape([new THREE.Vector2(0.3, 0), ...cut.map((k, j) => new THREE.Vector2(0.3 + (j / 6) * (len - 0.6), -drop * (i ? cut[6 - j] : k))), new THREE.Vector2(len - 0.3, 0)]); // a torn sail
+      const hole = new THREE.Path(); hole.absarc(len * 0.36, -drop * 0.25, Math.min(0.5, drop * 0.1), 0, Math.PI * 2); shape.holes.push(hole); still.push([new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: false, curveSegments: 3 }).rotateZ(Math.atan2(ry - ly, len)).translate(lx, ly, -0.75), cloth]);
+      const stay = i ? X(w + 8) : X(-w * 0.62), sy = i ? by + 2.4 : deckAt(s, stay); still.push([rod(tx, ty - 0.4, stay, sy, 0.05, 0.2), '#cdbb8f']); if (i) still.push([box(2.3, 1.5, 0.07, tx - side * 1.3, ty - 0.9, 0.05), '#1d1a26'], [gem(0.36, 0).translate(tx - side * 1.3, ty - 0.8, 0.12), '#ffffff'], [box(0.4, 0.22, 0.1, tx - side * 1.3, ty - 1.2, 0.16), '#ffffff']);
+    });
+    // on the side of the hull: this fades away together with it when you swim in
+    for (let d = 0; d < decks; d++) { const yy = y + 3.4 + d * 6; for (let u = -w + 4.5; u < w - 2; u += 4.4) if (cliff(X(u), yy) < -2.4) hullside.push([new THREE.TorusGeometry(0.72, 0.17, 5, 10).translate(X(u), yy, 2.62), brass], [new THREE.CircleGeometry(0.66, 10).translate(X(u), yy, 2.66), '#1f3f58'], [new THREE.CircleGeometry(0.2, 5).translate(X(u) - 0.22, yy + 0.22, 2.7), '#7fc4e0']); }
+    for (let d = 0; d <= decks; d++) { const yy = y + 0.9 + d * 6 - (d === decks ? 0.5 : 0); if (d) hullside.push([box(2 * w - 1.5 + d * 1.2, 0.42, 0.5, cx + side * d * 0.6, yy, 2.5), dark]); }
+    const px = X(w - 1.2), py = deckAt(s, px) - 4.6; hullside.push([rod(px, py + 3, px, py - 0.6, 0.15, 2.95), iron], [new THREE.TorusGeometry(0.95, 0.16, 4, 8, Math.PI).rotateZ(Math.PI).translate(px, py + 0.3, 2.95), iron], [new THREE.TorusGeometry(0.3, 0.1, 4, 7).translate(px, py + 3.2, 2.95), iron], [box(1.3, 0.2, 0.2, px, py + 2.4, 2.95), iron]);
+    this.world.add(new THREE.Mesh(paint(still), this.mat)); const m = new THREE.Mesh(paint(hullside), this.front.material); m.renderOrder = 6; this.front.add(m);
   }
 
   water() {

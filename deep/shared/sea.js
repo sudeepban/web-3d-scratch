@@ -57,7 +57,7 @@ const REEF = {
 function make(kind, seed) {
   if (kind === 'reef' && !seed) return REEF;
   let n = (seed % 2147483646) + 1; const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 4; i++) rnd();
-  const to = (a, b) => a + (b - a) * rnd(), m = { rocks: [], cliffs: [], rough: 1, roof: false, wave: [to(0.6, 1.2), to(0, 6)], cave: [], glows: [], springs: [], pearls: [] };
+  const to = (a, b) => a + (b - a) * rnd(), m = { rocks: [], cliffs: [], rough: 1, roof: false, wave: [to(0.6, 1.2), to(0, 6)], ships: [], masts: [], cave: [], glows: [], springs: [], pearls: [] };
   const shine = ([ax, ay, bx, by], size) => { for (let t = 0.2; t < 1; t += Math.max(0.3, 7 / (Math.hypot(bx - ax, by - ay) || 1))) m.glows.push([ax + (bx - ax) * t, ay + (by - ay) * t, size * to(0.9, 1.4)]); };
   const tunnel = (a, b, r, glow = 1) => { const x = (a[0] + b[0]) / 2 + to(-2, 2), y = (a[1] + b[1]) / 2 + to(-2, 2), p = [[a[0], a[1], x, y, r], [x, y, b[0], b[1], r]]; m.cave.push(...p); if (glow) p.forEach((q) => shine(q, glow)); };
   /** A great rock with rooms inside: a way in on the side of the submarine, and one through the top. */
@@ -77,10 +77,10 @@ function make(kind, seed) {
   } else if (kind === 'wreck') {
     m.rough = 0.25;
     const ship = (cx, w, y, decks, side) => { // rooms one above the other, with ladders between them
-      const h = decks * 3 + 1.4; m.cliffs.push([cx, y + h, w, h, 2.2]);
+      const h = decks * 3 + 1.4, s = { cx, y, w, h, side, decks, masts: [] }; m.ships.push(s);
       for (let d = 0; d < decks; d++) { const fy = y + 3.2 + d * 6, q = [cx - w + 4.4, fy, cx + w - 4.4, fy, 2.1]; m.cave.push(q); shine(q, 0.9); m.pearls.push([cx + to(0.3, 0.85) * (w - 5), fy - 0.6], [cx - to(0.3, 0.85) * (w - 5), fy - 0.6]); const lx = cx + to(-0.7, 0.7) * (w - 6); m.cave.push([lx, fy, lx, fy + (d < decks - 1 ? 6 : 7), 1.9]); }
       m.cave.push([cx + side * (w + 2), y + 4, cx + side * (w - 5), y + 3.2, 2.2]); // a hole in its side
-      for (const k of [-0.5, 0.25]) { const mx = cx + k * w + to(-2, 2), top = Math.min(-9, y + 2 * h + to(9, 15)), lean = to(-3, 3); m.rocks.push([mx, y + 2 * h - 1, mx + lean, top, 0.75], [mx + lean * 0.7 - 3.4, top - 4, mx + lean * 0.7 + 3.4, top - 4 + lean * 0.4, 0.6]); }
+      for (const k of [-0.5, 0.25]) { const mx = cx + k * w + to(-2, 2), top = Math.min(-9, y + 2 * h + to(9, 15)), lean = to(-3, 3); m.masts.push([mx, y + 2 * h - 1, mx + lean, top, 0.55], [mx + lean * 0.7 - 3.4, top - 4, mx + lean * 0.7 + 3.4, top - 4 + lean * 0.4, 0.4]); s.masts.push(m.masts.slice(-2)); }
     };
     ship(to(106, 112), to(20, 24), -48.5, rnd() < 0.5 ? 3 : 2, -1); ship(to(20, 24), to(14, 17), -48.5, 2, 1); for (const x of [50, 62, 76]) boulder(x + to(-3, 3), to(1.6, 2.8)); shelf(to(76, 82), to(-28, -22)); shelf(to(38, 43), to(-24, -18));
   } else if (kind === 'vents') {
@@ -121,17 +121,30 @@ export let PEARLS = [];
 export const floorAt = (x) => -49 + 1.7 * M.wave[0] * Math.sin(x * 0.09 + 1 + M.wave[1]) + 0.8 * Math.sin(x * 0.31 + M.wave[1]);
 /** The stone above your head, on the deep layers. */
 export const roofAt = (x) => (M.roof ? -2.6 + 1.1 * Math.sin(x * 0.17 + M.wave[1]) + 0.5 * Math.sin(x * 0.5) : 99);
-/** Below 0 inside one of the great rocks (whether in stone or in a tunnel). */
+/** How high the deck of a wreck is: it rises to both ends. */
+export const deckAt = (s, x) => s.y + 2 * s.h + 1.5 * Math.min(1.6, ((x - s.cx) / s.w) ** 2);
+/** A sunken ship from the side: a hull whose bow (`side`) leans out, and a cabin on its stern. */
+function wreck(s, x, y) {
+  const u = (x - s.cx) * s.side, wide = s.w + (u > 0 ? clamp((y - s.y - 4) * 0.34, 0, 5) : clamp((y - s.y - 4) * 0.08, 0, 1)), top = deckAt(s, x), mid = (top + s.y) / 2;
+  const box = (qx, qy, r) => Math.hypot(Math.max(qx + r, 0), Math.max(qy + r, 0)) + Math.min(Math.max(qx + r, qy + r), 0) - r;
+  return Math.min(box(Math.abs(x - s.cx) - wide, Math.abs(y - mid) - (top - s.y) / 2, y < mid ? 2.6 : 0.5), box(Math.abs(u + s.w * 0.82) - s.w * 0.2, Math.abs(y - top - 0.8) - 2.4, 0.4));
+}
+/** The wrecks of this layer, for drawing them. */
+export const ships = () => M.ships || [];
+/** Below 0 inside one of the great rocks or ships (whether in stone or in a tunnel). */
 export const cliff = (x, y) => {
   let d = Infinity;
   for (const [cx, cy, w, h, r] of M.cliffs) { const qx = Math.abs(x - cx) - w + r, qy = Math.abs(y - cy) - h + r; d = Math.min(d, Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r); }
-  return d + M.rough * (0.5 * Math.sin(x * 0.5) + 0.35 * Math.sin(y * 0.6 + 2));
+  for (const s of M.ships || []) d = Math.min(d, wreck(s, x, y));
+  return d + (M.ships?.length ? 0.06 : M.rough) * (0.5 * Math.sin(x * 0.5) + 0.35 * Math.sin(y * 0.6 + 2));
 };
 /** True in a cave, its doorways included. */
 export const inCave = (x, y) => cliff(x, y) < 1.4 && nearest(x, y, M.cave) < -0.2;
-/** Room to the nearest rock: above 0 in the water, below 0 inside stone. */
-export const room = (x, y) => Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
-  + 0.16 * Math.sin(x * 1.3 + y * 0.8) + 0.12 * Math.sin(y * 1.9 - x * 0.6);
+/** Room to the nearest stone (or hull): above 0 in the water, below 0 inside. */
+export const stone = (x, y) => Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
+  + M.rough * (0.16 * Math.sin(x * 1.3 + y * 0.8) + 0.12 * Math.sin(y * 1.9 - x * 0.6));
+/** The same, with the masts of the wrecks. */
+export const room = (x, y) => (M.masts?.length ? Math.min(stone(x, y), nearest(x, y, M.masts)) : stone(x, y));
 const { x: sx, y: sy, half, r: sr } = SEA.sub, HULL = [sx - half, sy, sx + half, sy, sr], TOWER = [sx + 0.4, sy + 1.6, sx + 0.4, sy + 2.5, 0.8];
 /** How far away the submarine is. */
 export const hull = (x, y) => Math.min(pill(x, y, HULL), pill(x, y, TOWER));
