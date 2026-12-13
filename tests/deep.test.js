@@ -1,27 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEA, space, cliff } from '../deep/shared/sea.js';
+import { SEA, PEARLS, BUBBLERS, GLOWS, space, hull } from '../deep/shared/sea.js';
+import { Awake } from '../deep/shared/awake.js';
+import { Dive, R } from '../deep/server/dive.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
 
 const go = (s, input, secs) => { for (let t = 0; t < secs; t += SWIM.STEP) swim(s, input, SWIM.STEP); return s; };
 
 test('The Deep: a diver reaches top speed, glides on and then stops', () => {
-  const s = go(diver(28, -10), { x: 0, y: -1, kick: null }, 1);
+  const s = go(diver(80, -14), { x: 0, y: -1, kick: null }, 1);
   assert.ok(Math.abs(s.vy + FEEL.speed) < 0.01);
   const y = s.y; go(s, { x: 0, y: 0, kick: null }, 0.3); assert.ok(s.y < y - 0.5, 'glides');
   go(s, { x: 0, y: 0, kick: null }, 8); assert.ok(Math.hypot(s.vx, s.vy) < 0.05, 'stops');
 });
 
 test('The Deep: a whoosh goes further when it was held longer, and needs a short rest', () => {
-  const dist = (kick) => { const s = diver(28, -10); swim(s, { x: 1, y: 0, kick }, SWIM.STEP); go(s, { x: 1, y: 0, kick: null }, 0.5); return s.x - 28; };
+  const dist = (kick) => { const s = diver(80, -14); swim(s, { x: 1, y: 0, kick }, SWIM.STEP); go(s, { x: 1, y: 0, kick: null }, 0.5); return s.x - 80; };
   assert.ok(dist(1) > dist(0) + 1); assert.ok(dist(0) > dist(null) + 1);
-  const s = diver(28, -10); swim(s, { x: 1, y: 0, kick: 1 }, SWIM.STEP); const v = s.vx; swim(s, { x: 1, y: 0, kick: 1 }, SWIM.STEP); assert.ok(s.vx <= v);
+  const s = diver(80, -14); swim(s, { x: 1, y: 0, kick: 1 }, SWIM.STEP); const v = s.vx; swim(s, { x: 1, y: 0, kick: 1 }, SWIM.STEP); assert.ok(s.vx <= v);
 });
 
 test('The Deep: nobody gets into the rock or out of the sea, however wildly they swim', () => {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let k = 0; k < 24; k++) {
-    const s = k % 2 ? diver(SEA.glow.x, SEA.glow.y) : diver(SEA.start.x, SEA.start.y); let a = 0;
+    const s = diver(...PEARLS[k % PEARLS.length]); let a = 0;
     for (let i = 0; i < 2400; i++) {
       if (i % 30 === 0) a = rnd() * 7;
       swim(s, { x: Math.cos(a), y: Math.sin(a), kick: i % 45 === 0 ? rnd() : null }, SWIM.STEP);
@@ -30,18 +32,83 @@ test('The Deep: nobody gets into the rock or out of the sea, however wildly they
   }
 });
 
-test('The Deep: the cave room can be reached by the way in and by the chimney', () => {
-  const reach = (blocked) => { // flood fill with room for a diver
-    const st = 0.25, key = (i, j) => i * 1000 + j, seen = new Set(), todo = [[Math.round(SEA.start.x / st), Math.round(-SEA.start.y / st)]];
-    while (todo.length) {
-      const [i, j] = todo.pop(), x = i * st, y = -j * st;
-      if (seen.has(key(i, j)) || y > SWIM.TOP || space(x, y) < SWIM.R + 0.1 || blocked(x, y)) continue;
-      if (Math.hypot(x - SEA.glow.x, y - SEA.glow.y) < 1) return true;
-      seen.add(key(i, j)); todo.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
-    }
-    return false;
-  };
-  const inside = (x, y) => cliff(x, y) < 0;
-  assert.ok(reach((x, y) => inside(x, y) && x > 72 && y > -21), 'the way in');
-  assert.ok(reach((x, y) => inside(x, y) && x < 64), 'the chimney');
+test('The Deep: a diver can swim from the submarine to every pearl and every spring', () => {
+  const st = 0.25, key = (i, j) => i * 1000 + j, seen = new Set(), todo = [[(SEA.sub.x + 8) / st, -SEA.sub.y / st]];
+  while (todo.length) {
+    const [i, j] = todo.pop(), x = i * st, y = -j * st;
+    if (seen.has(key(i, j)) || y > SWIM.TOP || space(x, y) < SWIM.R + 0.1) continue;
+    seen.add(key(i, j)); todo.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+  }
+  const near = (x, y) => { for (const k of seen) { const i = Math.floor(k / 1000), j = k % 1000; if (Math.hypot(i * st - x, -j * st - y) < 1.2) return true; } return false; };
+  for (const [x, y] of PEARLS) assert.ok(space(x, y) > 0.3 && near(x, y), `pearl ${x}, ${y} (room ${space(x, y).toFixed(2)})`);
+  for (const b of BUBBLERS) assert.ok(near(b.x, b.y + 2), `spring ${b.x}`);
+  for (const [x, y] of GLOWS) assert.ok(space(x, y) > -0.6, `crystal ${x}, ${y} is inside the stone (${space(x, y).toFixed(2)})`);
+});
+
+test('The Deep: staying awake gets harder, and playing well lasts about a minute', () => {
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const last = (taps) => { const all = []; for (let k = 0; k < 40; k++) { const a = new Awake(rnd); let c = 0; while (a.cover < 1 && a.t < 300) { a.step(1 / 60); c += taps / 60; if (c >= 1 && a.list.length) { c = 0; if (rnd() < 0.93) a.tap(a.list.reduce((m, b) => (b.s > m.s ? b : m)).id); } } all.push(a.t); } return all.sort((x, y) => x - y)[20]; };
+  const none = last(0), child = last(1.5), good = last(3.8);
+  assert.ok(none > 8 && none < 16, `doing nothing: ${none}`); assert.ok(child > 25 && child < 45, `a child: ${child}`); assert.ok(good > 48 && good < 70, `playing well: ${good}`);
+});
+
+// --- the dive itself
+const team = (n, start = true) => { let seed = 11; const d = new Dive(() => (seed = (seed * 16807) % 2147483647) / 2147483647), p = Array.from({ length: n }, (_, i) => d.add({ name: `D${i}`, color: 0 })); if (start) d.start(); return [d, ...p]; };
+const run = (d, secs, each) => { for (let t = 0; t < secs; t += 1 / 30) { each?.(); d.step(1 / 30); } };
+const at = (p, x, y) => { p.x = x; p.y = y; p.vx = p.vy = 0; };
+const asleep = (d, p, x = 80, y = -30) => { at(p, x, y); p.air = 0.001; run(d, 0.1); assert.equal(p.st, 'out'); };
+
+test('The Deep: air runs out, you drop your pearl, fall asleep and sink', () => {
+  const [d, a, b] = team(2); assert.notEqual(a.color, b.color);
+  at(a, 90, -20); at(b, ...[SEA.sub.x + 6, SEA.sub.y]); const o = d.pearls[0]; a.pearl = o.id; o.st = 1;
+  run(d, R.TANK - 1); assert.equal(a.st, 'swim'); run(d, 1.2); assert.equal(a.st, 'out');
+  assert.equal(a.pearl, 0); assert.equal(o.st, 0); const y = a.y; run(d, 8); assert.ok(a.y < y - 8); assert.ok(Math.abs(o.x - a.x) > 1.5, 'the pearl drifted away');
+  run(d, 20); assert.ok(space(a.x, a.y) > SWIM.R - 0.2, 'lies on the floor, not in it'); assert.equal(d.phase, 'dive', 'a friend is still awake');
+});
+
+test('The Deep: sharing air wakes a friend and costs your own; after that the submarine keeps them', () => {
+  const [d, a, b] = team(2); asleep(d, b); at(a, b.x + 1, b.y); a.air = 0.9; const had = a.air + b.air;
+  run(d, 2, () => { a.give = b.id; a.x = b.x + 1; a.y = b.y; });
+  assert.equal(b.st, 'swim'); assert.ok(b.tired); assert.ok(a.air < 0.68); assert.ok(a.air + b.air <= had + 1e-9, 'no air comes from nowhere');
+  b.give = 0; a.give = 0; at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); assert.equal(b.st, 'sub', 'the Captain for this layer');
+  d.hear(b, { n: b.n, x: 20, y: -20, vx: 0, vy: 0, a: 0 }); assert.equal(b.x, 20, 'can look around'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev[0].k, 'mark');
+});
+
+test('The Deep: carrying a friend home; being carried does not stop the bubbles', () => {
+  const [d, a, b, c] = team(3); asleep(d, b); at(a, b.x + 1, b.y); at(c, 70, -8); d.grab(a); assert.equal(a.hold, b.id);
+  run(d, 1, () => { a.x += 4 / 30; }); assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 2.2);
+  d.hear(b, { n: b.n, c: 0.6 }); assert.equal(b.cover, 0.6); assert.equal(d.phase, 'dive');
+  at(a, SEA.sub.x + 6.2, SEA.sub.y); a.a = Math.PI; run(d, 1.2); assert.equal(b.st, 'sub'); assert.equal(a.hold, 0); assert.equal(d.phase, 'dive');
+  asleep(d, c); at(a, c.x, c.y); d.grab(a); d.hear(c, { n: c.n, c: 1 }); run(d, 0.1); assert.equal(d.phase, 'whale', 'a covered screen ends it, carried or not'); assert.equal(d.why, c.id);
+  run(d, R.WHALE + 0.1); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.phase, 'dive'); assert.ok([a, b, c].every((p) => p.st === 'swim' && p.air === 1));
+});
+
+test('The Deep: the whale comes at once when nobody is left awake, but somebody alone may fight on', () => {
+  let [d, a, b] = team(2); asleep(d, a); assert.equal(d.phase, 'dive'); b.air = 0.001; at(b, 90, -20); run(d, 0.2); assert.equal(d.phase, 'whale');
+  [d, a] = team(1); asleep(d, a); run(d, 5); assert.equal(d.phase, 'dive'); d.hear(a, { n: a.n, c: 1 }); run(d, 0.1); assert.equal(d.phase, 'whale');
+});
+
+test('The Deep: the submarine has one tank for everybody, and springs help a little', () => {
+  const [d, a, b] = team(2); assert.equal(d.sub, 2 * R.PER_DIVER); at(b, 80, -14);
+  a.air = 0.2; at(a, SEA.sub.x + 6, SEA.sub.y); const s = d.sub; run(d, 2.5); assert.ok(a.air > 0.97); assert.ok(d.sub < s - 0.75);
+  d.sub = 0.1; a.air = 0.2; run(d, 2); assert.equal(d.sub, 0); assert.ok(d.ev.some((e) => e.k === 'empty')); assert.ok(a.air < 0.35);
+  const w = BUBBLERS[0]; at(b, w.x, w.y + 2); b.air = 0.1; run(d, 4); assert.ok(b.air > 0.2); run(d, 30, () => { a.air = 1; }); assert.ok(b.air <= R.SPRING_MAX + 0.01);
+  a.air = 1; asleep(d, b); at(b, w.x, w.y + 1.5); run(d, 4); assert.equal(b.st, 'swim', 'a spring wakes you for free');
+});
+
+test('The Deep: three pearls and everybody home takes you down, with the air you saved', () => {
+  const [d, a, b] = team(2); assert.equal(d.pearls.length, 3);
+  for (const o of d.pearls) { at(a, o.x, o.y); run(d, 0.1); assert.equal(a.pearl, o.id); at(a, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); assert.equal(o.st, 2); }
+  at(b, 100, -10); run(d, 0.2); assert.equal(d.phase, 'dive', 'not without your friend');
+  at(b, SEA.sub.x + 9, SEA.sub.y); run(d, 0.2); assert.equal(d.phase, 'down'); const s = d.sub; run(d, R.DOWN + 0.1);
+  assert.equal(d.layer, 2); assert.equal(d.phase, 'dive'); assert.ok(d.sub > s + 2); assert.ok(d.tank < R.TANK);
+});
+
+test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {
+  const [d, a, b, c] = team(3);
+  for (const m of [{}, { n: a.n, x: 'a', y: 1 }, { n: a.n, x: NaN, y: 0, vx: 0, vy: 0, a: 0 }, { n: a.n, x: 1e9, y: -1e9, vx: 1e9, vy: 0, a: 1e9, g: {}, h: 'x', w: 5 }, { n: -4, x: 1, y: 1, vx: 0, vy: 0, a: 0 }]) d.hear(a, m);
+  assert.ok(a.x <= SEA.w && a.y >= -SEA.h); d.mark(a, {}); d.grab(a); run(d, 0.1);
+  asleep(d, b); at(c, b.x, b.y); d.grab(c); c.online = false; run(d, 4); assert.equal(b.by, 0, 'the carrier lost the Wi-Fi'); assert.equal(c.st, 'away'); c.online = true; run(d, 0.1); assert.equal(c.st, 'swim');
+  b.online = false; run(d, 5); assert.equal(d.phase, 'dive', 'somebody who lost the Wi-Fi asleep does not end the dive');
+  d.remove(a.id); d.remove(c.id); run(d, R.AWAY + 1); assert.equal(d.players.size, 0); run(d, 1); assert.equal(d.phase, 'free', 'the sea is ready for the next divers');
 });

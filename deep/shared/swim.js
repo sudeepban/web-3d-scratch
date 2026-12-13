@@ -27,8 +27,13 @@ export function swim(s, input, dt, feel = FEEL) {
     s.vx = Math.cos(s.a) * v; s.vy = Math.sin(s.a) * v; s.boostT = SWIM.WHOOSH_TIME; s.rest = SWIM.REST;
   }
   s.x += s.vx * dt; s.y += s.vy * dt;
+  return settle(s);
+}
+
+/** Keep something round out of the rock: it slides along the stone instead of sticking to it. */
+export function settle(s, R = SWIM.R) {
   for (let i = 0; i < 4; i++) { // slide along the rock instead of sticking to it
-    const d = space(s.x, s.y) - SWIM.R;
+    const d = space(s.x, s.y) - R;
     if (d >= 0) break;
     const e = 0.05; let nx = space(s.x + e, s.y) - space(s.x - e, s.y), ny = space(s.x, s.y + e) - space(s.x, s.y - e);
     const n = Math.hypot(nx, ny) || 1; nx /= n; ny /= n;

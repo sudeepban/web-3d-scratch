@@ -1,10 +1,10 @@
-# Two family games
+# Three family games
 
 | Game | Start it | Port |
 |---|---|---|
 | **Flock & Knock**: a two-minute party game, everyone against everyone | `npm run play` | 8080 |
 | **Egg Run**: a cooperative roguelike, carry one giant egg home together. See [docs/EGG_RUN.md](docs/EGG_RUN.md) | `npm run egg` | 8081 |
-| **The Deep**: a cooperative diving game, just started. So far a swimming test for one diver in a low poly sea | `npm run deep` | 8082 |
+| **The Deep**: a cooperative diving game, first version. Share your air, find pearls and save friends who pass out, in a low poly sea | `npm run deep` | 8082 |
 
 # Flock & Knock
 
@@ -43,7 +43,7 @@ Optional: open the game on a TV or laptop and choose "Use this as the shared big
 | Command | What it does |
 |---|---|
 | `npm run dev` | Server with live reload, this computer only |
-| `npm run egg:dev` | The same for Egg Run |
+| `npm run egg:dev`, `npm run deep:dev` | The same for Egg Run and The Deep |
 | `npm run egg:tables` | Rewrite the tables in `docs/EGG_RUN.md` after editing `egg/shared/data.js` |
 | `npm test` | Both games: physics, rules, whole rounds and runs, and play over WebSockets |
 | `npm run arena` | Regenerate `shared/arena.json` after editing `shared/arena.js` |

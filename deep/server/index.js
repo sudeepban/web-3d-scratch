@@ -1,0 +1,62 @@
+// The Deep's server: one process, one port, like the other two games.
+//   node deep/server/index.js         family mode: built client, reachable on the home Wi-Fi
+//   node deep/server/index.js --dev   this PC only, live-reloading client
+import path from 'node:path';
+import { Dive } from './dive.js';
+import { ROOT, serve, send, cleanName, ticker } from '../../server/web.js';
+
+const TICK = 1 / 30, DEEP = path.join(ROOT, 'deep');
+const dive = new Dive(), clients = new Set(), tokens = new Map(); // reconnect token -> diver
+const back = (p) => { if (!p.online) { p.online = true; p.offT = 0; dive.emit('roster'); } };
+
+function onMessage(c, m) {
+  const p = dive.players.get(c.player);
+  c.heard = Date.now();
+  if (p) back(p);
+  switch (m.t) {
+    case 'join': {
+      if (p) break;
+      const token = String(m.token || '').slice(0, 64), name = cleanName(m.name) === 'Birdie' ? 'Diver' : cleanName(m.name);
+      let q = dive.players.get(tokens.get(token));
+      if (q) {
+        for (const o of clients) if (o !== c && o.player === q.id) { o.player = 0; o.ws.close(4001, 'replaced'); }
+        q.name = name; q.online = true; q.offT = 0; dive.emit('roster');
+      } else q = dive.add({ name, color: m.color });
+      if (!q) { send(c, { t: 'full-house' }); break; }
+      if (tokens.size > 200) for (const [k, id] of tokens) if (!dive.players.has(id)) tokens.delete(k);
+      if (token) tokens.set(token, q.id);
+      c.player = q.id; send(c, { t: 'you', id: q.id }); send(c, dive.full());
+      break;
+    }
+    case 'i': if (p) dive.hear(p, m); break;
+    case 'grab': if (p) dive.grab(p); break;
+    case 'mark': if (p) dive.mark(p, m); break;
+    case 'start': if (p) dive.start(); break;
+    case 'leave': if (p) { c.player = 0; dive.remove(p.id); } break;
+  }
+}
+function onConnection(ws) {
+  const c = { ws, player: 0, alive: true, heard: Date.now() };
+  clients.add(c);
+  ws.on('message', (raw) => { let m; try { m = JSON.parse(raw); } catch { return; } if (m && typeof m === 'object') onMessage(c, m); });
+  ws.on('pong', () => { c.alive = true; });
+  ws.on('error', () => {});
+  ws.on('close', () => { clients.delete(c); const p = dive.players.get(c.player); if (p) { p.online = false; p.offT = 0; dive.emit('roster'); } });
+  send(c, dive.full());
+}
+// A sleeping phone keeps its socket open but goes quiet: show that diver as away.
+setInterval(() => { for (const c of clients) { const p = dive.players.get(c.player); if (p?.online && Date.now() - c.heard > 6000) { p.online = false; p.offT = 0; dive.emit('roster'); } } }, 1000);
+
+ticker(TICK, (n) => {
+  dive.step(TICK);
+  const ev = dive.ev.splice(0);
+  if (ev.some((e) => ['roster', 'phase', 'layer'].includes(e.k))) { const f = JSON.stringify(dive.full()); for (const c of clients) send(c, f); }
+  const evs = ev.filter((e) => e.k !== 'roster');
+  if (evs.length) { const s = JSON.stringify({ t: 'ev', e: evs }); for (const c of clients) send(c, s); }
+  if (n % 3) { const s = JSON.stringify(dive.snap()); for (const c of clients) if (c.ws.bufferedAmount < 20000) send(c, s); } // slow link: skip pictures rather than lag behind
+});
+
+serve({
+  name: 'The Deep', port: 8082, dist: 'dist-deep', command: 'deep', clients, onConnection,
+  vite: { root: DEEP, configFile: path.join(DEEP, 'vite.config.js'), server: { fs: { allow: [ROOT] } } },
+});

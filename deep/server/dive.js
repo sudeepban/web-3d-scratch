@@ -1,0 +1,150 @@
+// The rules of a dive. Divers who are awake move themselves on their own device, so swimming never feels late; the
+// server decides about everything people share: air, pearls, who is asleep, who carries whom, and the end.
+import { SEA, PEARLS, BUBBLERS, space, hull } from '../shared/sea.js';
+import { SWIM, settle } from '../shared/swim.js';
+
+export const R = {
+  TANK: 38, TANK_LESS: 2, TANK_MIN: 26, // seconds of air: on the first layer, less on each deeper one, and never under
+  WHOOSH: 0.025, REFILL: 0.45, GIVE: 0.16, GIVE_FAR: 3, GIVE_KEEP: 0.04, WAKE: 0.25, // parts of a tank (a second)
+  GRAB_FAR: 3, DOCK: 1.5, HOME: 5, PER_DIVER: 1.5, // refills in the submarine for each diver, at the start and on every layer
+  SPRING: 0.085, SPRING_MAX: 0.5, PEARLS: 3, SINK: 1.7, DOWN: 4, WHALE: 11, AWAY: 90,
+};
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export class Dive {
+  constructor(rnd = Math.random) { Object.assign(this, { rnd, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0 }); }
+  emit(k, o = {}) { this.ev.push({ k, ...o }); }
+  get here() { return [...this.players.values()].filter((p) => p.online); }
+  get tank() { return Math.max(R.TANK_MIN, R.TANK - R.TANK_LESS * (this.layer - 1)); }
+
+  add({ name, color }) {
+    if (this.players.size >= 8) return null;
+    const p = { id: this.nextId++, name, color: this.freeColor(color), online: true, offT: 0, n: 0, w: 0 };
+    this.players.set(p.id, p); this.place(p);
+    if (this.phase === 'dive') this.sub += 1;
+    this.emit('roster'); return p;
+  }
+  freeColor(want) { const used = new Set([...this.players.values()].map((p) => p.color)), c = Number.isInteger(want) && want >= 0 && want < 8 ? want : 0; for (let i = 0; i < 8; i++) if (!used.has((c + i) % 8)) return (c + i) % 8; return c; }
+  remove(id) { const p = this.players.get(id); if (!p) return; this.letGo(p); this.drop(p); this.players.delete(id); this.emit('roster'); }
+  /** Everybody starts next to the submarine, awake and with a full tank. */
+  place(p) { const i = p.id % 8; Object.assign(p, { x: SEA.sub.x + 8 + (i % 4) * 2.1, y: SEA.sub.y + 2 - (i >> 2) * 2.2, vx: 0, vy: 0, a: 0, air: 1, st: 'swim', tired: false, pearl: 0, hold: 0, by: 0, give: 0, cover: 0, charge: 0 }); p.n++; }
+
+  start() {
+    if (this.phase !== 'free' && this.phase !== 'over') return;
+    Object.assign(this, { layer: 1, sub: 0, why: 0, saves: 0 }); this.next();
+  }
+  next() {
+    const n = Math.max(1, this.here.length); this.sub = Math.min(this.sub + Math.max(2.5, R.PER_DIVER * n), 4 * n); // a little extra for somebody alone
+    for (const p of this.players.values()) this.place(p);
+    const spots = [...PEARLS], pick = [];
+    while (pick.length < R.PEARLS && spots.length) { const s = spots.splice(Math.floor(this.rnd() * spots.length), 1)[0]; if (pick.every((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) > 18)) pick.push(s); }
+    this.pearls = pick.map(([x, y], i) => ({ id: i + 1, x, y, vx: 0, vy: 0, st: 0, loose: false })); // st: 0 in the sea, 1 carried, 2 on board
+    this.go('dive'); this.emit('layer', { n: this.layer });
+  }
+  go(phase) { this.phase = phase; this.phaseT = 0; this.emit('phase', { phase }); }
+
+  /** What a device says about its own diver. `n` goes up whenever the server moved somebody, so old news is ignored. */
+  hear(p, m) {
+    if (m.n !== p.n || (p.st === 'out')) { if (p.st === 'out' && m.n === p.n) p.cover = clamp(Number(m.c) || 0, 0, 1); return; }
+    for (const k of ['x', 'y', 'vx', 'vy', 'a']) if (!Number.isFinite(m[k])) return;
+    p.x = clamp(m.x, 0, SEA.w); p.y = clamp(m.y, -SEA.h, p.st === 'sub' ? 0 : SWIM.TOP); p.vx = clamp(m.vx, -30, 30); p.vy = clamp(m.vy, -30, 30); p.a = m.a % 7; p.charge = clamp(Number(m.h) || 0, 0, 1);
+    if (p.st === 'swim') { p.give = Number(m.g) || 0; if (m.w === 1 && !p.hold) { p.w = (p.w + 1) % 100; if (this.phase === 'dive') p.air -= R.WHOOSH; } }
+  }
+  /** Take hold of the nearest sleeping friend, or let go. */
+  grab(p) {
+    if (p.st !== 'swim' || !p.online || this.phase !== 'dive') return;
+    if (p.hold) return this.letGo(p);
+    const f = this.here.filter((o) => o.st === 'out' && !o.by && far(o, p) < R.GRAB_FAR).sort((a, b) => far(a, p) - far(b, p))[0];
+    if (f) { p.hold = f.id; f.by = p.id; this.emit('grab', { id: p.id, to: f.id }); }
+  }
+  letGo(p) { const f = this.players.get(p.hold); if (f) f.by = 0; p.hold = 0; const c = this.players.get(p.by); if (c) c.hold = 0; p.by = 0; }
+  /** A dropped pearl drifts away from you and sinks. */
+  drop(p) { const o = this.pearls.find((q) => q.id === p.pearl); p.pearl = 0; if (o) Object.assign(o, { st: 0, x: p.x, y: p.y, vx: (this.rnd() < 0.5 ? -1 : 1) * (3 + this.rnd() * 2.5), vy: 1.5, loose: true }); }
+  /** The Captain shows everybody a place. */
+  mark(p, m) { if (p.st === 'sub' && Number.isFinite(m.x) && Number.isFinite(m.y)) this.emit('mark', { id: p.id, x: clamp(m.x, 0, SEA.w), y: clamp(m.y, -SEA.h, 0) }); }
+
+  step(dt) {
+    this.phaseT += dt;
+    for (const p of [...this.players.values()]) if (!p.online) { p.offT += dt; if (p.st !== 'away' && p.offT > 3) { this.letGo(p); this.drop(p); p.st = 'away'; } if (p.offT > R.AWAY) this.remove(p.id); } else if (p.st === 'away') this.place(p);
+    if (this.phase === 'down' && this.phaseT > R.DOWN) { this.layer++; this.best = Math.max(this.best, this.layer); this.next(); }
+    if (this.phase === 'whale' && this.phaseT > R.WHALE) this.go('over');
+    this.empty = this.here.length ? 0 : (this.empty || 0) + dt;
+    if (this.empty > 20 && this.phase !== 'free') { this.pearls = []; this.go('free'); } // everybody went home
+    if (this.phase === 'free') return;
+    if (this.phase === 'dive') this.breathe(dt);
+    this.sink(dt);
+    if (this.phase === 'dive') { this.carryPearls(dt); this.ending(); }
+  }
+
+  breathe(dt) {
+    const all = this.here, alone = all.length < 2;
+    for (const p of all) {
+      const dock = hull(p.x, p.y) < R.DOCK, spring = BUBBLERS.some((b) => Math.abs(p.x - b.x) < b.r && p.y - b.y < b.h);
+      if (p.st === 'sub') continue;
+      if (p.st === 'swim') {
+        p.air -= dt / this.tank;
+        if (spring && p.air < R.SPRING_MAX) p.air += R.SPRING * dt;
+        if (p.give) {
+          const f = this.players.get(p.give);
+          if (f && f !== p && f.online && (f.st === 'swim' || f.st === 'out') && far(f, p) < R.GIVE_FAR) { const d = clamp(Math.min(R.GIVE * dt, p.air - R.GIVE_KEEP, 1 - f.air), 0, 1); p.air -= d; f.air += d; f.from = p.id; } else p.give = 0;
+        }
+        if (dock) {
+          if (p.tired && !alone) { this.board(p); continue; }
+          const had = this.sub, d = clamp(Math.min(R.REFILL * dt, 1 - p.air, this.sub), 0, 1); p.air += d; this.sub -= d;
+          if (had > 0 && this.sub <= 1e-6) { this.sub = 0; this.emit('empty'); }
+        }
+        if (p.air <= 0) { p.air = 0; p.st = 'out'; p.give = 0; p.cover = 0; p.n++; this.letGo(p); this.drop(p); p.from = 0; this.emit('asleep', { id: p.id }); }
+      } else if (p.st === 'out') {
+        if (spring && !p.by) { p.air += R.SPRING * dt; p.from = 0; }
+        const c = this.players.get(p.by);
+        if (dock || (c && hull(c.x, c.y) < R.DOCK)) this.board(p); // at the door, or carried to it
+        else if (p.air >= R.WAKE) { this.letGo(p); p.st = 'swim'; p.tired = true; p.n++; p.vx = p.vy = 0; this.saves++; this.emit('awake', { id: p.id, by: p.from || 0 }); }
+      }
+    }
+  }
+  /** Somebody who passed out is back in the submarine: the Captain for the rest of this layer. */
+  board(p) {
+    const asleep = p.st === 'out', by = p.by;
+    if (p.pearl) { const o = this.pearls.find((q) => q.id === p.pearl); o.st = 2; p.pearl = 0; this.emit('pearl', { id: p.id, home: true }); }
+    this.letGo(p); p.give = 0;
+    if (this.here.length < 2) { p.st = 'swim'; p.air = Math.max(p.air, R.WAKE); p.n++; p.tired = true; this.emit('awake', { id: p.id, by: 0 }); return; } // alone there is nobody else to go out
+    p.st = 'sub'; p.cover = 0; p.n++; p.x = SEA.sub.x; p.y = SEA.sub.y - 5; p.vx = p.vy = 0;
+    if (asleep) this.saves++;
+    this.emit('captain', { id: p.id, by });
+  }
+  sink(dt) {
+    for (const p of this.here) if (p.st === 'out') {
+      const c = this.players.get(p.by);
+      if (c) { const k = 1 - Math.exp(-9 * dt); p.x += (c.x - Math.cos(c.a) * 1.35 - p.x) * k; p.y += (c.y - Math.sin(c.a) * 1.35 - 0.15 - p.y) * k; p.vx = c.vx; p.vy = c.vy; continue; }
+      p.vx *= Math.exp(-1.2 * dt); p.vy += (-R.SINK - p.vy) * (1 - Math.exp(-1.6 * dt)); p.x += p.vx * dt; p.y += p.vy * dt; settle(p);
+    }
+  }
+  carryPearls(dt) {
+    for (const o of this.pearls) {
+      if (o.st === 2) continue;
+      const p = [...this.players.values()].find((q) => q.pearl === o.id);
+      if (p) {
+        o.x = p.x; o.y = p.y;
+        if (hull(p.x, p.y) < R.DOCK && p.st === 'swim') { o.st = 2; p.pearl = 0; this.emit('pearl', { id: p.id, home: true }); }
+        continue;
+      }
+      if (o.loose) { o.bump = 0; o.vx *= Math.exp(-0.7 * dt); o.vy += (-1.4 - o.vy) * (1 - Math.exp(-1.2 * dt)); o.x += o.vx * dt; o.y += o.vy * dt; settle(o, 0.45); if (Math.abs(o.vx) < 0.05 && space(o.x, o.y - 0.3) < 0.45) o.loose = false; }
+      const q = this.here.find((d) => d.st === 'swim' && !d.pearl && Math.hypot(d.x - o.x, d.y - o.y) < 1.5);
+      if (q) { q.pearl = o.id; o.st = 1; o.loose = false; this.emit('pearl', { id: q.id }); }
+    }
+  }
+  ending() {
+    const all = this.here; if (!all.length) return;
+    const lost = all.find((p) => p.st === 'out' && p.cover >= 1), awake = all.some((p) => p.st === 'swim');
+    if (lost || (!awake && (all.length > 1 || all[0].st === 'sub'))) { this.why = lost ? lost.id : 0; for (const p of all) p.give = 0; return this.go('whale'); }
+    if (this.pearls.every((o) => o.st === 2) && all.every((p) => p.st === 'sub' || (p.st === 'swim' && hull(p.x, p.y) < R.HOME))) this.go('down');
+  }
+
+  full() { return { t: 'full', phase: this.phase, layer: this.layer, best: this.best, why: this.why, saves: this.saves, divers: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, online: p.online })) }; }
+  snap() {
+    const r = (v, k = 100) => Math.round(v * k) / k;
+    return { t: 's', ph: this.phase, pt: r(this.phaseT), l: this.layer, sub: r(this.sub), tank: this.tank,
+      d: [...this.players.values()].filter((p) => p.st !== 'away').map((p) => ({ i: p.id, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), a: r(p.a), o: r(p.air, 1000), s: p.st, p: p.pearl, h: p.hold, b: p.by, g: p.give, c: r(p.cover), w: p.w, n: p.n, t: p.tired ? 1 : 0, q: r(p.charge) })),
+      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]) };
+  }
+}
