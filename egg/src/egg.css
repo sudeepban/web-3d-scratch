@@ -3,6 +3,7 @@
 /* Egg Run on top of the shared look: hearts and the egg instead of scores, a second button, cards to choose from. */
 .logo i { color: #ff8a1f; }
 #banner span { max-width: 96vw; } #banner small { text-wrap: balance; line-height: 1.1; }
+#banner span.read { animation-name: read; animation-timing-function: ease-out; } @keyframes read { 0% { transform: scale(1.5); opacity: 0; } 6%, 93% { transform: none; opacity: 1; } to { opacity: 0; transform: scale(.95); } } /* what to do on this island: time to read it */
 
 /* --- HUD --- */
 #flock { position: absolute; left: calc(10px + var(--l)); top: calc(10px + var(--t)); margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; pointer-events: none; }

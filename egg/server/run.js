@@ -7,7 +7,7 @@ import { helperThink } from './helpers.js';
 import { ISLE, plan, twistsOf, stepBiome } from './islands.js';
 import { makeChick, stepChicks, stepSupers } from './family.js';
 
-export const RULES = { MAX: 8, INTRO: 3, CLEAR: 3, LAID: 6, PICK: 30, VOTE: 22, MARKET: 35, AWAY: 60, FALL_EGG: 10, REVIVE: 2, SONG: 8, REVIVE_R: 3.2 };
+export const RULES = { MAX: 8, INTRO: 4.5, CLEAR: 3, LAID: 6, PICK: 30, VOTE: 22, MARKET: 35, AWAY: 60, FALL_EGG: 10, REVIVE: 2, SONG: 8, REVIVE_R: 3.2 };
 const NAMES = ['Pip', 'Waddles', 'Biscuit', 'Noodle', 'Pickle', 'Mango', 'Tofu'];
 const r2 = (n) => Math.round(n * 100) / 100;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

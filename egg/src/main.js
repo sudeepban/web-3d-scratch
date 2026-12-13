@@ -176,9 +176,10 @@ let sure = 0;
 $('giveup').onclick = () => { if (performance.now() > sure) { sure = performance.now() + 4000; $('giveup').textContent = 'Really? Tap again to give up'; setTimeout(() => { $('giveup').textContent = 'Give up this run'; }, 4000); return; } sure = 0; net.send({ t: 'giveup' }); openGuide(false); };
 
 let bannerT, toastT;
-function banner(text, ms = 1000, small) {
-  const s = el('span', '', text);
+function banner(text, ms = 1000, small, more) {
+  const s = el('span', ms > 4000 && small ? 'read' : '', text);
   if (small) s.append(el('small', '', small));
+  if (more) s.append(el('small', '', more));
   s.style.animationDuration = `${ms}ms`;
   $('banner').replaceChildren(s); document.body.classList.toggle('bannered', !!small); clearTimeout(bannerT); bannerT = setTimeout(() => { $('banner').replaceChildren(); document.body.classList.remove('bannered'); }, ms);
 }
@@ -264,15 +265,16 @@ function setPhase(phase, was) {
   const loud = !!G.me || G.tv;
   G.phase = phase; L.adopt = true; G.ending = false; clearTimeout(overT);
   if (phase === 'intro') {
-    G.egg = null; $('floats').replaceChildren(); G.youT = performance.now() + 4200; view.egg.visible = true; view.fried.visible = false;
+    G.egg = null; $('floats').replaceChildren(); G.youT = performance.now() + 5700; view.egg.visible = true; view.fried.visible = false;
     const d = ISLANDS[G.type], w = BIOMES[biomeOf(G.stage)], fresh = G.stage > 1 && G.stage % TEN === 1, b = G.type === 'boss' && BOSSES[G.foes[0]];
     if (loud) {
-      if (fresh) banner(`${w.icon} ${w.name}`, 2900, `A lot harder now! ${w.text}`);
-      else banner(b ? `${G.foes.map((k) => BOSSES[k].icon).join('')} ${bossName()}` : `${d.icon} ${d.name}`, 2900, `Island ${G.stage} · ${SIZES[G.size]} · ${b ? (G.foes.length > 1 ? 'Both at once!' : b.does) : d.text}`);
+      if (fresh) banner(`${w.icon} ${w.name}`, 7000, `A lot harder now! ${w.text}`, `${d.icon} ${d.name}: ${d.text}`);
+      else banner(b ? `${G.foes.map((k) => BOSSES[k].icon).join('')} ${bossName()}` : `${d.icon} ${d.name}`, 6000, `Island ${G.stage} · ${SIZES[G.size]} · ${b ? (G.foes.length > 1 ? 'Both at once!' : b.does) : d.text}`);
       if (fresh) sfx.hatch(); else sfx.crown();
     }
   }
   if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, Space to dash or throw, E for your skill', 4500); else if (G.stage === 1 && G.me) toast('Slide your left thumb to move. Walk into the egg!', 4000); }
+  if (phase === 'vote' || phase === 'lobby') { $('banner').replaceChildren(); document.body.classList.remove('bannered'); } // the text about the island may still be up
   if (phase === 'clear') view.loot.clear(); // it all went into the purse
   if (phase === 'clear' && loud) {
     if (G.type !== 'hatch') banner({ boss: G.foes.length > 1 ? 'Both are beaten!' : `${bossName()} is beaten!`, guard: 'You held the nest!', hunt: 'All beaten!', toss: 'What a team!', harvest: `🌻 ${G.seeds} seeds!`, stampede: 'You dodged them all!', crumble: 'Just in time!' }[G.type] || 'Egg delivered!', 2400, `Island ${G.stage} done · everybody hits 8% harder`);
