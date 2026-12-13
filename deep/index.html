@@ -14,14 +14,15 @@
 <div id="tags" aria-hidden="true"></div>
 <div id="hud" hidden>
   <div id="top">
-    <div id="air" class="tank"><span>🫧</span><i><u></u></i></div>
-    <div id="row"><div id="sub" class="tank"><span>🚢</span><i><u></u></i><b></b></div><div id="pearls"></div><div id="layer"></div></div>
+    <div id="air" class="tank"><span>🫧</span><i><u></u><em>Your air</em></i></div>
+    <div id="row"><div id="sub" class="tank"><span>🚢</span><i><u></u><em>Submarine air</em></i><b></b></div><div id="pearls"></div><div id="layer"></div></div>
     <p id="goal" aria-live="polite"></p>
   </div>
   <div id="stickZone"></div><div id="dashZone"></div>
   <div id="stick"><i></i><em>Slide to swim</em></div>
   <div id="dash"><b>WHOOSH</b><em>Hold, then let go</em></div>
   <div id="help"><button id="grab" type="button" hidden></button><button id="give" type="button" hidden></button></div>
+  <label class="hold lobby"><input type="checkbox"><span>We are in a game, don't restart</span></label>
   <button id="start" class="big" type="button" hidden>Start the dive</button>
 </div>
 <div id="awake" hidden><p><b>Stay awake!</b><span>Tap the bubbles</span></p></div>
@@ -42,6 +43,19 @@
 <section id="over" class="screen" hidden>
   <div class="card"><h2>The mama whale saved you all</h2><p id="why"></p><p id="stats"></p><button id="again" class="big" type="button">Dive again</button></div>
 </section>
+<button id="noteBtn" type="button" aria-label="Write a note about the game">💬</button>
+<section id="note" class="screen" hidden>
+  <form class="card" autocomplete="off">
+    <label class="hold"><input type="checkbox"><span>We are in a game, don't restart</span></label>
+    <p class="holdSay"></p>
+    <h2>What should change?</h2>
+    <p>Too hard, too easy, a bug, an idea: write it down. The game goes on in the meantime!</p>
+    <textarea id="noteText" rows="3" maxlength="500" aria-label="Your note"></textarea>
+    <button class="big" type="submit">Send</button><button id="noteNo" class="link" type="button">Back to the game</button>
+    <ul id="notes"></ul>
+  </form>
+</section>
+<div id="update" role="alert" hidden><b></b><button type="button">Wait, we are in a game</button></div>
 <div id="net" hidden></div>
 <script type="module" src="/src/main.js"></script>
 </body>

@@ -3,10 +3,27 @@
 //   node deep/server/index.js --dev   this PC only, live-reloading client
 import path from 'node:path';
 import { Dive } from './dive.js';
+import { loadNotes, writeNote, onNotes } from './notes.js';
 import { ROOT, serve, send, cleanName, ticker } from '../../server/web.js';
 
 const TICK = 1 / 30, DEEP = path.join(ROOT, 'deep');
 const dive = new Dive(), clients = new Set(), tokens = new Map(); // reconnect token -> diver
+const notes = () => { const all = loadNotes(); return JSON.stringify({ t: 'notes', news: all.filter((n) => n.read).length, list: all.slice(-12).reverse() }); };
+onNotes(() => { const s = notes(); for (const c of clients) send(c, s); });
+// "We are in a game": while that is ticked, a new version of the game (from live.js) has to wait. Without it the game
+// restarts after a short warning. Nobody here for ten minutes: the tick was forgotten.
+const WARN = Number(process.env.DEEP_WARN) || 12000, hold = { t: 'hold', on: false, by: '', ready: false, soon: 0 };
+let stopAt = 0, seenAt = Date.now();
+const tellHold = () => { const s = JSON.stringify({ ...hold, soon: stopAt ? Math.max(0, stopAt - Date.now()) : 0 }); for (const c of clients) send(c, s); };
+function setHold(on, by) { if (on === hold.on) return; hold.on = on; hold.by = on ? by : ''; if (on) stopAt = 0; tellHold(); }
+process.on('message', (m) => { if (m === 'ready' && !hold.ready) { hold.ready = true; tellHold(); } });
+process.on('disconnect', () => process.exit());
+setInterval(() => {
+  const t = Date.now(); if (clients.size) seenAt = t; else if (t - seenAt > 600000) setHold(false);
+  if (!hold.ready || hold.on) return;
+  if (!clients.size || (stopAt && t >= stopAt)) process.exit();
+  if (!stopAt) { stopAt = t + WARN; tellHold(); }
+}, 250);
 const back = (p) => { if (!p.online) { p.online = true; p.offT = 0; dive.emit('roster'); } };
 
 function onMessage(c, m) {
@@ -32,6 +49,10 @@ function onMessage(c, m) {
     case 'grab': if (p) dive.grab(p); break;
     case 'mark': if (p) dive.mark(p, m); break;
     case 'start': if (p) dive.start(); break;
+    case 'note':
+      if (Date.now() - (c.noted || 0) > 2000 && writeNote(p?.name || 'Watcher', `layer ${dive.layer}, ${dive.phase}`, m.text)) { c.noted = Date.now(); const s = notes(); for (const o of clients) send(o, s); }
+      break;
+    case 'hold': setHold(!!m.on, p?.name || 'The big screen'); break;
     case 'leave': if (p) { c.player = 0; dive.remove(p.id); } break;
   }
 }
@@ -42,7 +63,7 @@ function onConnection(ws) {
   ws.on('pong', () => { c.alive = true; });
   ws.on('error', () => {});
   ws.on('close', () => { clients.delete(c); const p = dive.players.get(c.player); if (p) { p.online = false; p.offT = 0; dive.emit('roster'); } });
-  send(c, dive.full());
+  send(c, dive.full()); send(c, notes()); send(c, JSON.stringify({ ...hold, soon: stopAt ? Math.max(0, stopAt - Date.now()) : 0 }));
 }
 // A sleeping phone keeps its socket open but goes quiet: show that diver as away.
 setInterval(() => { for (const c of clients) { const p = dive.players.get(c.player); if (p?.online && Date.now() - c.heard > 6000) { p.online = false; p.offT = 0; dive.emit('roster'); } } }, 1000);

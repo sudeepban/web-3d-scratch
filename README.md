@@ -43,6 +43,7 @@ Optional: open the game on a TV or laptop and choose "Use this as the shared big
 | Command | What it does |
 |---|---|
 | `npm run dev` | Server with live reload, this computer only |
+| `npm run deep:notes` | Shows the notes players wrote in The Deep that nobody has read yet |
 | `npm run egg:dev`, `npm run deep:dev` | The same for Egg Run and The Deep |
 | `npm run egg:tables` | Rewrite the tables in `docs/EGG_RUN.md` after editing `egg/shared/data.js` |
 | `npm test` | Both games: physics, rules, whole rounds and runs, and play over WebSockets |

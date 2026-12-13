@@ -5,3 +5,5 @@ dist/
 dist-egg/
 egg/progress.json*
 dist-deep/
+deep/notes.txt
+live-deep/

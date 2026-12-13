@@ -52,6 +52,8 @@ function onMessage(m) {
   if (m.t === 'you') { G.id = m.id; turnNo = -1; keep.set('deepIn', '1'); }
   else if (m.t === 'full-house') $('join').querySelector('h1').textContent = 'The sea is full';
   else if (m.t === 'full') G.full = m;
+  else if (m.t === 'notes') showNotes(m.list, m.news);
+  else if (m.t === 'hold') showHold(m);
   else if (m.t === 'ev') m.e.forEach(onEvent);
   else if (m.t === 's') {
     G.snap = m; G.at = performance.now();
@@ -68,7 +70,8 @@ function onMessage(m) {
     }
   }
 }
-const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; $('net').onclick = () => { if (why !== 'Reconnecting…') location.reload(); }; });
+let soonAt = 0; // when the game restarts for a new feature
+const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { if (!ok) { soonAt = 0; $('update').hidden = true; } $('net').hidden = ok; $('net').textContent = why; $('net').onclick = () => { if (why !== 'Reconnecting…') location.reload(); }; });
 let color = Number(keep.get('deepColor') ?? Math.floor(Math.random() * 8)) || 0;
 const paintColors = () => [...$('colors').children].forEach((b, i) => b.setAttribute('aria-checked', i === color));
 COLORS.forEach((c, i) => { const b = el('button'); b.type = 'button'; b.style.setProperty('--c', c); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', COLOR_NAMES[i].split(',')[0]); b.onclick = () => { color = i; paintColors(); }; $('colors').append(b); }); paintColors();
@@ -77,6 +80,26 @@ const join = () => net.join({ name: $('name').value.trim() || 'Diver', color });
 $('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); $('name').blur(); join(); };
 if (!TV && keep.get('deepIn')) join(); // the page was closed for a moment
 $('start').onclick = $('again').onclick = () => net.send({ t: 'start' });
+// "We are in a game": a new version of the game waits until this is not ticked any more
+const holds = [...document.querySelectorAll('.hold input')]; 
+for (const b of holds) b.onchange = () => net.send({ t: 'hold', on: b.checked });
+$('update').querySelector('button').onclick = () => net.send({ t: 'hold', on: true });
+function countdown() { $('update').hidden = !soonAt; if (soonAt) $('update').querySelector('b').textContent = `A new feature is ready! Restarting in ${Math.max(0, Math.ceil((soonAt - performance.now()) / 1000))}…`; }
+setInterval(countdown, 250);
+function showHold(m) {
+  for (const b of holds) b.checked = m.on;
+  document.querySelector('.holdSay').textContent = m.on ? `Ticked by ${m.by}. ${m.ready ? 'A new feature is waiting: take the tick away to get it!' : 'New features will wait until you take the tick away.'}` : 'Not ticked: the game restarts when a new feature is ready.';
+  soonAt = m.soon ? performance.now() + m.soon : 0; countdown();
+}
+// a note about the game, for whoever is building it
+let seen = Number(keep.get('deepRead')) || 0, readNow = 0;
+function showNotes(list, news) {
+  readNow = news; const fresh = readNow > seen; $('noteBtn').classList.toggle('news', fresh && $('note').hidden);
+  $('notes').replaceChildren(...list.map((o) => { const li = el('li', o.read ? 'read' : ''), head = el('b', '', ''); head.append(el('span', '', o.name), el('em', '', o.read ? '✓ Read' : 'Not read yet')); li.append(head, el('p', '', o.text)); if (o.answer) li.append(el('p', '', `Claude: ${o.answer}`)); return li; }));
+}
+$('noteBtn').onclick = () => { $('note').hidden = false; seen = readNow; keep.set('deepRead', seen); $('noteBtn').classList.remove('news'); $('noteText').focus(); }; $('noteNo').onclick = () => { $('note').hidden = true; };
+for (const n of ['keydown', 'keyup']) $('note').addEventListener(n, (e) => e.stopPropagation()); // typing must not steer the diver
+$('note').querySelector('form').onsubmit = (e) => { e.preventDefault(); const text = $('noteText').value.trim(); if (text) { net.send({ t: 'note', text }); toast('Thank you! Your note is saved.', 'good'); } $('noteText').value = ''; $('noteText').blur(); $('note').hidden = true; };
 fetch('/api/info').then((r) => r.json()).then((i) => { $('qr').lastElementChild.textContent = i.url.replace('http://', ''); }).catch(() => {});
 
 // ---------------------------------------------------------------- helping a friend: give air (hold) and carry (tap)
@@ -179,7 +202,7 @@ function frame(now) {
     if ($('goal').textContent !== goal) $('goal').textContent = goal;
     const low = swimming && diving ? Math.max(0, 1 - mine.o / 0.28) : 0; $('edge').style.opacity = st === 'out' && free ? 0.55 : low * 0.95; $('edge').classList.toggle('beat', low > 0);
     if (low > 0 && now > beat) { beat = now + 1050 - 400 * low; sfx.heart(); }
-    $('start').hidden = !(phase === 'free' && playing); $('over').hidden = !(phase === 'over' && (playing || TV)); $('again').hidden = !playing;
+    $('start').hidden = document.querySelector('.lobby').hidden = !(phase === 'free' && playing); $('over').hidden = !(phase === 'over' && (playing || TV)); $('again').hidden = !playing;
     if (phase === 'over' && !told && G.full) { told = true; $('why').textContent = G.full.why ? `${G.full.why === G.id ? 'You' : who(G.full.why)} couldn't stay awake any longer.` : 'Nobody was left awake.'; $('stats').textContent = `You reached layer ${G.full.layer}${G.full.saves ? ` and saved a friend ${G.full.saves === 1 ? 'once' : `${G.full.saves} times`}` : ''}.`; } if (phase !== 'over') told = false;
     $('join').hidden = playing || TV; $('qr').hidden = !(phase === 'free' && (TV || (playing && innerWidth > 1000)));
 

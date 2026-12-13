@@ -14,8 +14,8 @@ const VERSION = [file('script[type=module][src]', 'src'), file('link[rel=stylesh
 
 /** Fetch the page again, but never in a loop. */
 export function renew(wait = 15000) {
-  if (Date.now() - (Number(sessionStorage.getItem('renewed')) || 0) < wait) return;
-  sessionStorage.setItem('renewed', Date.now()); location.reload();
+  if (Date.now() - (Number(sessionStorage.getItem('renewed' + SEAT)) || 0) < wait) return;
+  sessionStorage.setItem('renewed' + SEAT, Date.now()); location.reload();
 }
 
 const SLOW = 0.5, DEAD = 3, LOOK = 100;
@@ -60,11 +60,11 @@ export class Net {
       if (this.slow) { this.slow = false; this.onSlow?.(false); }
       const m = JSON.parse(e.data);
       if (m.t !== 'old') return this.onMessage(m);
-      renew(); // the game was updated
+      this.old = true; renew(); // the game was updated
     };
     ws.onclose = (e) => {
       this.quiet = -1e9; // nothing to wait for until the next try
-      if (e.code === 4001) return this.onStatus(false, 'Playing in another tab. Tap to play here');
+      if (e.code === 4001) return this.onStatus(false, this.old ? 'There is a new version. Tap to get it' : 'Playing in another tab. Tap to play here');
       this.onStatus(false);
       setTimeout(() => this.open(), 600);
     };
