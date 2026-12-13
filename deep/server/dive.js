@@ -1,6 +1,6 @@
 // The rules of a dive. Divers who are awake move themselves on their own device, so swimming never feels late; the
 // server decides about everything people share: air, pearls, who is asleep, who carries whom, and the end.
-import { SEA, BUBBLERS, KINDS, LAYERS, JELLIES, jellyAt, clear, setSea, goodSea, reachable, space, hull, map, DOWN } from '../shared/sea.js';
+import { SEA, BUBBLERS, KINDS, LAYERS, JELLIES, jellyAt, shuffled, clear, setSea, goodSea, reachable, space, hull, map, DOWN } from '../shared/sea.js';
 import { pickTimes } from '../shared/pick.js';
 import { Gear } from './gear.js';
 import { Octopus } from './octopus.js';
@@ -19,7 +19,7 @@ export const HATS = 10, SUITS = 5;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class Dive {
-  constructor(rnd = Math.random) { Object.assign(this, { rnd, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0, kind: 'reef', seed: 0, seen: [], baby: null, won: false, picks: [], now: 0, octo: null }); this.gear = new Gear(this); }
+  constructor(rnd = Math.random) { Object.assign(this, { rnd, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0, kind: 'reef', seed: 0, order: shuffled(rnd), baby: null, won: false, picks: [], now: 0, octo: null }); this.gear = new Gear(this); }
   emit(k, o = {}) { this.ev.push({ k, ...o }); }
   get here() { return [...this.players.values()].filter((p) => p.online); }
   get tank() { return Math.max(R.TANK_MIN, R.TANK - R.TANK_LESS * (this.layer - 1)) * (1 + 0.18 * (this.gear.up.tank || 0)); }
@@ -41,7 +41,7 @@ export class Dive {
 
   start() {
     if (this.phase !== 'free' && this.phase !== 'over') return;
-    Object.assign(this, { layer: 1, sub: 0, why: 0, saves: 0, seen: [], won: false, picks: [] }); this.gear = new Gear(this); this.next();
+    Object.assign(this, { layer: 1, sub: 0, why: 0, saves: 0, order: shuffled(this.rnd), won: false, picks: [] }); this.gear = new Gear(this); this.next();
   }
   next() {
     const n = Math.max(1, this.here.length), first = this.layer === 1; this.sub = Math.min(this.sub + Math.max(R.ALONE[first ? 0 : 1], (first ? R.PER_DIVER : R.MORE) * n), 4 * n); // a little extra for somebody alone
@@ -54,10 +54,9 @@ export class Dive {
     this.pearls = pick.map(([x, y], i) => ({ id: i + 1, x, y, vx: 0, vy: 0, st: 0, loose: false })); this.gear.layer(places, this.pearls); // st: 0 in the sea, 1 carried, 2 on board
     this.go('dive'); this.emit('layer', { n: this.layer });
   }
-  /** Another kind of sea than the last one, and if possible one we have not seen on this dive. Returns where pearls can lie. */
+  /** The sea of this layer. Returns where pearls can lie. */
   newSea() {
-    const n = this.layer, can = n >= LAYERS ? ['den'] : Object.keys(KINDS).filter((k) => n >= KINDS[k].from && n <= KINDS[k].to && k !== this.seen.at(-1)), count = (k) => this.seen.filter((o) => o === k).length;
-    const least = Math.min(...can.map(count)), pool = can.filter((k) => count(k) === least); this.kind = pool[Math.floor(this.rnd() * pool.length)]; this.seen.push(this.kind);
+    const n = this.layer; this.kind = this.order[n - 1];
     if (n === 1) { setSea('reef'); this.seed = 0; return reachable().pearls; }
     const good = goodSea(this.kind, this.rnd); this.seed = good.seed; this.kind = map.kind; return good.pearls;
   }

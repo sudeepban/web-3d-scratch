@@ -15,14 +15,24 @@ const nearest = (x, y, list) => { let d = Infinity; for (const p of list) d = Ma
 /** What can come after what: `from` and `to` are the layers where a kind appears. The first is always the reef, the last always the den. */
 export const KINDS = {
   reef: { name: 'Sunny Reef', hint: 'Find 3 pearls and bring them to the submarine', from: 1, to: 3 },
-  kelp: { name: 'Kelp Forest', hint: 'The pearls hide between the tall plants', from: 2, to: 5 },
-  wreck: { name: 'Sunken Ships', hint: 'Look inside! The way in is at the side or on the deck', from: 3, to: 7 },
-  vents: { name: 'Volcano Field', hint: 'The bubbles above a volcano give you air', from: 4, to: 8 },
-  crystal: { name: 'Crystal Caves', hint: 'Follow the light of the crystals', from: 5, to: 9 },
-  dark: { name: 'The Dark', hint: 'Stay together: your lamps shine further', from: 7, to: 9 },
+  kelp: { name: 'Kelp Forest', hint: 'The pearls hide between the tall plants', from: 2, to: 6 },
+  wreck: { name: 'Sunken Ships', hint: 'Look inside! The way in is at the side or on the deck', from: 2, to: 8 },
+  vents: { name: 'Volcano Field', hint: 'The bubbles above a volcano give you air', from: 3, to: 9 },
+  crystal: { name: 'Crystal Caves', hint: 'Follow the light of the crystals', from: 4, to: 9 },
+  dark: { name: 'The Dark', hint: 'Stay together: your lamps shine further', from: 6, to: 9 },
   den: { name: 'The Deepest Place', hint: 'Listen! Follow the song to the baby whale', from: 10, to: 10 },
 };
 export const LAYERS = 10;
+/** The order of the layers for one dive: shuffled like cards, so it is a surprise. Every kind comes at least once (each has
+ *  its own material), never twice in a row, and the dark ones stay deep. */
+export function shuffled(rnd) {
+  const all = Object.keys(KINDS).filter((k) => k !== 'reef' && k !== 'den');
+  for (;;) {
+    const deck = [...all]; while (deck.length < LAYERS - 2) { const k = ['reef', ...all][Math.floor(rnd() * (all.length + 1))]; if (deck.filter((o) => o === k).length < 2) deck.push(k); }
+    for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    const order = ['reef', ...deck, 'den']; if (order.every((k, i) => i + 1 >= KINDS[k].from && i + 1 <= KINDS[k].to && k !== order[i - 1])) return order;
+  }
+}
 /** How much light is left on a layer, from 1 to almost nothing. */
 export const lightAt = (layer) => [1, 0.95, 0.86, 0.74, 0.62, 0.5, 0.38, 0.27, 0.17, 0.1][Math.min(LAYERS, Math.max(1, layer)) - 1];
 

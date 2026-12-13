@@ -191,7 +191,9 @@ function tag(key, { x, y, up = 0, text, ring = -1, help = false, always = false 
   if (off ? !always : py < 84 && !help) return; // in the picture, but its name would cover the numbers at the top
   let t = tags.get(key); if (!t) { t = { e: el('div'), arrow: el('span', 'arrow', '➤'), ring: el('span', 'ring'), text: el('span') }; t.e.append(t.arrow, t.ring, t.text); $('tags').append(t.e); tags.set(key, t); }
   t.seen = true; if (t.text.textContent !== text) t.text.textContent = text; t.ring.style.display = ring < 0 ? 'none' : ''; t.ring.style.setProperty('--v', ring); t.e.className = `${help ? 'help' : ''} ${off ? 'off' : ''}`;
-  if (off) { t.arrow.style.transform = `rotate(${Math.atan2(py - H / 2, px - W / 2)}rad)`; const w = t.e.offsetWidth / 2 + 8; px = Math.min(W - w, Math.max(w, px)); py = Math.min(H - 190, Math.max(122, py)); while (placed.some((o) => Math.abs(o[0] - px) < o[2] + w && Math.abs(o[1] - py) < 32)) py += 33; placed.push([px, py, w]); } else py = Math.max(py, 122);
+  if (off) { t.arrow.style.transform = `rotate(${Math.atan2(py - H / 2, px - W / 2)}rad)`; const w = t.e.offsetWidth / 2 + 8; px = Math.min(W - w, Math.max(w, px));
+    const side = !TV && (px - w < 220 || px + w > W - 220), mid = Math.abs(px - W / 2) < w + Math.min(200, W * 0.4); // at the very edge, but not under the numbers, the stick or the buttons
+    py = Math.min(H - (side ? 190 : 12), Math.max(mid || (W < H) ? 122 : px > W / 2 ? 140 : 46, py)); while (placed.some((o) => Math.abs(o[0] - px) < o[2] + w && Math.abs(o[1] - py) < 32)) py += 33; placed.push([px, py, w]); } else py = Math.max(py, 122);
   t.e.style.transform = `translate(${px}px, ${py}px) translate(-50%, -100%)`;
 }
 

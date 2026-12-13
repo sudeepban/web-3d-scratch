@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, space, hull } from '../deep/shared/sea.js';
+import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
@@ -115,7 +115,7 @@ test('The Deep: the submarine has one tank for everybody, and springs help a lit
   const [d, a, b] = team(2); assert.equal(d.sub, 2 * R.PER_DIVER); at(b, 80, -14);
   a.air = 0.2; at(a, SEA.sub.x + 6, SEA.sub.y); const s = d.sub; run(d, 2.5); assert.ok(a.air > 0.97); assert.ok(d.sub < s - 0.75);
   d.sub = 0.1; a.air = 0.2; run(d, 2); assert.equal(d.sub, 0); assert.ok(d.ev.some((e) => e.k === 'empty')); assert.ok(a.air < 0.35);
-  const w = BUBBLERS[0]; at(b, w.x, w.y + 2); b.air = 0.1; run(d, 4); assert.ok(b.air > 0.2); run(d, 30, () => { a.air = 1; }); assert.ok(b.air <= R.SPRING_MAX + 0.01);
+  const w = BUBBLERS[0]; d.gear.fire[0].t = -99; at(b, w.x, w.y + 2); b.air = 0.1; run(d, 4); assert.ok(b.air > 0.2); run(d, 30, () => { a.air = 1; }); assert.ok(b.air <= R.SPRING_MAX + 0.01);
   a.air = 1; asleep(d, b); at(b, w.x, w.y + 1.5); run(d, 4); assert.equal(b.st, 'swim', 'a spring wakes you for free');
 });
 
@@ -188,4 +188,13 @@ test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {
   asleep(d, b); at(c, b.x, b.y); d.grab(c); c.online = false; run(d, 4); assert.equal(b.by, 0, 'the carrier lost the Wi-Fi'); assert.equal(c.st, 'away'); c.online = true; run(d, 0.1); assert.equal(c.st, 'swim');
   b.online = false; run(d, 5); assert.equal(d.phase, 'dive', 'somebody who lost the Wi-Fi asleep does not end the dive');
   d.remove(a.id); d.remove(c.id); run(d, R.AWAY + 1); assert.equal(d.players.size, 0); run(d, 1); assert.equal(d.phase, 'free', 'the sea is ready for the next divers');
+});
+
+test('The Deep: the order of the layers is a surprise, and every kind comes by', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, second = new Set(), seventh = new Set();
+  for (let i = 0; i < 200; i++) {
+    const o = shuffled(rnd); assert.equal(o.length, LAYERS); assert.equal(o[0], 'reef'); assert.equal(o.at(-1), 'den'); assert.deepEqual(new Set(o), new Set(Object.keys(KINDS)));
+    assert.ok(o.every((k, j) => j + 1 >= KINDS[k].from && j + 1 <= KINDS[k].to && k !== o[j - 1]), o.join()); second.add(o[1]); seventh.add(o[6]);
+  }
+  assert.ok(second.size >= 2 && seventh.size >= 4, [...second, '/', ...seventh].join());
 });

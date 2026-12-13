@@ -88,8 +88,20 @@ export class SeaView {
         const [e, f] = cut[0].out ? cut : [cut[1], cut[0]], z = -15;
         for (const [v, depth] of [[e, 0], [e, z], [f, 0], [f, 0], [e, z], [f, z]]) put(side, v[0], v[1], depth, color(v[0], v[1], 0));
       }
-      if (q.some((v) => v[3] < -1.2 && v[2] > -0.9)) fan(q, (v) => put(wall, v[0], v[1], -3.4 + shake(v[0] + v[1] * 5) * 1.6, c.copy(inner).lerp(stone2, 0.35 + 0.3 * wob(v[1], v[0]))));
-      if (q.some((v) => v[2] > -1.4)) fan(clip(q, (v) => v[3] + 2.2)[0], (v) => put(lid, v[0], v[1], 2.45 + shake(v[0] * 2 + v[1]) * 0.8, color(v[0], v[1], -2)));
+      if (q.some((v) => v[3] < -1.2 && v[2] > -0.9)) { // the wall at the back of a cave: where the cave opens it goes on backwards, like the side of a rock
+        const z = (v) => -3.4 + shake(v[0] + v[1] * 5) * 1.6, col = (v) => c.copy(inner).lerp(stone2, 0.35 + 0.3 * wob(v[1], v[0])), [poly, cut] = clip(q, (v) => v[3] + 1.2);
+        fan(poly, (v) => put(wall, v[0], v[1], z(v), col(v)));
+        if (cut.length === 2) for (const [v, far] of [[cut[0], 0], [cut[0], 1], [cut[1], 0], [cut[1], 0], [cut[0], 1], [cut[1], 1]]) put(wall, v[0] + (far ? shake(v[1]) : 0), v[1], far ? -15 : z(v), color(v[0], v[1], -2));
+      }
+      if (q.some((v) => v[2] > -1.4)) { // the rock in front of a cave is as thick as a real one, and round at its edge
+        const z = (v) => 2.45 - 0.75 * clamp(1 - (-2.2 - v[3]) / 1.4, 0, 1) + shake(v[0] * 2 + v[1]) * 0.8, [poly, cut] = clip(q, (v) => v[3] + 2.2);
+        fan(poly, (v) => put(lid, v[0], v[1], z(v), color(v[0], v[1], -2)));
+        if (cut.length === 2) { // towards us it leans over the way in, so there is a lip of stone
+          const back = (v) => { const e = 0.05, nx = cliff(v[0] + e, v[1]) - cliff(v[0] - e, v[1]), ny = cliff(v[0], v[1] + e) - cliff(v[0], v[1] - e), n = Math.hypot(nx, ny) || 1; return [v[0] + (nx / n) * 0.55, v[1] + (ny / n) * 0.55]; };
+          const row = (v) => [[v[0], v[1], z(v)], [...back(v), 1.1], [v[0], v[1], 0.6]], A = row(cut[0]), B = row(cut[1]);
+          for (let k = 0; k < 2; k++) for (const w of [A[k], A[k + 1], B[k], B[k], A[k + 1], B[k + 1]]) put(lid, ...w, color(cut[0][0], cut[0][1], k ? -2.4 : -2));
+        }
+      }
     }
     const mesh = (o, extra) => { for (let i = 0; i < o.c.length; i += 9) for (let k = 0; k < 3; k++) o.c[i + k] = o.c[i + k + 3] = o.c[i + k + 6] = (o.c[i + k] + o.c[i + k + 3] + o.c[i + k + 6]) / 3; /* one colour for each facet */ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ ...FLAT, side: THREE.DoubleSide, ...extra })); this.world.add(m); return m; };
     mesh(face); mesh(side); mesh(wall);
