@@ -205,7 +205,6 @@ export class SeaView {
       [gem(0.35).translate(0.5, 0.1, 0), skin], [new THREE.SphereGeometry(0.4, 8, 4, 0, Math.PI * 2, 0, 1.5).rotateZ(0.65).translate(0.46, 0.12, 0), suit],
       [new THREE.CapsuleGeometry(0.16, 0.5, 1, 6).rotateZ(Math.PI / 2).translate(-0.12, 0.36, 0.14), '#dfe7f2'], [new THREE.CapsuleGeometry(0.16, 0.5, 1, 6).rotateZ(Math.PI / 2).translate(-0.12, 0.36, -0.14), '#dfe7f2']], eyes = [], lids = [];
     for (const s of [-1, 1]) {
-      parts.push([new THREE.CapsuleGeometry(0.09, 0.3, 1, 5).rotateZ(1.9).translate(0.2, -0.16, s * 0.3), suit], [gem(0.11, 0).translate(0.4, -0.24, s * 0.3), skin]);
       eyes.push([gem(0.11).translate(0.74, 0.14, s * 0.15), '#ffffff'], [gem(0.06).translate(0.82, 0.14, s * 0.15), '#16304f']);
       lids.push([gem(0.115).translate(0.74, 0.13, s * 0.15), '#f0bd92'], [new THREE.BoxGeometry(0.05, 0.035, 0.17).translate(0.845, 0.1, s * 0.15), '#5a3a3a']);
     }
@@ -213,6 +212,8 @@ export class SeaView {
     parts.push(...this.hat(hat), ...this.pattern(pat, suit)); man.add(body); body.add(new THREE.Mesh(paint(parts), this.mat));
     o.eyes = new THREE.Mesh(paint(eyes), this.mat); o.lids = new THREE.Mesh(paint(lids), this.mat); body.add(o.eyes, o.lids);
     const leg = paint([[new THREE.CapsuleGeometry(0.11, 0.36, 1, 5).rotateZ(Math.PI / 2).translate(-0.22, 0, 0), suit], [new THREE.CylinderGeometry(0.34, 0.12, 0.56, 4, 1).rotateY(Math.PI / 4).scale(0.35, 1, 1).rotateZ(Math.PI / 2).translate(-0.72, 0, 0), fin]]);
+    const arm = paint([[new THREE.CapsuleGeometry(0.09, 0.3, 1, 5).rotateZ(1.9).translate(0.12, -0.08, 0), suit], [gem(0.11, 0).translate(0.32, -0.16, 0), skin]]);
+    o.arm = [-1, 1].map((s) => { const a = new THREE.Mesh(arm, this.mat); a.position.set(0.08, -0.08, s * 0.3); body.add(a); return a; });
     o.leg = [-1, 1].map((s) => { const l = new THREE.Mesh(leg, this.mat); l.position.set(-0.5, -0.02, s * 0.14); body.add(l); return l; });
     this.scene.add(man); return o;
   }
@@ -220,13 +221,16 @@ export class SeaView {
   pose(o, s, dt, t) {
     const speed = Math.hypot(s.vx, s.vy), still = s.effort < 0.05 && speed < 1.2, left = Math.cos(s.a) < -0.05;
     o.fast = Math.max(0, o.fast - dt); o.eyes.visible = !s.asleep; o.lids.visible = !!s.asleep;
-    const want = s.asleep ? (left ? Math.PI + 0.55 : -0.55) + Math.sin(t * 0.9) * 0.12 : still ? (left ? Math.PI - 0.12 : 0.12) : s.a;
+    const towed = s.tow !== undefined; // held by the octopus: upright, wriggling, with an arm of it around you. Carried by a friend: on your back, with your hands in theirs
+    const want = s.held ? Math.PI / 2 + Math.sin(t * 8) * 0.2 : towed ? s.tow + Math.sin(t * 1.6) * 0.1 : s.asleep ? (left ? Math.PI + 0.55 : -0.55) + Math.sin(t * 0.9) * 0.12 : still ? (left ? Math.PI - 0.12 : 0.12) : s.a;
     o.face = turn(o.face, want, 1 - Math.exp(-(still || s.asleep ? 2.5 : 11) * dt));
-    if (Math.abs(Math.cos(o.face)) > 0.2) o.flip = Math.cos(o.face) < 0 ? Math.PI : 0;
+    if (s.held) o.flip = 0; else if (Math.abs(Math.cos(o.face)) > 0.2) o.flip = (Math.cos(o.face) < 0 ? Math.PI : 0) + (towed ? Math.PI : 0);
     o.rolled = damp(o.rolled, o.flip, 9, dt); o.legs += dt * (s.asleep ? 0.8 : 3 + 13 * s.effort + (o.fast ? 22 : 0));
-    o.man.position.set(s.x, s.y + Math.sin(t * 1.8 + o.color) * 0.07, s.z || 0); o.man.rotation.y = -0.5 * Math.cos(o.face);
+    o.man.position.set(s.x, s.y + Math.sin(t * 1.8 + o.color) * 0.07, s.held ? 2.1 : s.z || 0); o.man.rotation.y = s.held ? -1.15 + Math.sin(t * 5) * 0.25 : -0.5 * Math.cos(o.face);
     const long = 1 + (o.fast ? 0.22 : 0) - 0.16 * (s.charge || 0); o.body.rotation.set(o.rolled + Math.sin(o.legs * 0.5) * 0.06, 0, o.face, 'ZYX'); o.body.scale.set(1.12 * long, 1.12 / Math.sqrt(long), 1.12 / Math.sqrt(long));
-    o.leg.forEach((l, i) => { l.rotation.z = s.asleep ? -0.25 - i * 0.2 : Math.sin(o.legs + i * Math.PI) * (0.16 + 0.4 * s.effort); });
+    o.arm.forEach((a, i) => { a.rotation.z = damp(a.rotation.z, s.held ? 1.5 + Math.sin(t * 13 + i * 2.2) * 0.75 : towed ? 1.15 : s.asleep ? -0.5 + Math.sin(t * 0.9 + i) * 0.15 : 0, 14, dt); }); o.eyes.scale.setScalar(s.held ? 1.18 : 1);
+    if (s.held) { if (this.coil.parent !== o.body) o.body.add(this.coil); this.coil.visible = true; this.coil.scale.setScalar(1 + Math.sin(t * 6) * 0.05); } else if (this.coil.parent === o.body) this.coil.removeFromParent();
+    o.leg.forEach((l, i) => { l.rotation.z = s.held ? Math.sin(t * 15 + i * Math.PI) * 0.6 : s.asleep ? -0.25 - i * 0.2 : Math.sin(o.legs + i * Math.PI) * (0.16 + 0.4 * s.effort); });
     if ((o.next -= dt) < 0) { o.next = (s.asleep ? 1.8 : 0.9) + Math.random() * 1.2; for (let i = 0; i < (s.asleep ? 1 : 3); i++) this.blow(s.x + Math.cos(o.face) * 0.6, s.y + 0.2 + i * 0.12, s.vx * 0.3, 0.6, 0.06 + Math.random() * 0.08); }
   }
 
@@ -288,6 +292,7 @@ export class SeaView {
     for (const s of [-1, 1]) bits.push([new THREE.BoxGeometry(0.85, 0.2, 0.3).rotateZ(s * -0.42).translate(s * 0.55, 0.52, 1.16), dark]); // angry eyebrows
     this.octo = new THREE.Group(); this.octo.add(new THREE.Mesh(paint(bits), this.mat)); this.eyesM = new THREE.MeshLambertMaterial({ color: '#ffe36a', emissive: '#ffcf3a', emissiveIntensity: 1, flatShading: true });
     this.octo.add(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => gem(0.34).scale(1, 0.85, 0.6).translate(s * 0.52, 0.2, 1.08))), this.eyesM), new THREE.Mesh(paint([-1, 1].map((s) => [new THREE.BoxGeometry(0.42, 0.1, 0.1).translate(s * 0.52, 0.2, 1.3), '#1a0d1c'])), this.mat));
+    this.coil = new THREE.Mesh(paint([0, 1].flatMap((i) => [[new THREE.TorusGeometry(0.43, 0.15 - i * 0.03, 5, 9).rotateY(Math.PI / 2 + 0.25 - i * 0.4).translate(-0.28 + i * 0.3, 0, 0), skin], ...[0, 1, 2].map((k) => [gem(0.07, 0).translate(-0.28 + i * 0.3 + 0.05, -0.3 + k * 0.1, 0.5 - k * 0.16), '#ffb3b8'])])), this.mat); // the arm that holds you
     this.octo.visible = false; this.octo.scale.setScalar(1.25); this.scene.add(this.octo); this.arms = new THREE.InstancedMesh(paint([[new THREE.CylinderGeometry(0.8, 1, 1.25, 6).translate(0, 0.5, 0), skin], [gem(0.42, 0).scale(1, 0.8, 1).translate(0.2, 0.45, 0.72), '#ffb3b8']]), this.mat, 8 * 8); this.arms.frustumCulled = false; this.arms.visible = false; this.scene.add(this.arms);
     this.eyeL = new THREE.PointLight('#ff7a4a', 0, 12, 1.3); this.scene.add(this.eyeL); this.oc = { lean: 0, grab: 0, wave: 0 };
   }
@@ -334,8 +339,8 @@ export class SeaView {
     let drones = 0, beam = null; const f = w.focus;
     for (const s of w.divers) {
       if (!this.divers.has(s.id)) this.divers.set(s.id, this.diver(s));
-      const o = this.divers.get(s.id); o.man.visible = s.st !== 'sub' && !w.down;
-      if (w.down) continue; // everybody is inside
+      const o = this.divers.get(s.id); o.man.visible = s.st !== 'sub' && s.st !== 'in' && !w.down;
+      if (w.down || s.st === 'in') continue; // everybody is inside
       if (s.st === 'sub') {
         const d = (this.drones[drones] ||= this.scene.add(new THREE.Mesh(this.droneG, this.mat)).children.at(-1)); drones++;
         d.visible = w.whale < 0; d.position.set(s.x, s.y + Math.sin(t * 2) * 0.1, 1); d.rotation.y = Math.sin(t) * 0.3;
@@ -371,10 +376,10 @@ export class SeaView {
     }
 
     // the camera looks a little ahead and never past the edges of the sea
-    const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : 3.4;
-    this.at.x = damp(this.at.x, wt >= 0 || w.down ? bx - (w.down ? 0 : 2) : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
-    this.at.y = damp(this.at.y, w.down ? by + 0.5 : wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
-    this.back2 = damp(this.back2 || 0, wt >= 0 || w.mama ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : w.down ? (Math.max(4.1, 6 / this.cam.aspect) - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20)) : 0, w.down ? 2.6 : 1.6, dt); // further away, so all of the whale fits
+    const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : 3.4, close = w.down || w.inside;
+    this.at.x = damp(this.at.x, wt >= 0 || close ? bx - (close ? 0 : 2) : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
+    this.at.y = damp(this.at.y, close ? by + 0.5 : wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
+    this.back2 = damp(this.back2 || 0, wt >= 0 || w.mama ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : close ? (Math.max(4.1, 6 / this.cam.aspect) - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20)) : 0, close ? 2.6 : 1.6, dt); // further away, so all of the whale fits
     const sh = this.shake; this.cam.position.set(this.at.x + Math.sin(t * 47) * sh, this.at.y + Math.sin(t * 61) * sh, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
 
     // light: blue and bright above, dark in the caves, where your lamp comes on
@@ -409,7 +414,7 @@ export class SeaView {
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
     this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
-    const inside = this.cabin.draw({ crew: w.divers.filter((d) => wt < 0 && (w.down || d.st === 'sub')), open: w.down || (wt < 0 && !w.mama && hull(f.x, f.y) < 5), air: w.air || 0, down: w.down }, dt, t);
+    const inside = this.cabin.draw({ crew: w.divers.filter((d) => wt < 0 && (w.down || d.st === 'sub' || d.st === 'in')), open: w.down || (wt < 0 && !w.mama && hull(f.x, f.y) < 5), air: w.air || 0, down: w.down }, dt, t);
     if (inside && !this.fireL.intensity) { this.fireL.color.set('#ffd9a0'); this.fireL.position.set(SEA.sub.x + 0.3, SEA.sub.y + 0.9, 1.6); this.fireL.intensity = 9 * this.cabin.open; } // the lamp in the submarine
     if (w.down) for (let k = dt * 90; k > Math.random(); k--) { const b = this.blow(SEA.sub.x + (Math.random() - 0.5) * 26, SEA.sub.y - 9, 0, 9, 0.08 + Math.random() * 0.24, 1.9, 10); if (b) b.z = -3 - Math.random() * 5; } // the sea rushes past
     JELLIES.forEach((j, i) => { const [x, y] = jellyAt(j, w.time), q = Math.sin(t * 2.6 + i * 1.9); this.jelly.setMatrixAt(i, M4.compose(P.set(x, y, 0), Q.setFromEuler(E.set(0, t * 0.2 + i, Math.sin(t * 0.8 + i) * 0.16)), S.set(1 + q * 0.12, 1 - q * 0.14, 1 + q * 0.12))); }); this.jelly.instanceMatrix.needsUpdate = true;

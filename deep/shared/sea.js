@@ -2,6 +2,8 @@
 // server and the drawing all use it, so what you see is exactly what you bump into.
 /** How long the submarine needs to sink to the next layer. Seconds. */
 export const DOWN = 6.5;
+/** How far you can walk to the left and to the right inside the submarine. */
+export const CABIN = [-2.5, 3.2];
 export const SEA = { w: 140, h: 54, sub: { x: 62, y: -12, half: 3.4, r: 1.9 } };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

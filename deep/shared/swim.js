@@ -6,6 +6,9 @@ import { space } from './sea.js';
 export const FEEL = { speed: 6.4, accel: 13, glide: 0.8, turn: 2 };
 export const SWIM = { R: 0.62, WHOOSH: 17, WHOOSH_TIME: 0.16, REST: 0.45, CHARGE: 0.7, TOP: -0.7, STEP: 1 / 60 };
 
+/** How far behind you a friend floats while you carry them. */
+export const TOW = 1.75;
+
 export const diver = (x, y) => ({ x, y, vx: 0, vy: 0, a: 0, boostT: 0, rest: 0, bump: 0 });
 
 /** One step. `input`: x and y from -1 to 1, and `kick` from 0 to 1 on the step the button is let go (otherwise null). */

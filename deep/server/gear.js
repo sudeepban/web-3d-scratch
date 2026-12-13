@@ -15,7 +15,7 @@ const PLACE = {
 };
 
 export class Gear {
-  constructor(dive) { Object.assign(this, { d: dive, store: {}, up: {}, bell: null, bits: [], fire: [], horn: false }); }
+  constructor(dive) { Object.assign(this, { d: dive, store: {}, up: {}, bell: null, bits: [], fire: [], horn: false, med: 0 }); }
   /** A new layer: new materials, the volcanoes wake up, and the bell waits at the submarine. `near`: can you swim there? */
   layer(kind, near, pearls) {
     this.bits = []; this.scatter('m', G.METAL, () => true, near, pearls); const own = PLACE[kind]; if (own) this.scatter(own[0], G.MORE, own[1], near, pearls);
@@ -37,13 +37,15 @@ export class Gear {
   /** How many refills fit into the submarine. */
   room(n) { return 4 * n + G.TANK * (this.up.air || 0); }
   buy(p, k) {
-    const cost = price(k, this.up), ok = p.online && (p.st === 'sub' || (p.st === 'swim' && !p.grip && hull(p.x, p.y) < G.SHOP_FAR));
+    const cost = price(k, this.up), ok = p.online && (p.st === 'sub' || p.st === 'in' || (p.st === 'swim' && !p.grip && hull(p.x, p.y) < G.SHOP_FAR));
     if (!enough(cost, this.store) || !ok || this.d.phase !== 'dive') return;
     for (const m in cost) this.store[m] -= cost[m]; this.up[k] = (this.up[k] || 0) + 1;
     if (k === 'bell' && !this.bell) this.bell = { ...home(), by: 0, fill: 0, full: false };
-    if (k === 'air') this.d.sub += G.TANK; if (k === 'horn') this.horn = true;
-    this.d.emit('built', { id: p.id, what: k, n: this.up[k] });
+    if (k === 'air') this.d.sub += G.TANK; if (k === 'horn') this.horn = true; if (k === 'med') this.med++;
+    this.d.emit('built', { id: p.id, what: k, n: this.up[k] }); if (k === 'med' && p.tired) this.cure(p);
   }
+  /** Take the medicine: you are not dizzy any more. */
+  cure(p) { if (!this.med || !p.tired || p.st === 'out' || p.grip || hull(p.x, p.y) > G.SHOP_FAR && p.st === 'swim') return; this.med--; p.tired = false; p.dizzy = 0; this.d.emit('cured', { id: p.id }); }
   /** Pick the bell up, or put it down. */
   take(p) {
     const b = this.bell; if (!b || p.st !== 'swim' || p.grip || p.hold || !p.online || this.d.phase !== 'dive') return;
@@ -77,6 +79,6 @@ export class Gear {
   }
   snap() {
     const r = (v) => Math.round(v * 100) / 100;
-    return { m: this.store, up: this.up, mt: this.bits.map((o) => [r(o.x), r(o.y), o.k]), f: this.fire.map((f) => f.st), ...(this.horn && { hn: 1 }), ...(this.bell && { bl: [r(this.bell.x), r(this.bell.y), this.bell.by, r(this.bell.fill)] }) };
+    return { m: this.store, up: this.up, mt: this.bits.map((o) => [r(o.x), r(o.y), o.k]), f: this.fire.map((f) => f.st), ...(this.horn && { hn: 1 }), ...(this.med && { md: this.med }), ...(this.bell && { bl: [r(this.bell.x), r(this.bell.y), this.bell.by, r(this.bell.fill)] }) };
   }
 }

@@ -63,5 +63,6 @@ textarea { resize: none; font-size: 18px; margin-bottom: 10px; } .link { backgro
 body.tv #goal { font-size: 28px; } body.tv #row { font-size: 26px; } body.tv #tags div { font-size: 22px; } body.tv #toasts p { font-size: 26px; }
 @media (prefers-reduced-motion: reduce) { #edge.beat, #tags .help .ring { animation: none; } }
 body.down #stick, body.down #dash, body.down #goal, body.down #help, body.down #air { visibility: hidden !important; }
+body.inside #dash, body.inside #dash em { display: none; } body.inside #help { bottom: calc(26px + var(--b)); } #help #inBtn { background: #8fe8ff; } #help #helmBtn { background: #ffd02e; } #help #medBtn { background: #9bf0b0; }
 body.down #banner.low { bottom: 7%; }
 body:has(#help button:not([hidden])) #dash em { visibility: hidden; }

@@ -53,15 +53,32 @@ export class Cabin {
     for (const [g, c] of head) parts.push([g.translate(-0.44, 0.52, 0), c]);
     const m = new THREE.Mesh(paint(parts), this.v.mat); this.room.add(m); return m;
   }
+  /** Somebody who walks about, with two legs. */
+  walker({ color, hat = 0, suit: pat = 0 }) {
+    const suit = COLORS[color] || COLORS[0], skin = '#ffd9b0', parts = [[new THREE.CapsuleGeometry(0.29, 0.4, 2, 7).translate(0, 0.95, 0), suit], ...this.v.pattern(pat, suit).map(([g, c]) => [g.rotateZ(Math.PI / 2).translate(0, 1.07, 0), c])];
+    const head = [[gem(0.35).translate(0.5, 0.1, 0), skin], [new THREE.SphereGeometry(0.4, 8, 4, 0, Math.PI * 2, 0, 1.5).rotateZ(0.65).translate(0.46, 0.12, 0), suit], ...this.v.hat(hat)];
+    for (const s of [-1, 1]) head.push([gem(0.11).translate(0.74, 0.14, s * 0.15), '#ffffff'], [gem(0.06).translate(0.82, 0.14, s * 0.15), '#16304f']);
+    for (const [g, c] of head) parts.push([g.translate(-0.44, 1.47, 0), c]);
+    const limb = (c, l) => paint([[new THREE.CapsuleGeometry(0.11, l, 1, 5).translate(0, -l / 2, 0), c], [gem(0.13, 0).scale(1.3, 0.8, 1).translate(0.04, -l - 0.1, 0), skin]]), man = new THREE.Group(), mat = this.v.mat; man.add(new THREE.Mesh(paint(parts), mat));
+    const put = (g, x, y, z) => { const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); man.add(m); return m; }, leg = limb(suit, 0.42), arm = limb(suit, 0.32);
+    man.userData = { legs: [put(leg, 0, 0.6, 0.15), put(leg, 0, 0.6, -0.15)], arms: [put(arm, 0, 1.2, 0.36), put(arm, 0, 1.2, -0.36)], face: -1.2, step: 0, x: null }; man.scale.setScalar(0.84); this.room.add(man); return man;
+  }
   /** Where number `i` of `n` sits, in the sea. */
   static seat(i, n) { return [BX + 0.35 + (i - (n - 1) / 2) * Math.min(1.15, 5.4 / n), BY + FLOOR + 1]; }
-  /** `crew`: who sits inside, `open`: can we look in, `air`: 0 to 1, `down`: are we sinking to the next layer. Gives back whether there is something to see. */
+  walk(m, s, i, dt, t) {
+    const u = m.userData, wheel = s.st === 'sub', x = wheel ? 3.45 : s.x - BX, v = u.x === null ? 0 : (x - u.x) / Math.max(dt, 0.001), go = Math.min(1, Math.abs(v) / 2); u.x = x; u.step += dt * 11 * go;
+    const face = wheel ? -0.35 : go > 0.15 ? (v > 0 ? -0.3 : -Math.PI + 0.3) : -1.25 + Math.sin(t * 0.6 + i * 2) * 0.35; u.face = THREE.MathUtils.damp(u.face, face, 10, dt);
+    m.position.set(x, FLOOR + Math.abs(Math.sin(u.step)) * 0.05, 0.15 + (i % 3) * 0.16); m.rotation.y = u.face;
+    u.legs.forEach((l, k) => { l.rotation.z = Math.sin(u.step + k * Math.PI) * 0.75 * go; }); u.arms.forEach((a, k) => { a.rotation.z = wheel ? 1.35 + Math.sin(t * 1.4 + k * 2) * 0.2 : Math.sin(u.step + (1 - k) * Math.PI) * 0.6 * go; a.rotation.x = wheel ? 0 : (k ? 1 : -1) * 0.12; });
+  }
+  /** `crew`: who sits inside, who has `st: 'in'` walks about at its own `x`, and `sub` stands at the wheel. `open`: can we look in, `air`: 0 to 1, `down`: are we sinking to the next layer. Gives back whether there is something to see. */
   draw({ crew, open, air, down }, dt, t) {
     this.open = THREE.MathUtils.damp(this.open, open ? 1 : 0, 6, dt); const seen = this.open > 0.02; this.room.visible = seen; this.face.visible = this.open < 0.98; this.faceM.opacity = 1 - this.open; this.faceM.depthWrite = !seen; this.prop.rotation.x += dt * (down ? 16 : 1.5);
-    for (const [id, o] of this.crew) { const s = crew.find((d) => d.id === id); if (!s || o.key !== `${s.color}|${s.hat}|${s.suit}`) { this.room.remove(o.m); o.m.geometry.dispose(); this.crew.delete(id); } }
+    for (const [id, o] of this.crew) { const s = crew.find((d) => d.id === id); if (!s || o.key !== `${s.color}|${s.hat}|${s.suit}|${down}`) { this.room.remove(o.m); o.m.traverse((m) => m.geometry?.dispose()); this.crew.delete(id); } }
     if (!seen) return false;
     crew.forEach((s, i) => {
-      if (!this.crew.has(s.id)) this.crew.set(s.id, { key: `${s.color}|${s.hat}|${s.suit}`, m: this.sitter(s) });
+      if (!this.crew.has(s.id)) this.crew.set(s.id, { key: `${s.color}|${s.hat}|${s.suit}|${down}`, m: down ? this.sitter(s) : this.walker(s) });
+      if (!down) return this.walk(this.crew.get(s.id).m, s, i, dt, t);
       const { m } = this.crew.get(s.id), [x, y] = Cabin.seat(i, crew.length), hop = down ? Math.abs(Math.sin(t * 5 + i * 0.9)) * 0.09 : 0; m.position.set(x - BX, y - BY + hop, -0.3); m.rotation.set(0, -0.75 + Math.sin(t * 0.7 + i * 1.7) * 0.25, Math.sin(t * 1.3 + i) * 0.04);
     });
     this.gauge.scale.y = Math.max(0.01, Math.min(1, air) * 1.95); this.wheel.rotation.z = Math.sin(t * (down ? 2.2 : 0.4)) * (down ? 1.2 : 0.3); return true;

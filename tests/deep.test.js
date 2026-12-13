@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, space, hull } from '../deep/shared/sea.js';
+import { CABIN, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
@@ -85,15 +85,15 @@ test('The Deep: sharing air wakes a friend and costs your own; after that the su
   const [d, a, b] = team(2); asleep(d, b); at(a, b.x + 1, b.y); a.air = 0.9; const had = a.air + b.air;
   run(d, 2, () => { a.give = b.id; a.x = b.x + 1; a.y = b.y; });
   assert.equal(b.st, 'swim'); assert.ok(b.tired); assert.ok(a.air < 0.68); assert.ok(a.air + b.air <= had + 1e-9, 'no air comes from nowhere');
-  b.give = 0; a.give = 0; at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); assert.equal(b.st, 'sub', 'the Captain for this layer');
+  b.give = 0; a.give = 0; at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); d.hatch(b); assert.equal(b.st, 'in'); d.helm(b); assert.equal(b.st, 'sub', 'the Captain'); d.hatch(a); assert.notEqual(a.st, 'in', 'too far away');
   d.hear(b, { n: b.n, x: 20, y: -20, vx: 0, vy: 0, a: 0 }); assert.equal(b.x, 20, 'can look around'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev[0].k, 'mark'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev.length, 0, 'it needs a rest');
 });
 
 test('The Deep: carrying a friend home; being carried does not stop the bubbles', () => {
   const [d, a, b, c] = team(3); asleep(d, b); at(a, b.x + 1, b.y); at(c, 70, -8); d.grab(a); assert.equal(a.hold, b.id);
-  run(d, 1, () => { a.x += 4 / 30; }); assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 2.2);
+  run(d, 1, () => { a.x += 4 / 30; }); assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 2.5);
   d.hear(b, { n: b.n, c: 0.6 }); assert.equal(b.cover, 0.6); assert.equal(d.phase, 'dive');
-  at(a, SEA.sub.x + 6.2, SEA.sub.y); a.a = Math.PI; run(d, 1.2); assert.equal(b.st, 'sub'); assert.equal(a.hold, 0); assert.equal(d.phase, 'dive');
+  at(a, SEA.sub.x + 6.2, SEA.sub.y); a.a = Math.PI; run(d, 1.2); assert.equal(b.st, 'in'); assert.equal(a.hold, 0); assert.equal(d.phase, 'dive');
   asleep(d, c); at(a, c.x, c.y); d.grab(a); d.hear(c, { n: c.n, c: 1 }); run(d, 0.1); assert.equal(d.phase, 'whale', 'a covered screen ends it, carried or not'); assert.equal(d.why, c.id);
   assert.deepEqual(d.full().picks.map((q) => q[0]), [c.id]); run(d, R.WHALE + 0.1); assert.equal(d.phase, 'whale', 'first she picks up who passed out'); run(d, pickTimes(d.picks).end); assert.equal(d.phase, 'over'); d.start(); assert.deepEqual(d.picks, []); assert.equal(d.phase, 'dive'); assert.ok([a, b, c].every((p) => p.st === 'swim' && p.air === 1));
 });
@@ -222,4 +222,19 @@ test('The Deep: the order of the layers is a surprise, and every kind comes by',
     assert.ok(o.every((k, j) => j + 1 >= KINDS[k].from && j + 1 <= KINDS[k].to && k !== o[j - 1]), o.join()); second.add(o[1]); seventh.add(o[6]);
   }
   assert.ok(second.size >= 2 && seventh.size >= 4, [...second, '/', ...seventh].join());
+});
+
+test('The Deep: after passing out you are dizzy in the water, until you take medicine', () => {
+  const [d, a, b, c] = team(3), g = d.gear, safe = () => { a.air = b.air = c.air = 1; d.sub = 4; }; at(a, 84, -14); at(c, 80, -9); asleep(d, b); at(b, 85, -14); run(d, 3, () => { a.air = 1; a.give = b.id; c.air = 1; at(b, 85, -14); }); a.give = 0; assert.equal(b.st, 'swim'); assert.ok(b.tired);
+  run(d, R.DIZZY - 4, () => { safe(); at(b, 85, -14); }); assert.equal(b.st, 'swim'); run(d, 4, () => { if (b.st === 'swim') safe(); a.air = c.air = 1; }); assert.equal(b.st, 'out', 'again');
+  at(a, SEA.sub.x + 6, SEA.sub.y); at(b, SEA.sub.x + 5, SEA.sub.y); run(d, 0.1); assert.equal(b.st, 'in', 'carried home'); d.hear(b, { n: b.n, x: 0, vx: 1 }); assert.equal(b.x, SEA.sub.x + CABIN[0], 'only inside');
+  run(d, 3, () => { d.sub = 4; a.air = c.air = 1; }); assert.ok(b.air > 0.9); d.hatch(b); assert.equal(b.st, 'swim'); assert.equal(Math.round(b.dizzy), R.DIZZY); assert.ok(space(b.x, b.y) > 0.6); run(d, 1, safe); d.hatch(b); assert.equal(b.st, 'in');
+  d.hatch(a); a.bag = []; g.store = { m: 2, k: 2 }; g.buy(a, 'med'); assert.equal(g.med, 1); assert.ok(b.tired); g.cure(b); assert.equal(b.tired, false); assert.equal(g.med, 0); b.tired = true; g.buy(b, 'med'); assert.equal(b.tired, false, 'whoever needs it takes it at once'); d.hatch(b); run(d, R.DIZZY + 3, () => { safe(); at(b, 90, -14); }); assert.equal(b.st, 'swim');
+});
+
+test('The Deep: anybody inside can steer the buoy, but there is only one; and you breathe the air of the submarine', () => {
+  const [d, a, b] = team(2); at(a, SEA.sub.x + 6, SEA.sub.y); at(b, SEA.sub.x - 6, SEA.sub.y); d.gear.spill(a); a.bag = ['m']; d.hatch(a); d.hatch(b); assert.deepEqual([a.st, b.st, a.bag.length, d.gear.store.m], ['in', 'in', 0, 1]);
+  d.helm(a); d.helm(b); assert.deepEqual([a.st, b.st], ['sub', 'in']); d.helm(a); assert.equal(a.st, 'in'); d.helm(b); assert.equal(b.st, 'sub');
+  d.sub = 0.5; a.air = b.air = 1; run(d, 10); assert.ok(d.sub < 0.4 && a.air > 0.95); assert.equal(d.phase, 'dive'); d.sub = 0; run(d, 2 * R.TANK + 12, () => { if (d.phase === 'dive') d.sub = 0; }); assert.ok(['whale', 'over'].includes(d.phase), 'no air left for anybody');
+  const [e, p] = team(1); p.air = 0.5; at(p, SEA.sub.x + 6, SEA.sub.y); e.hatch(p); run(e, 3); assert.equal(e.phase, 'dive', 'somebody alone can go in too'); assert.equal(p.st, 'in'); e.hatch(p); assert.equal(p.st, 'swim');
 });

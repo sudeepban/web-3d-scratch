@@ -9,7 +9,7 @@ export const MATS = {
   j: { icon: '🧪', name: 'glowing jelly', where: 'dark' },
 };
 /** How many pieces one diver can carry. */
-export const BAG = 3;
+export const BAG = 2;
 /** `steps`: the first time, the second time… Each needs the one before. `endless`: the last step again and again. */
 export const SHOP = {
   bell: { icon: '🔔', steps: [{ name: 'Air bell', text: 'Catch the air of a volcano and bring it to the submarine', cost: { m: 5 } }, { name: 'Bigger bell', text: 'Catches a lot more air', cost: { m: 4, l: 3 } }] },
@@ -18,6 +18,7 @@ export const SHOP = {
   lamp: { icon: '🔦', steps: [{ name: 'Strong lamps', text: 'See much further in the dark', cost: { m: 3 } }, { name: 'Brightest lamps', text: 'See even further', cost: { m: 2, c: 3 } }] },
   air: { icon: '🛢️', endless: true, steps: [{ name: 'Oxygen tank', text: 'The submarine gets 2 refills, and can hold 2 more', cost: { m: 8 } }] },
   rope: { icon: '🪢', steps: [{ name: 'Rescue rope', text: 'Catch a sleeping friend from far away, and swim home fast', cost: { k: 3 } }] },
+  med: { icon: '💊', endless: true, steps: [{ name: 'Medicine', text: 'Not dizzy any more after passing out, so you can stay in the water', cost: { m: 1, k: 1 } }] },
   nozzle: { icon: '🚿', steps: [{ name: 'Nozzle', text: 'Fill your own tank to the top in the bubbles of a volcano', cost: { m: 3, l: 2 } }] },
   horn: { icon: '📣', steps: [{ name: 'Octopus horn', text: 'Scare the octopus away, once on every layer', cost: { m: 3, k: 2 } }] },
   compass: { icon: '🧭', steps: [{ name: 'Pearl compass', text: 'Always shows the way to the nearest pearl', cost: { m: 3, c: 4 } }] },
