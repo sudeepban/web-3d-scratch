@@ -137,7 +137,7 @@ export class Dive {
     if (this.phase !== 'dive' || !p.online) return;
     if (p.st === 'swim' && !p.grip && !p.hold && hull(p.x, p.y) < R.HATCH) {
       if (p.pearl) this.stow(p); this.gear.bank(p); if (this.gear.bell?.by === p.id) this.gear.bell.by = 0; this.inside(p); this.emit('in', { id: p.id });
-    } else if ((p.st === 'in' || p.st === 'sub') && p.air > 0.05) { p.st = 'swim'; p.n++; p.x = SEA.sub.x + 0.5 + ((p.id % 4) - 1.5) * 1.3; p.y = SEA.sub.y - 3.3; p.vx = 0; p.vy = -2; p.a = -Math.PI / 2; p.dizzy = R.DIZZY; this.emit('go', { id: p.id }); }
+    } else if ((p.st === 'in' || p.st === 'sub') && p.air > 0.05) { p.st = 'swim'; p.n++; p.x = SEA.sub.x + 0.4 + ((p.id % 4) - 1.5) * 0.5; p.y = SEA.sub.y + 4.3; p.vx = 0; p.vy = 3; p.a = Math.PI / 2; /* out of the hatch on top */ p.dizzy = R.DIZZY; this.emit('go', { id: p.id }); }
   }
   inside(p) { p.x = clamp(p.x, SEA.sub.x + CABIN[0], SEA.sub.x + CABIN[1]); p.y = SEA.sub.y; p.st = 'in'; p.give = 0; p.vx = p.vy = 0; p.n++; }
   /** Take the wheel of the buoy, or let go of it. There is only one. */

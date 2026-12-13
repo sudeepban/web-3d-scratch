@@ -80,9 +80,9 @@ export async function serve({ name, port: usual, dist, command, vite: config, cl
 export const send = (c, m) => { if (c.ws.readyState === 1) c.ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
 export const num = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 // Count what people see as characters, so an emoji is never cut in half. (Joined emoji need U+200D.)
-export const cleanName = (s) => {
+export const cleanName = (s, max = 12) => {
   const text = String(s ?? '').slice(0, 200).replace(/(?!‍)\p{C}/gu, '').trim();
-  return [...new Intl.Segmenter().segment(text)].slice(0, 12).map((g) => g.segment).join('').slice(0, 48) || 'Birdie';
+  return [...new Intl.Segmenter().segment(text)].slice(0, max).map((g) => g.segment).join('').slice(0, 48) || 'Birdie';
 };
 
 /**

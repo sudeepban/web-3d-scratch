@@ -6,7 +6,7 @@ import { Dive } from './dive.js';
 import { loadNotes, writeNote, onNotes } from './notes.js';
 import { ROOT, serve, send, cleanName, ticker } from '../../server/web.js';
 
-const diverName = (s) => { const n = cleanName(s); return n === 'Birdie' ? 'Diver' : n; };
+const diverName = (s) => { const n = cleanName(s, 16); return n === 'Birdie' ? 'Diver' : n; };
 const TICK = 1 / 30, DEEP = path.join(ROOT, 'deep');
 const dive = new Dive(), clients = new Set(), tokens = new Map(); // reconnect token -> diver
 const notes = () => { const all = loadNotes(); return JSON.stringify({ t: 'notes', news: all.reduce((a, n) => a + (n.read ? 1 : 0) + (n.added ? 1 : 0), 0), list: all.slice(-12).reverse() }); };

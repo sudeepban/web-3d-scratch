@@ -33,12 +33,12 @@
 <div id="banner" aria-live="assertive"></div>
 <div id="qr" hidden><img alt="QR code to join" src="/api/qr.svg"><p></p></div>
 
-<section id="shop" class="screen" hidden><div class="card"><h2>Workshop</h2><p>On board: <b id="have"></b><br>It belongs to everybody, so decide together!</p><div id="wares"></div><button id="shopNo" class="link" type="button">Back to the sea</button></div></section>
+<section id="shop" class="screen" hidden><div class="card"><button id="shopX" type="button" aria-label="Close">✕</button><h2>Workshop</h2><p>On board: <b id="have"></b><br>It belongs to everybody, so decide together!</p><div id="wares"></div><button id="shopNo" class="link" type="button">Back to the sea</button></div></section>
 <section id="join" class="screen" hidden>
   <form class="card" autocomplete="off">
     <h1>The Deep</h1>
     <label for="name">Your name</label>
-    <input id="name" maxlength="12" placeholder="Diver" enterkeyhint="done" autocapitalize="words" spellcheck="false">
+    <input id="name" maxlength="16" placeholder="Diver" enterkeyhint="done" autocapitalize="words" spellcheck="false">
     <canvas id="me" width="320" height="200" aria-label="Your diver"></canvas>
     <div id="colors" class="pick" role="radiogroup" aria-label="Colour of your suit"></div>
     <div id="suits" class="pick" role="radiogroup" aria-label="Pattern of your suit"></div>
@@ -55,6 +55,7 @@
 <button id="noteBtn" type="button" aria-label="Write a note about the game">💬</button>
 <section id="note" class="screen" hidden>
   <form class="card" autocomplete="off">
+    <button id="noteX" type="button" aria-label="Close">✕</button>
     <label class="hold"><input type="checkbox"><span>We are in a game, don't restart</span></label>
     <p class="holdSay"></p>
     <button id="mute" type="button"></button>

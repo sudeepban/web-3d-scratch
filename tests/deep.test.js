@@ -183,6 +183,7 @@ test('The Deep: every kind of layer has its own material, where you can get it',
   const own = { kelp: 'k', vents: 'l', crystal: 'c', dark: 'j' };
   for (const kind of ['reef', 'kelp', 'wreck', 'vents', 'crystal', 'dark']) for (let i = 0; i < 4; i++) {
     const [d] = team(1); d.rnd = Math.random; d.layer = 6; d.order[5] = kind; d.next(); const n = {}; for (const o of d.gear.bits) { n[o.k] = (n[o.k] || 0) + 1; assert.ok(d.near(o.x, o.y) && space(o.x, o.y) > 0.3, `${kind} ${o.k}`); }
+    for (const p of d.here) { d.hatch(p); assert.equal(p.st, 'swim'); assert.ok(space(p.x, p.y) > 0.6 && p.y < SWIM.TOP, `${kind}: room above the hatch`); }
     assert.ok(n.m >= (kind === 'wreck' ? G.METAL + 3 : G.METAL - 1), `${kind}: ${JSON.stringify(n)}`); if (own[kind]) assert.ok(n[own[kind]] >= 4, `${kind}: ${JSON.stringify(n)}`);
   }
 });

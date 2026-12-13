@@ -151,8 +151,8 @@ function showNotes(list, news) {
   readNow = news; const fresh = readNow > seen; $('noteBtn').classList.toggle('news', fresh && $('note').hidden);
   $('notes').replaceChildren(...list.map((o) => { const li = el('li', o.added ? 'added' : o.read ? 'read' : ''), head = el('b', '', ''); head.append(el('span', '', o.name), el('em', '', o.added ? '✅ Added' : o.read ? '👀 Read' : 'Sent')); li.append(head, el('p', '', o.text)); if (o.answer) li.append(el('p', '', `Claude: ${o.answer}`)); return li; }));
 }
-$('noteBtn').onclick = () => { $('note').hidden = false; seen = readNow; keep.set('deepRead', seen); $('noteBtn').classList.remove('news'); $('noteText').focus(); }; $('noteNo').onclick = () => { $('note').hidden = true; };
-for (const n of ['keydown', 'keyup']) $('note').addEventListener(n, (e) => e.stopPropagation()); // typing must not steer the diver
+$('noteBtn').onclick = () => { $('note').hidden = false; seen = readNow; keep.set('deepRead', seen); $('noteBtn').classList.remove('news'); $('noteText').focus(); }; $('noteNo').onclick = $('noteX').onclick = () => { $('noteText').blur(); $('note').hidden = true; }; $('note').onclick = (e) => { if (e.target === $('note')) $('noteNo').click(); };
+for (const n of ['keydown', 'keyup']) $('note').addEventListener(n, (e) => { e.stopPropagation(); if (e.key === 'Escape') $('noteNo').click(); }); // typing must not steer the diver
 $('note').querySelector('form').onsubmit = (e) => { e.preventDefault(); const text = $('noteText').value.trim(); if (text) { net.send({ t: 'note', text }); toast('Thank you! Your note is saved.', 'good'); } $('noteText').value = ''; $('noteText').blur(); $('note').hidden = true; };
 fetch('/api/info').then((r) => r.json()).then((i) => { $('qr').lastElementChild.textContent = i.url.replace('http://', ''); }).catch(() => {});
 
@@ -177,7 +177,7 @@ function drawShop(s) {
     b.append(el('i', '', w.icon), mid, end); b.onclick = () => net.send({ t: 'buy', k }); return b;
   }));
 }
-$('shopBtn').onclick = () => { wares = ''; $('shop').hidden = false; }; $('shopNo').onclick = () => { $('shop').hidden = true; }; $('shop').onclick = (e) => { if (e.target === $('shop')) $('shop').hidden = true; };
+$('shopBtn').onclick = () => { wares = ''; $('shop').hidden = false; }; $('shopNo').onclick = $('shopX').onclick = () => { $('shop').hidden = true; }; $('shop').onclick = (e) => { if (e.target === $('shop')) $('shop').hidden = true; };
 $('yes').onclick = () => net.send({ t: 'vote', v: true }); $('no').onclick = () => net.send({ t: 'vote', v: false }); $('deepBtn').onclick = () => net.send({ t: 'deeper' });
 $('inBtn').onclick = () => net.send({ t: 'hatch' }); $('helmBtn').onclick = () => net.send({ t: 'helm' }); $('medBtn').onclick = () => net.send({ t: 'med' });
 $('hornBtn').onclick = () => net.send({ t: 'horn' });
