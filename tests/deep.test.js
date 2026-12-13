@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CABIN, EELS, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, space, hull } from '../deep/shared/sea.js';
+import { CABIN, EELS, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, room, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
@@ -8,6 +8,7 @@ import { Gear, G } from '../deep/server/gear.js';
 import { BAG, FIRE, MATS, SHOP, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
 import { Eels, E } from '../deep/server/eels.js';
+import { A, Beasts, C } from '../deep/server/beasts.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
 
 const go = (s, input, secs) => { for (let t = 0; t < secs; t += SWIM.STEP) swim(s, input, SWIM.STEP); return s; };
@@ -272,4 +273,26 @@ test('The Deep: the octopus gets faster deeper down, and pounces', () => {
   const slow = chase(4, 0), deep = chase(9, 0), fins = chase(9, 3); assert.ok(slow.top < FEEL.speed, `${slow.top}`); assert.ok(deep.top > slow.top + 0.5 && fins.top > deep.top + 0.5, `${slow.top} ${deep.top} ${fins.top}`); assert.ok(slow.got);
   const [d, a] = team(1); d.layer = 6; const o = (d.octo = new Octopus(d, [[100, -16]])); o.rest = 0; o.x = 96; o.y = -14; let went = false, hit = false;
   run(d, 6, () => { a.air = 1; const l = o.leap; if (l?.go) went = true; if (went && !l) return; at(a, l?.go ? o.x - 4 : o.x - 7, l?.go ? o.y + 3.4 : o.y); if (a.grip) hit = true; }); assert.ok(went, 'it pounced'); assert.ok(d.ev.some((e) => e.k === 'aim'), 'and warned first'); assert.ok(!hit);
+});
+
+test('The Deep: the anglerfish holds up a false pearl, bites once, and hides somewhere else', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const kind of ['dark', 'crystal', 'wreck', 'vents', 'kelp']) {
+    const [d, a] = team(1); d.rnd = rnd; d.layer = 7; d.order[6] = kind; d.next(); d.octo = null; d.eels.list = []; d.beasts.crab = null; d.hatch(a); assert.equal(d.beasts.fish.length, A.MANY[kind], kind); const f = d.beasts.fish[0]; assert.ok(room(f.x, f.y) > 0.8); assert.equal(d.snap().af[0][0], 0);
+    for (const o of d.beasts.fish) assert.ok(d.pearls.every((p) => Math.hypot(p.x - o.lx, p.y - o.ly) > 7), 'never next to a real pearl');
+    const [x, y] = [f.lx, f.ly]; a.bag = ['m']; a.air = 1; run(d, 0.2, () => at(a, x, y)); assert.equal(f.st, 1, 'it wakes up'); assert.ok(a.air > 0.97); run(d, 0.8, () => at(a, x, y)); assert.ok(a.air < 0.88); assert.equal(a.bag.length, 0); assert.equal(d.ev.filter((e) => e.k === 'chomp').length, 1);
+    run(d, A.AWAY + A.HIDE + 2, () => { at(a, 69, -12); a.air = 1; }); assert.equal(f.st, 0); assert.ok(f.lx !== x || d.beasts.homes.length === 0); assert.ok(room(f.x, f.y) > 0.8);
+  }
+  const [d] = team(1); d.layer = 3; assert.equal(new Beasts(d, [[90, -20]], () => true).fish.length, 0);
+});
+
+test('The Deep: the thief crab takes materials, and a whoosh gets them back', () => {
+  let seed = 9, stolen = 0; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const kind of ['kelp', 'vents', 'crystal', 'wreck', 'dark']) for (let i = 0; i < 3; i++) {
+    const [d, a] = team(1); d.rnd = rnd; d.layer = 4; d.order[3] = kind; d.next(); d.octo = null; const c = d.beasts.crab, n = d.gear.bits.length; assert.ok(c, kind); let went = 0, px = c.x;
+    run(d, 60, () => { a.air = 1; d.sub = 5; went += Math.abs(c.x - px); px = c.x; assert.ok(space(c.x, c.y) > 0.2, `${kind} ${c.x} ${c.y}`); }); assert.ok(went > 25, `${kind}: it walks (${went.toFixed(1)})`); assert.equal(d.gear.bits.length + c.bag.length, n); stolen += c.bag.length;
+  }
+  assert.ok(stolen >= 10, `${stolen}`);
+  const [d, a] = team(1); d.layer = 3; d.next(); d.octo = null; d.hatch(a); const c = d.beasts.crab; d.gear.bits = []; c.bag = ['m', 'k']; c.rest = 0; a.bag = ['m']; a.air = 1; run(d, 0.1, () => at(a, c.x, c.y + 1)); assert.equal(a.bag.length, 0, 'it pinches'); assert.ok(a.air > 0.9); d.gear.bits = [];
+  at(a, c.x, c.y + 1.2); a.loud = 0.4; run(d, 0.05); assert.ok(c.stun > 0); assert.equal(c.bag.length, 0); assert.equal(d.gear.bits.length, 2); assert.ok(d.ev.some((e) => e.k === 'crab' && e.n === 2));
 });

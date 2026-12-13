@@ -301,7 +301,35 @@ export class SeaView {
     this.octo.visible = false; this.octo.scale.setScalar(1.25); this.scene.add(this.octo); this.arms = new THREE.InstancedMesh(paint([[new THREE.CylinderGeometry(0.8, 1, 1.25, 6).translate(0, 0.5, 0), skin], [gem(0.42, 0).scale(1, 0.8, 1).translate(0.2, 0.45, 0.72), '#ffb3b8']]), this.mat, 8 * 8); this.arms.frustumCulled = false; this.arms.visible = false; this.scene.add(this.arms);
     this.eyeL = new THREE.PointLight('#ff7a4a', 0, 12, 1.3); this.scene.add(this.eyeL); this.oc = { lean: 0, grab: 0, wave: 0 };
   }
-  /** `o`: x, y, vx, vy, mode, and where its prey is. */
+  /** The anglerfish: [what it does (0: only its light, 1: wakes up, 2: bites, 3: goes away, 4: gone), x, y, which way, light x, light y], and the thief crab: [x, y, which way, what it carries, on its back, how the ground slopes]. */
+  beasts(fish, crab, dt, t) {
+    if (!this.anglers) {
+      const skin = '#3d2b4f', fin = '#5a3d6e', tooth = '#fff6dd';
+      this.anglers = [0, 1].map(() => {
+        const g = new THREE.Group(), coat = this.mat.clone(), teeth = (k) => [0, 1, 2, 3, 4].map((i) => [new THREE.ConeGeometry(0.09, 0.36 + (i % 2) * 0.14, 4).rotateX(k > 0 ? Math.PI : 0).translate(0.75 + Math.cos((i - 2) * 0.6) * 0.5, k * 0.02, Math.sin((i - 2) * 0.6) * 0.62), tooth]);
+        const top = new THREE.Mesh(paint([[gem(1.1, 1).scale(1.2, 0.85, 0.85).translate(-0.1, 0.35, 0), skin], [new THREE.ConeGeometry(0.6, 1.1, 4).scale(1, 1, 0.25).rotateZ(-Math.PI / 2).translate(-1.75, 0.3, 0), fin], [new THREE.ConeGeometry(0.4, 0.8, 4).scale(1, 1, 0.2).rotateZ(0.5).translate(-0.6, 1.25, 0), fin], [new THREE.CylinderGeometry(0.05, 0.08, 1.15, 5).rotateZ(-0.55).translate(0.75, 1.5, 0), fin], [new THREE.CylinderGeometry(0.04, 0.05, 0.85, 5).rotateZ(-1.75).translate(1.42, 1.9, 0), fin], ...teeth(1)]), coat);
+        const low = new THREE.Mesh(paint([[gem(0.95, 1).scale(1.2, 0.42, 0.85).translate(0.35, -0.1, 0), skin], ...teeth(-1)]), coat); low.position.set(-0.3, -0.25, 0);
+        const eyes = new THREE.Mesh(mergeGeometries([-1, 1].map((s) => gem(0.17, 0).translate(0.62, 0.78, s * 0.55))), new THREE.MeshLambertMaterial({ color: '#ffe9a0', emissive: '#ffd24a', emissiveIntensity: 0, flatShading: true }));
+        const lure = new THREE.Group(); lure.add(new THREE.Mesh(this.gemG, this.pearlM), new THREE.Mesh(this.haloG, this.haloM)); lure.children[1].position.z = -0.5; g.add(top, low, eyes); this.scene.add(g, lure); g.userData = { coat, lit: 0.1, low, eyes, lure, open: 0, turn: 1 }; return g;
+      });
+      const red = '#e2572f', dark = '#b03a22', c = (this.crab = new THREE.Group()), claw = paint([[new THREE.CapsuleGeometry(0.11, 0.42, 1, 5).rotateZ(-0.9).translate(0.18, 0.12, 0), dark], [gem(0.3, 1).scale(1.15, 0.8, 0.6).translate(0.5, 0.36, 0), red], [new THREE.ConeGeometry(0.13, 0.5, 4).rotateZ(-0.5).translate(0.74, 0.62, 0), red], [new THREE.ConeGeometry(0.1, 0.4, 4).rotateZ(-1.25).translate(0.88, 0.38, 0), dark]]), leg = paint([[new THREE.CapsuleGeometry(0.07, 0.4, 1, 4).rotateZ(1).translate(0.2, 0.06, 0), dark], [new THREE.ConeGeometry(0.07, 0.6, 4).rotateZ(Math.PI + 0.2).translate(0.44, -0.18, 0), red]]);
+      c.add(new THREE.Mesh(paint([[gem(0.72, 1).scale(1.15, 0.62, 0.9), red], [gem(0.2, 0).translate(0.2, 0.38, 0.35), '#ffb08a'], [gem(0.14, 0).translate(-0.3, 0.36, 0.3), '#ffb08a'], ...[-1, 1].flatMap((s) => [[new THREE.CylinderGeometry(0.05, 0.05, 0.4, 5).translate(s * 0.24, 0.55, 0.3), dark], [gem(0.15).translate(s * 0.24, 0.8, 0.32), '#ffffff'], [gem(0.08).translate(s * 0.24, 0.81, 0.45), '#16304f']]), [new THREE.BoxGeometry(0.62, 0.17, 0.1).translate(0, 0.8, 0.28), '#1d1a26'], [new THREE.BoxGeometry(0.2, 0.06, 0.03).translate(0, 0.02, 0.66), '#5a1a10']]), this.mat)); // with a robber's mask behind its eyes
+      this.claws = [-1, 1].map((s) => { const m = new THREE.Mesh(claw, this.mat), o = new THREE.Group(); o.add(m); o.position.set(s * 0.62, 0.1, 0.25); o.scale.x = s; c.add(o); return m; });
+      this.crabLegs = [-1, 1].flatMap((s) => [0, 1, 2].map((i) => { const m = new THREE.Mesh(leg, this.mat), o = new THREE.Group(); o.add(m); o.position.set(s * 0.5, -0.12, 0.35 - i * 0.35); o.scale.x = s; c.add(o); return m; }));
+      this.scene.add(c); c.userData = { x: null, y: 0, lean: 0, back: 0 };
+    }
+    this.anglers.forEach((g, i) => {
+      const f = fish?.[i], u = g.userData; g.visible = !!f && f[0] < 4; u.lure.visible = f?.[0] === 0; if (!g.visible) { u.st = 4; return; }
+      const [st, x, y, dir, lx, ly] = f; if (u.st === 4 || u.st === undefined) { u.x = x; u.y = y; u.turn = dir; u.gone = 0; } u.st = st; const q = 1 - Math.exp(-(st === 2 ? 35 : 10) * dt); u.x += (x - u.x) * q; u.y += (y - u.y) * q; u.turn = damp(u.turn, dir, 12, dt); u.gone = st === 3 ? u.gone + dt : 0;
+      u.open = damp(u.open, st === 1 ? 1 : st === 2 ? (Math.hypot(x - u.x, y - u.y) < 0.4 ? 0 : 0.8) : 0.12, st === 2 ? 22 : 12, dt); u.low.rotation.z = -u.open * 0.95; u.eyes.material.emissiveIntensity = st === 0 ? 0 : 1.1; u.eyes.material.color.set(st === 0 ? '#14121c' : '#ffe9a0'); u.lit = damp(u.lit, st === 0 ? 0.09 : 1.25, 9, dt); u.coat.color.setScalar(u.lit); // while it waits you can hardly see it
+      const k = Math.min(1, u.gone / 1.4); g.position.set(u.x, u.y + Math.sin(t * 1.2 + i * 3) * 0.06, -0.3 - k * 3); g.rotation.set(0, (u.turn < 0 ? Math.PI : 0) + (u.turn < 0 ? -0.35 : -0.35) * (1 - k) + k * 1.2, u.open * 0.12 + Math.sin(t * 1.2 + i) * 0.03); g.scale.setScalar(Math.max(0.01, (1 + (st === 1 ? Math.sin(t * 45) * 0.03 : 0)) * (1 - k * 0.8)));
+      if (u.lure.visible) { u.lure.position.set(lx, ly + Math.sin(t * 1.6 + i) * 0.12, 0.3); u.lure.children[0].rotation.y = t + i; }
+    });
+    const c = this.crab, u = c.userData; c.visible = !!crab; if (!crab) { u.x = null; return; }
+    const [x, y, dir, bag, back, lean] = crab; if (u.x === null) Object.assign(u, { x, y, lean }); const q = 1 - Math.exp(-10 * dt), ox = u.x, oy = u.y; u.x += (x - u.x) * q; u.y += (y - u.y) * q; u.lean = turn(u.lean, lean, 1 - Math.exp(-7 * dt)); u.back = damp(u.back, back, 9, dt);
+    const go = Math.min(1, Math.hypot(u.x - ox, u.y - oy) / Math.max(0.001, dt) / 3), hop = Math.sin(u.back * Math.PI) * 0.9; c.position.set(u.x, u.y + 0.02 + hop, 0.5); c.rotation.set(0.15, dir * 0.25 * (1 - u.back), u.lean + u.back * Math.PI + (back ? Math.sin(t * 3) * 0.1 : Math.sin(t * 14) * 0.04 * go));
+    this.crabLegs.forEach((m, i) => { m.rotation.z = back ? Math.sin(t * 15 + i * 1.9) * 0.6 : Math.sin(t * (6 + 14 * go) + i * 2.1) * (0.06 + 0.4 * go); }); this.claws.forEach((m, i) => { m.rotation.z = back ? Math.sin(t * 11 + i * 2) * 0.5 : bag ? 0.55 + Math.sin(t * 5 + i) * 0.08 : Math.sin(t * 2.2 + i * 1.5) * 0.2; });
+  }
   /** Moray eels: a neck of many rings from the hole to the head. `list`: [what it does (1: mouth open, 2: snap), x, y] */
   eels(list, dt, t) {
     if (!this.eelB) {
@@ -440,7 +468,7 @@ export class SeaView {
       this.airs.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, b.z || 0), Q.identity(), S.setScalar(b.life > 0 ? b.size * Math.min(1, b.life * 3) : 0)));
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
-    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.eels(wt < 0 && !w.mama ? w.eels : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
+    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.eels(wt < 0 && !w.mama ? w.eels : null, dt, t); this.beasts(wt < 0 && !w.mama ? w.fish : null, wt < 0 && !w.mama ? w.crab : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
     const inside = this.cabin.draw({ crew: w.divers.filter((d) => wt < 0 && (w.down || d.st === 'sub' || d.st === 'in')), open: w.down || (wt < 0 && !w.mama && hull(f.x, f.y) < 5), air: w.air || 0, down: w.down }, dt, t);
     if (inside && !this.fireL.intensity) { this.fireL.color.set('#ffd9a0'); this.fireL.position.set(SEA.sub.x + 0.3, SEA.sub.y + 0.9, 1.6); this.fireL.intensity = 9 * this.cabin.open; } // the lamp in the submarine
     if (w.down) for (let k = dt * 90; k > Math.random(); k--) { const b = this.blow(SEA.sub.x + (Math.random() - 0.5) * 26, SEA.sub.y - 9, 0, 9, 0.08 + Math.random() * 0.24, 1.9, 10); if (b) b.z = -3 - Math.random() * 5; } // the sea rushes past
