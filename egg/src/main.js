@@ -1,6 +1,7 @@
 import './egg.css';
-import { makeBody, stepBody, nodeAt, TUNE } from '../shared/sim.js';
-import { ROLES, PERKS, RARITY, EGG_POWERS, HATCHLINGS, ISLANDS, GIFTS, GOODS, LEVELS, BOSSES, ENEMIES, UNLOCKS, LAST, thing, isOpen } from '../shared/data.js';
+import { makeBody, stepBody, nodeAt, sink, TUNE } from '../shared/sim.js';
+import { route, wayTo } from '../shared/world.js';
+import { ROLES, PERKS, RARITY, EGG_POWERS, SUPERS, HATCHLINGS, ISLANDS, SIZES, BIOMES, GIFTS, GOODS, LEVELS, BOSSES, ENEMIES, UNLOCKS, TEN, biomeOf, thing, isOpen } from '../shared/data.js';
 import { TABLES } from '../shared/tables.js';
 import { Net, SEAT } from '../../src/net.js';
 import { Controls } from '../../src/controls.js';
@@ -15,7 +16,7 @@ const STEP = 1 / 30, DELAY = 0.1, REVIVE_R = 3.2; // sim step; how far in the pa
 const params = new URLSearchParams(location.search), touch = matchMedia('(pointer: coarse)').matches;
 
 // G: what the server says. L: our own bird, predicted locally so the stick feels instant.
-const G = { phase: 'lobby', roster: [], me: 0, tv: params.has('tv'), snaps: [], off: null, stage: 0, type: 'trail', trail: [], world: null, level: 'bird', bird: true, feathers: 0, powers: {}, vote: null, over: null, seeds: 0, hatched: null, egg: null, youT: 0, best: 0, found: [] };
+const G = { phase: 'lobby', roster: [], me: 0, tv: params.has('tv'), snaps: [], off: null, stage: 0, type: 'trail', size: 'medium', plan: [], supers: {}, foes: [], record: 0, world: null, level: 'bird', bird: true, feathers: 0, powers: {}, vote: null, over: null, seeds: 0, egg: null, youT: 0, found: [] };
 const L = { body: makeBody(), prev: { x: 0, y: 0, z: 0 }, acc: 0, seq: 0, hist: new Map(), adopt: true, tune: { ...TUNE }, ex: 0, ez: 0, cd: 0, hot: 0, skillBuf: 0, hearts: 0, ghost: false, safe: false };
 const PREVIEW = -1, STAGE = { x: 3.4, z: 4.6 }; // the bird shown while choosing a colour
 let ready = false, pending = null;
@@ -61,7 +62,8 @@ function drawLobby() {
   $('helpersN').textContent = G.roster.filter((p) => p.bot).length;
   $('start').disabled = !G.me;
   const next = UNLOCKS.find((u) => u.at > G.feathers);
-  $('unlock').textContent = `🪶 ${G.feathers} golden feather${G.feathers === 1 ? '' : 's'}${next ? ` · ${thing(next).icon} ${thing(next).name} at ${next.at}` : ' · everything is unlocked!'}${G.best ? ` · best: ${G.best > LAST ? 'the top!' : `island ${G.best}`}` : ''}`;
+  $('unlock').textContent = `🪶 ${G.feathers} golden feather${G.feathers === 1 ? '' : 's'}${next ? ` · ${thing(next).icon} ${thing(next).name} at ${next.at}` : ' · everything is unlocked!'}`;
+  $('levelText').append(el('b', '', G.record ? ` 🏆 Your record: island ${G.record}` : ' 🏆 No record yet'));
 }
 function syncBirds() { if (ready) view.setRoster(G.me || G.tv ? G.roster : [{ id: PREVIEW, name: '', color }]); }
 
@@ -89,7 +91,7 @@ function screens() {
   if (G.phase === 'over' && G.over) drawOver();
   drawSkill();
 }
-const TITLES = { perk: 'Choose a power for your bird', egg: 'Vote: a power for the egg', path: 'Vote: where do we go next?', gift: 'A warm spring! Vote for one gift', market: 'Market! Tick what the flock should buy' };
+const TITLES = { perk: 'Choose a power for your bird', egg: 'Vote: a power for the egg', super: 'A new egg! Vote for its SUPER POWER', gift: 'A warm spring! Vote for one gift', market: 'Market! Tick what the flock should buy' };
 let lastVote = '';
 function drawVote() {
   const v = G.vote, mine = v.picks.find(([id]) => id === G.me)?.[1], perk = v.kind === 'perk', market = v.kind === 'market', watch = !G.me;
@@ -97,18 +99,21 @@ function drawVote() {
   if (key === lastVote) return;
   const fresh = !lastVote || JSON.parse(lastVote)[0].kind !== v.kind || JSON.stringify(JSON.parse(lastVote)[0].offers) !== JSON.stringify(v.offers); lastVote = key;
   $('voteT').textContent = TITLES[v.kind];
-  const path = v.kind === 'path';
-  $('climb').hidden = !path;
-  if (path) $('climb').replaceChildren(...Array.from({ length: LAST }, (_, i) => el('li', i < G.trail.length ? 'done' : i === G.trail.length ? 'next' : '', G.trail[i] ? ISLANDS[G.trail[i]].icon : i + 1 === 4 ? '🦝' : i + 1 === LAST ? '🦅' : i + 1)));
+  const at = (G.stage - 1) % TEN, great = v.kind === 'super'; // how far up these ten islands we are; what comes next stays a surprise
+  $('climb').replaceChildren(...Array.from({ length: TEN }, (_, i) => el('li', i <= at ? 'done' : i === at + 1 ? 'next' : '', i <= at ? ISLANDS[G.plan[i]]?.icon ?? '✓' : i === TEN - 1 ? '🐣' : i === at + 1 ? '❓' : G.stage - at + i)));
+  $('vote').classList.toggle('great', great);
   const options = perk ? (watch ? [] : v.offers?.[G.me] || []) : v.options;
-  const of = { perk: PERKS, egg: EGG_POWERS, path: ISLANDS, gift: GIFTS, market: GOODS }[v.kind];
+  const of = { perk: PERKS, egg: EGG_POWERS, super: SUPERS, gift: GIFTS, market: GOODS }[v.kind];
   const cards = options.map((k, i) => {
-    const d = of[k], b = el('button', perk ? `rare${d.rare}` : ''), has = market ? (mine || []).includes(k) : mine === k, owned = perk ? me()?.perks[k] : G.powers[k];
+    const d = of[k], b = el('button', perk ? `rare${d.rare}` : ''), has = market ? (mine || []).includes(k) : mine === k, now = perk ? me()?.perks[k] : great ? G.supers[k] : G.powers[k], two = perk && v.twice?.[G.me] === k;
+    const picked = perk && mine === k, had = (now || 0) - (picked ? (two ? 2 : 1) : 0), then = had + (two ? 2 : 1); // once picked, it is already in our list
     b.type = 'button'; b.setAttribute('aria-pressed', has); if (fresh) b.style.animationDelay = `${i * 0.07}s`; else b.style.animation = 'none';
     b.append(el('span', 'ic', d.icon), el('strong', '', d.name), el('p', '', d.text));
-    if (perk) b.append(el('small', '', RARITY[d.rare] + (owned ? ` · you have ${owned}` : '')));
-    if (v.kind === 'egg') b.append(el('small', '', d.element ? `Hatches into: ${HATCHLINGS[k].name}` : owned ? `Now ${owned}` : ' '));
-    if (path) b.append(el('small', 'gain', `🎁 ${d.reward}`));
+    if (two) b.append(el('small', 'two', '✨ Two levels at once!'));
+    if (perk) b.append(el('small', '', `${RARITY[d.rare]} · ${d.max === 1 ? 'one level' : had > 0 ? `level ${had} → ${then}` : d.max > 20 ? `level ${then}` : `level ${then} of ${d.max}`}`));
+    if (perk && d.top) b.append(el('small', `top ${then >= d.max ? 'now' : ''}`, `${then >= d.max ? '🌟 Now:' : '🌟 Last level:'} ${d.top}`));
+    if (v.kind === 'egg') b.append(el('small', '', d.element ? `Hatches into: ${HATCHLINGS[k].name}` : now ? `Level ${now} → ${now + 1}` : ' '));
+    if (great) b.append(el('small', 'gain', `🐣 Later birds: ${d.bird}`), ...(now ? [el('small', '', `Level ${now} → ${now + 1}`)] : []));
     if (market) { b.append(el('small', 'gain', v.bought.includes(k) ? '✅ Bought!' : `🌻 ${d.price} seeds`)); b.classList.toggle('poor', G.seeds < d.price && !v.bought.includes(k)); }
     if (!perk) b.append(box('span', 'who', ...v.picks.filter(([, p]) => (market ? p.includes(k) : p === k)).map(([id]) => dot(who(id)?.color ?? 7))));
     b.disabled = watch || v.done || (perk && !!mine) || v.bought.includes(k);
@@ -127,9 +132,10 @@ function drawVote() {
   $('voteFoot').replaceChildren(...foot);
 }
 function drawOver() {
-  const o = G.over, chick = o.hatch && HATCHLINGS[o.hatch], where = `island ${o.stage} of ${LAST}`;
-  $('overT').textContent = o.won ? `🎉 You made it! ${chick.icon}` : o.why === 'egg' ? '🍳 The egg broke!' : o.why === 'quit' ? 'Run over' : '👻 The whole flock is down!';
-  $('overText').textContent = `${o.won ? `A ${chick.name} lives at the top now.` : `You got to ${where}.`} ${Math.floor(o.time / 60)} min ${o.time % 60} s · 🪶 +${o.earned} golden feather${o.earned === 1 ? '' : 's'} (${o.feathers} in all)`;
+  const o = G.over, n = o.chicks.length;
+  $('overT').textContent = o.record && o.was ? '🏆 New record!' : o.why === 'egg' ? '🍳 The egg broke!' : 'Run over';
+  $('reached').replaceChildren(el('b', '', `Island ${o.stage}`), el('span', '', `${BIOMES[biomeOf(o.stage)].icon} ${o.record ? (o.was ? `Your old record was ${o.was}` : `Your first record on ${LEVELS[o.level].name}!`) : `Record: island ${o.was}`}`));
+  $('overText').textContent = `${Math.floor(o.time / 60)} min ${o.time % 60} s · 🪶 +${o.earned} golden feather${o.earned === 1 ? '' : 's'} (${o.feathers} in all)${n ? `\nHatched ${o.chicks.map((k) => HATCHLINGS[k].icon).join('')}` : ''}${Object.keys(o.supers).length ? ` · Super powers ${Object.entries(o.supers).map(([k, x]) => SUPERS[k].icon.repeat(x)).join('')}` : ''}`;
   $('birds').replaceChildren(...o.birds.map((b) => { const li = el('li', b.id === G.me ? 'me' : ''); li.append(dot(b.color), el('span', '', b.name), el('small', '', b.title ? `${b.title}: ${b.text}` : `${b.kos} ${b.kos === 1 ? 'enemy' : 'enemies'} beaten`)); return li; }));
   const next = UNLOCKS.find((u) => u.at > o.feathers);
   $('opened').replaceChildren(...o.opened.map((u) => el('div', '', `🔓 New ${{ role: 'role', perk: 'bird power', egg: 'egg power' }[u.kind]}: ${thing(u).icon} ${thing(u).name}`)), ...(next ? [el('p', '', `Next: ${thing(next).icon} ${thing(next).name}, ${next.at - o.feathers} more feather${next.at - o.feathers === 1 ? '' : 's'}`)] : []));
@@ -216,14 +222,16 @@ function onMessage(m) {
   else if (m.t === 'ev') { if (ready) m.e.forEach(onEvent); }
   else if (m.t === 'full') {
     if (!ready) { pending = m; G.roster = m.roster; G.feathers = m.feathers; G.phase = m.phase; screens(); return; }
-    const was = G.phase, newWorld = JSON.stringify(m.world) !== JSON.stringify(G.world);
-    Object.assign(G, { roster: m.roster, stage: m.stage, type: m.type, trail: m.trail, level: m.level, bird: m.bird, feathers: m.feathers, seeds: m.seeds, powers: m.powers, vote: m.vote, over: m.over, hatched: m.hatched, best: m.best, found: m.found });
-    if (newWorld) { G.world = m.world; G.snaps = G.snaps.slice(-1); view.setWorld(m.world, m.stage); L.adopt = true; L.hist.clear(); if (m.hatched) view.setHatchling(m.hatched); }
+    const was = G.phase, changed = JSON.stringify(m.world) !== JSON.stringify(G.world), newWorld = changed && (m.world.id !== G.world?.id || !m.world.id);
+    Object.assign(G, { roster: m.roster, stage: m.stage, type: m.type, size: m.size, plan: m.plan, supers: m.supers, foes: m.foes, record: m.record, level: m.level, bird: m.bird, feathers: m.feathers, seeds: m.seeds, powers: m.powers, vote: m.vote, over: m.over, found: m.found });
+    if (newWorld) { G.world = m.world; G.snaps = G.snaps.slice(-1); view.setWorld(m.world, m.stage); L.adopt = true; L.hist.clear(); } else if (changed) { G.world = m.world; view.setWorld(m.world, m.stage, true); }
     const there = new Set(m.loot.map((c) => c[0]));
     for (const id of [...view.loot.keys()]) if (!there.has(id)) view.loot.delete(id);
     for (const c of m.loot) if (!view.loot.has(c[0])) view.addLoot(c);
     G.world.goalOpen = m.world.goalOpen;
-    view.setPowers(m.powers, element(m.powers));
+    view.setPowers(m.powers, element(m.powers)); view.setSupers(m.supers);
+    $('supers').replaceChildren(...Object.entries(m.supers).map(([k, n]) => el('span', '', SUPERS[k].icon, n > 1 ? `×${n}` : '')));
+    $('where').textContent = m.stage ? `${BIOMES[biomeOf(m.stage)].icon} ${m.stage}${m.record ? `  🏆 ${Math.max(m.record, m.stage)}` : ''}` : '';
     if (was !== m.phase) setPhase(m.phase, was); else G.phase = m.phase;
     if (G.me && !me()) { G.me = 0; if (net.profile && !document.hidden) net.join(net.profile); } // dropped while asleep: hop back in
     if (!G.vote) lastVote = '';
@@ -233,25 +241,32 @@ function onMessage(m) {
   else if (m.t === 'full-house') { net.profile = null; sessionStorage.removeItem('joined' + SEAT); banner('The flock is full', 2500); }
 }
 const element = (p) => Object.keys(p).filter((k) => EGG_POWERS[k].element).sort((a, b) => p[b] - p[a])[0] || 'none';
-const RULES_FOR = { trail: 'Carry the egg to the nest', guard: 'Keep the egg in the nest', danger: 'Beat the champion, then bring the egg home', boss: 'Beat the boss, protect the egg' };
+const bossName = () => (G.foes.length > 1 ? `${BOSSES[G.foes[0]].name.split(' ')[0]} & ${BOSSES[G.foes[1]].name}` : BOSSES[G.foes[0] || 'baron'].name);
 let overT;
 function setPhase(phase, was) {
   const loud = !!G.me || G.tv;
   G.phase = phase; L.adopt = true; G.ending = false; clearTimeout(overT);
   if (phase === 'intro') {
     G.egg = null; $('floats').replaceChildren(); G.youT = performance.now() + 4200; view.egg.visible = true; view.fried.visible = false;
-    const b = G.type === 'boss' && BOSSES[G.stage === LAST ? 'stormclaw' : 'baron'], d = ISLANDS[G.type];
-    if (loud) { banner(b ? `${b.icon} ${b.name}` : `${d.icon} ${d.name}`, 2900, b ? b.does : `Island ${G.stage} of ${LAST} · ${d.text}`); sfx.crown(); }
+    const d = ISLANDS[G.type], w = BIOMES[biomeOf(G.stage)], fresh = G.stage > 1 && G.stage % TEN === 1, b = G.type === 'boss' && BOSSES[G.foes[0]];
+    if (loud) {
+      if (fresh) banner(`${w.icon} ${w.name}`, 2900, `A lot harder now! ${w.text}`);
+      else banner(b ? `${G.foes.map((k) => BOSSES[k].icon).join('')} ${bossName()}` : `${d.icon} ${d.name}`, 2900, `Island ${G.stage} · ${SIZES[G.size]} · ${b ? (G.foes.length > 1 ? 'Both at once!' : b.does) : d.text}`);
+      if (fresh) sfx.hatch(); else sfx.crown();
+    }
   }
   if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, Space to dash or throw, E for your skill', 4500); else if (G.stage === 1 && G.me) toast('Slide your left thumb to move. Walk into the egg!', 4000); }
   if (phase === 'clear') view.loot.clear(); // it all went into the purse
-  if (phase === 'clear' && loud) { banner(G.type === 'boss' ? (G.stage === LAST ? 'Stormclaw is beaten!' : 'The Baron is beaten!') : G.type === 'guard' ? 'You held the nest!' : 'Egg delivered!', 2400, `Island ${G.stage} of ${LAST} done`); sfx.win(); buzz([40, 40, 80]); view.confetti(G.egg || { x: 0, z: 0 }); }
+  if (phase === 'clear' && loud) {
+    if (G.type !== 'hatch') banner({ boss: G.foes.length > 1 ? 'Both are beaten!' : `${bossName()} is beaten!`, guard: 'You held the nest!', hunt: 'All beaten!', toss: 'What a team!', harvest: `🌻 ${G.seeds} seeds!`, stampede: 'You dodged them all!', crumble: 'Just in time!' }[G.type] || 'Egg delivered!', 2400, `Island ${G.stage} done · everybody hits 8% harder`);
+    sfx.win(); buzz([40, 40, 80]); view.confetti(G.egg || { x: 0, z: 0 });
+  }
   if (phase === 'over' && was !== 'lobby') {
     G.ending = true;
     const o = G.over;
-    if (o.won) { if (loud) sfx.hatch(); } else if (o.why === 'egg') { view.breakEgg(G.egg || { x: 0, z: 0 }); if (loud) { sfx.smash(); buzz([200, 80, 200]); } } else if (loud) sfx.down();
-    if (loud) banner(o.won ? 'Home at last!' : o.why === 'egg' ? 'Oh no, the egg!' : o.why === 'quit' ? 'Run over' : 'The flock is down!', 2200);
-    overT = setTimeout(() => { G.ending = false; screens(); if (o.won) view.confetti(G.egg || { x: 0, z: 0 }); if (loud && o.opened.length) sfx.lucky(); }, 2300);
+    if (o.why === 'egg') { view.breakEgg(G.egg || { x: 0, z: 0 }); if (loud) { sfx.smash(); buzz([200, 80, 200]); } }
+    if (loud) banner(o.why === 'egg' ? 'Oh no, the egg!' : 'Run over', 2200);
+    overT = setTimeout(() => { G.ending = false; screens(); if (o.record) { view.confetti(G.egg || { x: 0, z: 0 }); if (loud) sfx.win(); } else if (loud && o.opened.length) sfx.lucky(); }, 2300);
   }
 }
 let buffer = DELAY; const arrivals = [];
@@ -269,12 +284,12 @@ function onSnap(m) {
   if (G.off === null || Math.abs(d - G.off) > 0.4) G.off = d; else G.off += (d - G.off) * (d > G.off ? 0.2 : 0.02); // lean towards the fastest packets, ignore Wi-Fi hiccups
   m.pm = new Map(m.ps.map((p) => [p[0], p])); m.em = new Map(m.es.map((e) => [e[0], e]));
   G.snaps.push(m); if (G.snaps.length > 30) G.snaps.shift();
-  const e = m.egg, hatch = e[6] === 'h';
+  const e = m.egg;
   G.seeds = m.seeds;
   if (m.me) reconcile(m.me);
   const mine = m.pm.get(G.me);
   if (mine) { L.safe = !!(mine[5] & 8); L.ghost = !!(mine[5] & 32); L.hearts = mine[6]; }
-  drawHud(m, e, hatch);
+  drawHud(m, e);
 }
 /** Compare the server's position for an input with what we predicted for that same input. */
 function reconcile({ ack, b, tn, cd, hot, angry }) {
@@ -307,20 +322,38 @@ function reconcile({ ack, b, tn, cd, hot, angry }) {
 
 // ------------------------------------------------------------------ heads-up display
 let hudKey = '', lastLeft = null;
-const gapAhead = (e) => { const l = G.world.links[nodeAt(G.world, e[1], e[3])]; return l?.gap ? l : null; };
-const holdsIt = (e) => (gapAhead(e) ? 'gap' : '');
+/** The way from the egg to the nest: its next crossing, and how many are left. */
+const wayOf = (e) => route(G.world, nodeAt(G.world, e[1], e[3]), G.world.end);
 /** One short line: what should I do right now? */
 function job(e) {
-  const at = nodeAt(G.world, e[1], e[3]), left = G.world.platforms.length - 1 - at, l = gapAhead(e), holder = who(e[0]), b = L.body, hops = left === 1 ? '1 hop' : `${left} hops`;
+  const { link: l, ahead, hops: left } = wayOf(e), gap = l?.gap, holder = who(e[0]), b = L.body, hops = left === 1 ? '1 hop' : `${left} hops`, here = gap && (ahead ? l.a : l.b), there = gap && (ahead ? l.to : l.from);
   if (!G.me) return left ? `${hops} to the nest` : 'Into the nest!';
   if (L.ghost) return '👻 Float to the egg to come back';
-  if (!holder) return e[6] === 'a' ? (nodeAt(G.world, b.x, b.z) === at + 1 ? 'Catch it!' : 'The egg is flying!') : '🥚 Pick up the egg!';
-  if (e[0] === G.me) return l ? (Math.hypot(b.x - l.a.x, b.z - l.a.z) < 4 ? '🥚 Face the gap and tap THROW!' : '🥚 Go to the gap with the gold pad') : left ? `🥚 Take the egg to the nest: ${hops}` : '🪺 Into the nest!';
-  if (l && Math.hypot(e[1] - l.a.x, e[3] - l.a.z) < 7) return nodeAt(G.world, b.x, b.z) === l.to ? `Stand here and catch!` : 'Hop on the gold pad, then catch the egg!';
+  if (!holder) return e[6] === 'a' ? (gap && nodeAt(G.world, b.x, b.z) === there ? 'Catch it!' : 'The egg is flying!') : '🥚 Pick up the egg!';
+  if (e[0] === G.me) return gap ? (Math.hypot(b.x - here.x, b.z - here.z) < 4 ? '🥚 Face the gap and tap THROW!' : '🥚 Go to the gap with the gold pad') : left ? `🥚 Take the egg to the nest: ${hops}` : '🪺 Into the nest!';
+  if (gap && Math.hypot(e[1] - here.x, e[3] - here.z) < 7) return nodeAt(G.world, b.x, b.z) === there ? `Stand here and catch!` : 'Hop on the gold pad, then catch the egg!';
   return `Keep the enemies off ${holder.name}!`;
 }
+/** The line at the top: what this island wants, with how far along it is. */
+function goalLine(m, e) {
+  const t = G.type, left = Math.max(0, m.need - m.have);
+  if (m.phase === 'intro') return ISLANDS[t].goal;
+  if (m.phase !== 'play') return '';
+  if (m.paused) return '💤 Everybody is away. The game waits.';
+  if (e[6] === 't') return '🚨 Stolen! Bonk the thief!';
+  if (L.ghost && G.me) return '👻 Float to the egg to come back';
+  if (t === 'guard') return m.nest ? `🪺 Hold on: ${left} s` : 'Put the egg back in the nest!';
+  if (t === 'hatch' && (m.nest || m.have > 0)) return m.nest ? `🐣 Hatching in ${left} s. Defend it!` : 'Put the egg back in the nest!';
+  if (t === 'hunt') return `🥊 ${left} to go`;
+  if (t === 'toss') return `🤾 ${m.have} of ${m.need} throws. ${e[0] === G.me && G.me ? 'Throw it to a friend!' : 'Spread out!'}`;
+  if (t === 'harvest') return `🌻 Catch them! ${left} s`;
+  if (t === 'stampede') return `🐏 Dodge! ${left} s`;
+  if (t === 'boss') return ISLANDS.boss.goal;
+  if (t === 'danger' && !G.world.goalOpen && !wayOf(e).link?.gap) return wayOf(e).hops ? '💀 Beat the champion to open the nest' : '🔒 The nest is shut! Beat the champion 💀';
+  return (t === 'hop' ? `${m.have} of ${m.need} · ` : t === 'crumble' ? '🏃 Hurry! ' : '') + job(e);
+}
 let padT = 0;
-function drawHud(m, e, hatch) {
+function drawHud(m, e) {
   if (!G.me && !G.tv) return;
   if (m.phase === 'vote') {
     const s = Math.ceil(m.left); if (s !== lastLeft) { $('voteLeft').textContent = s; $('voteLeft').classList.toggle('hot', s <= 5); if (s > 0 && s <= 5 && !G.vote?.done) sfx.beep(false); } lastLeft = s;
@@ -328,12 +361,11 @@ function drawHud(m, e, hatch) {
   }
   if ($('hud').hidden || !G.world) return;
   const k = e[4] / e[5];
-  $('eggbar').firstChild.textContent = hatch ? HATCHLINGS[G.hatched || 'none'].icon : '🥚';
-  $('eggbar').querySelector('u').style.width = `${hatch ? 100 : Math.max(0, k * 100)}%`; $('eggbar').lastChild.textContent = hatch ? 'Hatched!' : Math.max(0, Math.ceil(e[4]));
-  $('eggbar').classList.toggle('low', !hatch && k <= 0.3); $('eggbar').classList.toggle('mirror', !hatch && e[7] === 1);
+  $('eggbar').querySelector('u').style.width = `${Math.max(0, k * 100)}%`; $('eggbar').lastChild.textContent = Math.max(0, Math.ceil(e[4]));
+  $('eggbar').classList.toggle('low', k <= 0.3); $('eggbar').classList.toggle('mirror', e[7] === 1);
   const bb = $('bossbar'); bb.hidden = !m.boss;
-  if (m.boss) { bb.firstChild.textContent = BOSSES[G.stage === LAST ? 'stormclaw' : 'baron'].name; bb.querySelector('u').style.width = `${m.boss * 100}%`; }
-  const text = m.phase !== 'play' ? (m.phase === 'intro' ? RULES_FOR[G.type] ?? '' : '') : m.paused ? '💤 Everybody is away. The game waits.' : e[6] === 't' ? '🚨 Stolen! Bonk the thief!' : G.type === 'guard' ? (!m.nest ? 'Put the egg back in the nest!' : `Hold on: ${Math.max(0, Math.ceil(40 * (1 - m.prog)))} s`) : G.type === 'boss' ? (hatch ? 'All together now!' : 'Beat the boss, protect the egg') : G.type === 'danger' && !m.prog && holdsIt(e) !== 'gap' ? (nodeAt(G.world, e[1], e[3]) === G.world.platforms.length - 1 ? '🔒 The nest is shut! Beat the champion 💀' : '💀 Beat the champion to open the nest') : job(e);
+  if (m.boss) { bb.firstChild.textContent = bossName(); bb.querySelector('u').style.width = `${m.boss * 100}%`; }
+  const text = goalLine(m, e);
   if ($('goal').textContent !== text) $('goal').textContent = text;
   $('goal').hidden = !text; $('seeds').textContent = `🌻 ${m.seeds}`;
   const key = JSON.stringify([m.ps.map((p) => [p[0], p[5] & 32, p[6], p[7]]), e[0], G.roster.length, G.me]);
@@ -356,7 +388,7 @@ function drawButtons() {
   $('dash').style.setProperty('--p', hold ? 1 : Math.min(1, b.ch));
   if (btn.contains('wait') && !waiting && G.phase === 'play' && !hold) { sfx.ready(); btn.remove('ready'); void $('dash').offsetWidth; btn.add('ready'); }
   btn.toggle('wait', waiting);
-  const cd = ROLES[me()?.role]?.cd * 0.75 ** (me()?.perks.skill || 0) || 1;
+  const cd = ROLES[me()?.role]?.cd * 0.8 ** (me()?.perks.skill || 0) || 1;
   $('skill').style.setProperty('--p', 1 - Math.min(1, L.cd / cd)); $('skill').classList.toggle('wait', L.cd > 0);
   document.body.classList.toggle('ghosted', L.ghost && !!G.me);
 }
@@ -377,7 +409,7 @@ function onEvent(e) {
       view.squish = 0.78; view.squash(e.id, -6);
       if (near(egg.x, egg.z)) sfx.catch(mine);
       if (e.from && b) { float(b, mine ? 'Caught it!' : 'Catch!', 'good'); view.burst(b.x, 2, b.z, '#ffd02e', 10, 4, 4); }
-      if (mine) { buzz([20, 20, 30]); L.adopt = true; if (!G.knows) { G.knows = true; toast(G.type === 'guard' ? 'Take it to the nest in the middle' : 'You have the egg! Carry it, or throw it to a friend', 3500); } }
+      if (mine) { buzz([20, 20, 30]); L.adopt = true; if (!G.knows) { G.knows = true; toast(G.type === 'guard' ? 'Take it to the nest in the middle' : G.type === 'toss' ? 'You have it! Throw it to a friend' : 'You have the egg! Carry it, or throw it to a friend', 3500); } }
       break;
     case 'pop': view.squish = 0.8; break;
     case 'land': view.squish = 0.72; view.burst(egg.x, 0.2, egg.z, '#ffffff', 8, 3, 2); break;
@@ -396,8 +428,8 @@ function onEvent(e) {
     case 'steal': view.thief = e.id; if (loud) { sfx.steal(); banner('Stop, thief!', 1300); buzz([30, 30, 30, 30, 30]); } break;
     case 'hit': {
       if (!f) break;
-      const col = e.n >= 4 ? '#ff8a1f' : '#ffe27a'; view.burst(f.x, f.y + 0.9, f.z, '#ffffff', byMe ? 8 : 4, 7, 5, 1.2); view.burst(f.x, f.y + 0.9, f.z, col, byMe ? 9 : 4, 6, 5, 1.2);
-      if (byMe && own && e.dash) { view.impact(own, f, '#ffe27a', e.n >= 3); buzz(22); sfx.bonk(true); if (e.n >= 4) float({ x: f.x, y: f.y + f.tall * 0.4, z: f.z }, String(e.n), e.n >= 4 ? 'good huge' : ''); } else if (near(f.x, f.z, 12)) sfx.bonk(false);
+      const col = e.crit ? '#ff4f7b' : e.n >= 4 ? '#ff8a1f' : '#ffe27a'; view.burst(f.x, f.y + 0.9, f.z, '#ffffff', byMe ? 8 : 4, 7, 5, 1.2); view.burst(f.x, f.y + 0.9, f.z, col, byMe ? 9 : 4, 6, 5, 1.2);
+      if (byMe && own && e.dash) { view.impact(own, f, '#ffe27a', e.n >= 3); buzz(22); sfx.bonk(true); float({ x: f.x, y: f.y + f.tall * 0.4, z: f.z }, `${e.crit ? '🍀 ' : ''}${Math.round(e.n)}`, e.crit || e.n >= 8 ? 'good huge' : 'good'); } else if (near(f.x, f.z, 12)) sfx.bonk(false);
       break;
     }
     case 'thud': if (mine) L.adopt = true; break;
@@ -430,9 +462,23 @@ function onEvent(e) {
     case 'feather': view.burst(e.x, 0.3, e.z, '#ffffff', 8, 4, 4); break;
     case 'gust': if (loud) { sfx.gust(); toast('Hold on, the wind is pushing!', 2200); } break;
     case 'whistle': if (loud) sfx.squawk(); break;
-    case 'champion': if (loud) { banner('A champion!', 1700, 'Beat it to open the nest'); sfx.rumble(); } break;
+    case 'champion': if (loud) { banner(G.type === 'hatch' ? 'A big one is coming!' : 'A champion!', 1700, G.type === 'hatch' ? 'Keep it away from the nest' : 'Beat it to open the nest'); sfx.rumble(); } break;
     case 'open': G.world.goalOpen = true; if (loud) { banner('The nest is open!', 1600); sfx.crown(); } break;
-    case 'hatch': G.hatched = e.kind; view.setHatchling(e.kind); view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.shake = 0.6; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} ${HATCHLINGS[e.kind].name}!`, 2800, HATCHLINGS[e.kind].text); buzz([60, 40, 60, 40, 120]); } break;
+    case 'hatch': view.hatching = true; view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.confetti(e); view.shake = 0.6; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} It's a ${HATCHLINGS[e.kind].name}!`, 3000, HATCHLINGS[e.kind].text); setTimeout(() => { if (G.phase === 'clear') { banner('🥚 ...and it laid a new egg!', 2600, 'It needs a super power'); sfx.lucky(); view.squish = 0.6; } }, 3100); buzz([60, 40, 60, 40, 120]); } break;
+    case 'super': view.boom(egg.x, egg.z, 5, SUPERS[e.id].color); if (loud) { sfx.hatch(); buzz([60, 40, 120]); } break;
+    case 'rebirth': view.boom(e.x, e.z, 7, '#ff7a3c'); view.burst(e.x, 1, e.z, '#ffd02e', 50, 8, 10, 2); if (loud) { banner('🐦‍🔥 Born again!', 2200, 'The Phoenix egg came back. Only once per island!'); sfx.hatch(); buzz([80, 40, 160]); } break;
+    case 'sun': view.boom(e.x, e.z, e.r, '#ffe27a'); if (near(e.x, e.z)) sfx.boom(); break;
+    case 'loud': view.ringAt(e.x, e.z, '#ffd9a0', 4.5); float(egg, 'HEY!', 'good huge'); if (near(e.x, e.z)) sfx.squawk(); break;
+    case 'comet': view.bolt(e.x, e.z); view.boom(e.x, e.z, 2.8, '#ff8a1f'); if (near(e.x, e.z)) sfx.boom(); break;
+    case 'fluff': if (b) { view.ringAt(b.x, b.z, '#ffffff', 1.6); float(b, 'Boing!', 'good'); } break;
+    case 'kiss': if (b) { float(b, '+1 💗', 'good'); view.burst(e.x, 1.4, e.z, '#ff8fb8', 8, 2, 4); } break;
+    case 'chain': view.bolt(e.x, e.z, e.x2, e.z2); break;
+    case 'nested': if (loud) { banner('🐣 It is about to hatch!', 2000, 'Keep them all away from the nest'); sfx.rumble(); buzz([30, 30, 60]); } break;
+    case 'goal': G.world.goal = { x: e.x, z: e.z }; G.world.end = e.end; view.setWorld(G.world, G.stage, true); view.burst(e.x, 0.5, e.z, '#ffd02e', 24, 5, 7); if (loud) { toast('The nest hopped away! Follow it', 2400); sfx.lucky(); } break;
+    case 'count': if (loud) { sfx.seed(); float(egg, String(e.n), 'good huge'); } break;
+    case 'quake': { const p = G.world.platforms[e.i]; view.quake(e.i, e.t); view.addZone({ n: `q${e.i}`, x: p.x, z: p.z, r: p.r, t: e.t }); const at = own && nodeAt(G.world, own.x, own.z) === e.i; if (loud && (at || near(p.x, p.z, 14))) { sfx.rumble(); if (at) { buzz([40, 40, 40]); toast('This island is falling! Run!', 2200); } } break; }
+    case 'sink': sink(G.world, e.i); view.setWorld(G.world, G.stage, true); view.sinkIsle(e.i); if (loud) sfx.boom(); break;
+    case 'record': if (loud) setTimeout(() => { if (G.phase === 'intro' || G.phase === 'play') { toast(`🏆 New record: island ${e.n}!`, 3500); sfx.win(); view.confetti(G.egg || { x: 0, z: 0 }); } }, 2900); break;
     case 'peck': view.ringAt(e.x, e.z, { ember: '#ff6a3c', frost: '#9fe6ff', thunder: '#ffe14d', bouncy: '#ff8fd0', golden: '#ffc928', mossy: '#8fd45f' }[e.kind] || '#ffffff', 2.4); if (e.kind === 'thunder') view.bolt(e.x, e.z); if (near(e.x, e.z)) sfx.ko(false); break;
     case 'bloom': for (const q of view.birds.values()) view.burst(q.x, 1, q.z, '#8fe36b', 6, 2, 4); if (loud) sfx.heal(); break;
     case 'c+': view.addLoot(e.c); break;
@@ -457,8 +503,9 @@ function sample(now) {
   const mix = (A, B, o) => { const f = Math.hypot(A[o] - B[o], A[o + 2] - B[o + 2]) > 3.5 ? 1 : k; return { x: A[o] + (B[o] - A[o]) * f, y: A[o + 1] + (B[o + 1] - A[o + 1]) * f, z: A[o + 2] + (B[o + 2] - A[o + 2]) * f }; };
   for (const q of last.ps) { const B = b.pm.get(q[0]) || q, A = a.pm.get(q[0]) || B; states.set(q[0], { ...mix(A, B, 1), h: B[4], flags: G.phase === 'play' ? B[5] : B[5] & ~8, score: 0 }); const n = who(q[0])?.perks.orbit; if (n && !(B[5] & 33)) orbits.set(q[0], { n, a: A[8] + (B[8] - A[8]) * k }); }
   for (const B of b.es) { const A = a.em.get(B[0]) || B; foes.set(B[0], { type: B[1], ...mix(A, B, 2), h: B[5], flags: B[6], hp: B[7], affix: B[8] || null }); }
-  const A = a.egg, B = b.egg, e = { ...mix(A, B, 1), holder: last.egg[0], hp: B[6] === 'h' ? B[7] : last.egg[4], max: B[5], state: B[6] };
-  return { egg: e, foes, orbits, hatched: B[6] === 'h', ghosts: last.ps.some((p) => p[5] & 32), reviveR: REVIVE_R + (G.powers.cosy || 0) * 1.5, goalOpen: G.phase === 'play' && G.world?.goalOpen && G.type !== 'guard', shields: last.bs, wind: last.wind || null };
+  const A = a.egg, B = b.egg, e = { ...mix(A, B, 1), holder: last.egg[0], hp: last.egg[4], max: B[5], state: B[6] };
+  const chicks = b.ch.map((B2, n) => { const A2 = a.ch[n] || B2, f = Math.hypot(A2[1] - B2[1], A2[3] - B2[3]) > 3.5 ? 1 : k, c = [...B2]; for (const o of [1, 2, 3]) c[o] = A2[o] + (B2[o] - A2[o]) * f; return c; });
+  return { egg: e, foes, orbits, chicks, ghosts: last.ps.some((p) => p[5] & 32), reviveR: REVIVE_R + ((G.powers.cosy || 0) + (G.supers.gold || 0)) * 1.5, goalOpen: G.phase === 'play' && G.world?.goalOpen && G.type !== 'guard' && !last.nest, shields: last.bs, wind: last.wind || null };
 }
 let moved = 0;
 /** Our bird: run the same physics as the server, right now. */
@@ -495,14 +542,17 @@ function predict(dt) {
 }
 /** An arrow at the edge of the screen towards the egg, or towards the nest when you are carrying it. */
 function pointTheWay(W, live) {
-  const c = $('chase'), hold = holding(), champ = G.type === 'danger' && !G.world?.goalOpen && W && nodeAt(G.world, W.egg.x, W.egg.z) === G.world.platforms.length - 1 ? [...view.foes.values()].find((f) => f.tag) : null, to = !live || !W || !G.me ? null : champ ? champ : hold ? (G.type === 'trail' || G.type === 'danger' ? nextStop(W.egg) : G.type === 'guard' ? G.world.goal : null) : W.egg;
+  const c = $('chase'), hold = holding(), goal = G.world?.goal, shut = G.type === 'danger' && goal && !G.world.goalOpen && W && nodeAt(G.world, W.egg.x, W.egg.z) === G.world.end, champ = shut ? [...view.foes.values()].find((f) => f.tag) : null;
+  const to = !live || !W || !G.me ? null : champ ? champ : hold ? (goal ? nextStop(W.egg) : null) : W.egg;
   const p = to && view.project(to.x, 0.8, to.z), w = innerWidth, h = innerHeight;
   c.hidden = !p || (p.x > 10 && p.x < w - 10 && p.y > 10 && p.y < h - 10);
   if (c.hidden) return;
-  const dx = p.x - w / 2, dy = p.y - h / 2, s = Math.min((w / 2 - 44) / Math.abs(dx || 1), (h / 2 - 44) / Math.abs(dy || 1));
+  if (performance.now() > pointTheWay.t) { pointTheWay.t = performance.now() + 500; pointTheWay.top = Math.min(h / 3, $('top').getBoundingClientRect().bottom + 36); } // never over the egg's health or the goal
+  const dx = p.x - w / 2, dy = p.y - h / 2, s = Math.min((w / 2 - 44) / Math.abs(dx || 1), (h / 2 - (dy < 0 ? pointTheWay.top : 44)) / Math.abs(dy || 1));
   c.lastChild.textContent = champ ? '💀' : hold ? '🪺' : '🥚'; c.style.transform = `translate(${w / 2 + dx * s}px, ${h / 2 + dy * s}px)`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
 }
-const nextStop = (e) => G.world.platforms[Math.min(G.world.platforms.length - 1, nodeAt(G.world, e.x, e.z) + 1)];
+pointTheWay.t = 0; pointTheWay.top = 44;
+const nextStop = (e) => wayTo(G.world, (x, z) => nodeAt(G.world, x, z), e.x, e.z, G.world.goal.x, G.world.goal.z);
 const nextFrame = params.has('debug') ? (f) => setTimeout(() => f(performance.now()), 15) : (f) => requestAnimationFrame(f);
 let last = performance.now();
 function frame(ms) {
@@ -520,16 +570,16 @@ function frame(ms) {
   if (W) { G.egg = W.egg; if (W.egg.state !== 't') view.thief = 0; }
   const end = G.phase === 'over' && !G.ending && W && !picking ? (G.lastSpot ||= view.clearAround({ x: W.egg.x, z: W.egg.z })) : null;
   if (!end) G.lastSpot = null;
-  else { // an arc behind the hatchling (or the fried egg)
+  else { // an arc behind what is left of the egg
     const n = states.size; let i = 0;
     for (const s of states.values()) { const a = Math.PI + (n > 1 ? (i++ / (n - 1) - 0.5) * 4 : 0.9); Object.assign(s, { x: end.x + Math.sin(a) * 2.7, y: 0, z: end.z + Math.cos(a) * 2.4, h: 0, flags: 16 }); }
-    if (W.hatched) W.egg.hp = 0; // look at the camera
+    W.chicks.forEach((c, i) => { const a = (i % 2 ? -1 : 1) * (0.55 + (i >> 1) * 0.42); c[1] = end.x + Math.sin(a) * 4.4; c[2] = 0; c[3] = end.z - Math.cos(a) * 4; c[4] = 0; }); // and the hatched birds behind them
   }
-  for (const [id, b] of view.birds) b.holds = !!W && W.egg.holder === id && !W.hatched && !end;
+  for (const [id, b] of view.birds) b.holds = !!W && W.egg.holder === id && !end;
   view.now = W && !picking ? W : W && { ...W, foes: new Map(), goalOpen: false, ghosts: false };
-  view.frame(dt, states, G.me, { follow: !!G.me && live, tv: G.tv && !G.me && live, boss: G.type === 'boss', over: end, star: picking ? PREVIEW : 0, you: !!G.me && live && ms < G.youT, dance: picking ? new Set(ms - pickedAt < 1400 ? [PREVIEW] : []) : G.phase === 'clear' || (G.phase === 'over' && G.over?.won) ? new Set(states.keys()) : null });
+  view.frame(dt, states, G.me, { follow: !!G.me && live, tv: G.tv && !G.me && live, boss: G.type === 'boss', over: end, star: picking ? PREVIEW : 0, you: !!G.me && live && ms < G.youT, dance: picking ? new Set(ms - pickedAt < 1400 ? [PREVIEW] : []) : G.phase === 'clear' || (G.phase === 'over' && G.over?.record && G.over.was) ? new Set(states.keys()) : null });
   if (G.me) drawButtons();
-  if (G.phase === 'over' && G.over?.won && Math.random() < dt * 1.5) view.confetti(G.egg);
+  if (G.phase === 'over' && G.over?.record && G.over.was && Math.random() < dt * 1.5) view.confetti(G.egg);
   pointTheWay(W, live);
 }
 view.load().then(() => { ready = true; if (pending) onMessage(pending); syncBirds(); }).catch((e) => { console.error(e); banner('Could not load the game', 1e6); });

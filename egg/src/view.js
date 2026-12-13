@@ -5,14 +5,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { View } from '../../src/view.js';
 
 import { groundAt } from '../shared/sim.js';
-import { EGG_POWERS, AFFIXES } from '../shared/data.js';
+import { EGG_POWERS, SUPERS, AFFIXES, BIOMES, biomeOf } from '../shared/data.js';
 
 const MODELS = { nibbler: 'Nibbler', hedgehog: 'Hedgehog', crow: 'Crow', frog: 'Frog', bandit: 'Bandit', ram: 'Ram', cloud: 'Grumble', mole: 'Mole', baron: 'Baron', stormclaw: 'Stormclaw' };
 const SIZE = { nibbler: 1.15, hedgehog: 1.05, crow: 1.25, frog: 1.1, bandit: 1, ram: 1, cloud: 1.05, mole: 1.1, baron: 1.15, stormclaw: 1 };
 const HATCH = { none: 'HatchNone', ember: 'HatchEmber', frost: 'HatchFrost', thunder: 'HatchThunder', bouncy: 'HatchBouncy', golden: 'HatchGolden', mossy: 'HatchMossy' };
-// Each island of the climb has its own light: morning, noon, dusk with the Baron, then up into the storm.
-const SKIES = ['#62b8ff', '#62b8ff', '#57c7e8', '#7fb6ff', '#ee9a8e', '#8f8fe0', '#6f78c8', '#5c62ad', '#3c3f7c'];
-const GRASS = ['#ffffff', '#ffffff', '#f6ffd8', '#ffeec2', '#ffd9b8', '#dcd6ff', '#c8ccff', '#b9bcf2', '#a9acdf'];
+// The light of every world (sun colour, sun, sky light) and what drifts through the air there: colours, size,
+// speed sideways, speed up, and how long the streaks are.
+const LIGHT = [['#fff0cf', 2.1, 2], ['#ffe0a8', 2.4, 1.8], ['#f4faff', 2, 2.2], ['#b9c4ff', 1.5, 1.7], ['#ffb38a', 2.1, 1.7], ['#d3d8ff', 1.7, 1.8]];
+const AIR = [null, [['#ffe3b0', '#ffd08a'], 0.4, 5, -0.2, 5], [['#ffffff'], 0.75, 0.8, -1.6, 1], [['#b8ffce', '#8fe9ff', '#ffd6fa'], 0.6, 0.3, 0.5, 1], [['#ff8a1f', '#ffd02e', '#ff5a3c'], 0.55, 0.6, 1.5, 1], [['#a9c4ff'], 0.4, 1.2, -15, 7]];
 const F = { UNDER: 1, SPIKY: 2, FROZEN: 4, SLEEP: 8, BURN: 16, STUN: 32, HIT: 64, WIND: 128 };
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 const FLAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
@@ -30,11 +31,17 @@ export class EggView extends View {
     const tint = (o) => Object.assign(paint.clone(), o);
     this.mats = { plain: paint, hit: tint({ emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.42 }), ice: tint({ color: new THREE.Color('#8fd8ff'), emissive: new THREE.Color('#2f7fd0'), emissiveIntensity: 0.5 }), burn: tint({ emissive: new THREE.Color('#ff5a1f'), emissiveIntensity: 0.5 }), wind: tint({ emissive: new THREE.Color('#ff2f4f'), emissiveIntensity: 0.45 }) };
     this.isleM = tint({}); this.many = {};
-    for (const [n, max, m] of [['Isle', 16, this.isleM], ['Plank', 120], ['Tree', 40], ['Seed', 160], ['Berry', 24]]) {
+    for (const [n, max, m] of [['Isle', 20, this.isleM], ['Plank', 200], ...BIOMES.map((b) => [b.prop, 60]), ['Seed', 160], ['Berry', 24]]) {
       const k = new THREE.InstancedMesh(this.eg(n).geometry, m || paint, max);
       k.frustumCulled = false; k.count = 0; k.castShadow = k.receiveShadow = n !== 'Seed' && n !== 'Berry';
       this.many[n] = k; this.scene.add(k);
     }
+    for (const n of ['Mushroom', 'Stone', 'Pad']) this.placed[n] = this.placed[n].map((m) => { // these islands have more of them than Flock & Knock's
+      const k = new THREE.InstancedMesh(m.geometry, m.material, 60); k.frustumCulled = false; k.count = 0; k.castShadow = k.receiveShadow = true; this.scene.remove(m); this.scene.add(k); return k;
+    });
+    this.air = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshBasicMaterial(), 90); this.air.frustumCulled = false; this.air.count = 0; this.air.setColorAt(0, COL.set('#fff')); this.scene.add(this.air);
+    this.airD = Array.from({ length: 90 }, () => [Math.random() * 40, Math.random() * 12, Math.random() * 34, 0.6 + Math.random() * 0.8]);
+    this.gems = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.17), new THREE.MeshBasicMaterial(), 30); this.gems.frustumCulled = false; this.gems.count = 0; this.gems.setColorAt(0, COL.set('#fff')); this.scene.add(this.gems); // one circling the egg for every super power
     for (const n of ['Nest', 'Spring', 'Stall']) { const o = (this[n.toLowerCase()] = this.eg(n).clone()); o.visible = false; o.receiveShadow = true; o.castShadow = true; this.scene.add(o); }
     this.ghostM = new THREE.MeshStandardMaterial({ color: '#dff1ff', transparent: true, opacity: 0.55, emissive: '#7fb0ff', emissiveIntensity: 0.4, depthWrite: false });
 
@@ -52,7 +59,7 @@ export class EggView extends View {
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 14, 20, 1, true).translate(0, 7, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color('#ffe27a') }, a: { value: 0.5 } }, vertexShader: 'varying float h; void main(){ h = position.y / 14.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }', fragmentShader: 'uniform vec3 c; uniform float a; varying float h; void main(){ gl_FragColor = vec4(c, a * (1. - h) * (1. - h)); }' }));
     this.scene.add(this.beam);
 
-    Object.assign(this, { foes: new Map(), loot: new Map(), zones: [], lobs: [], bolts: [], shields: [], feathers: [], hatchling: null, mood: 0, powers: {} });
+    Object.assign(this, { foes: new Map(), loot: new Map(), zones: [], lobs: [], bolts: [], shields: [], feathers: [], chicks: [], supers: {}, moves: [], powers: {} });
     const disc = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), ring = new THREE.RingGeometry(0.92, 1, 40).rotateX(-Math.PI / 2), strip = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
     const edge = glow('#ff2f4f', 0.9), fill = glow('#ff2f4f', 0.42), base = glow('#ff2f4f', 0.18);
     this.zoneKit = { disc, ring, strip, edge, fill, base };
@@ -60,26 +67,41 @@ export class EggView extends View {
     const pos = this.boltG.attributes.position; for (let i = 0; i < pos.count; i++) { const k = Math.round(pos.getY(i) * 4); pos.setX(i, pos.getX(i) + [0, 0.35, -0.3, 0.25, 0][k]); }
     this.bars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, fog: false }), 80);
     this.bars.setColorAt(0, COL.set('#fff')); this.bars.frustumCulled = false; this.bars.renderOrder = 11; this.scene.add(this.bars);
-    this.sun = this.scene.children.find((o) => o.isDirectionalLight); this.scene.add(this.sun.target);
+    this.hemi = this.scene.children.find((o) => o.isHemisphereLight); this.sun = this.scene.children.find((o) => o.isDirectionalLight); this.scene.add(this.sun.target);
     if (this.world) this.setWorld(this.world, this.stage);
   }
   setArena() { /* Flock & Knock's island is not used here */ }
   hasGround(x, z) { return !!this.world && groundAt(this.world, x, z, 0.1); }
+  isleAt(p, i, y = 0, tilt = 0) { return M4.compose(P.set(p.x, y, p.z), Q.setFromEuler(E.set(tilt, i * 1.3, tilt * 0.6)), S.set(p.r / 6, 0.7 + Math.min(p.r, 10) / 20, p.r / 6)); }
 
-  setWorld(w, stage) {
+  /** Only what is green on an island takes the colour of this world; the rock below stays rock. */
+  paintGround(color) {
+    const a = this.many.Isle.geometry.attributes.color; this.ground0 ??= Float32Array.from({ length: a.count * 3 }, (_, i) => a.getComponent(Math.floor(i / 3), i % 3));
+    COL.set(color);
+    for (let i = 0; i < a.count; i++) { const [r, g, b] = [0, 1, 2].map((k) => this.ground0[i * 3 + k]); if (g > r * 1.2) { const k = g / 0.66; a.setXYZ(i, Math.min(1, COL.r * k), Math.min(1, COL.g * k), Math.min(1, COL.b * k)); } else a.setXYZ(i, r, g, b); }
+    a.needsUpdate = true;
+  }
+  /** `same` means it is still the same land, only with a piece fallen off or the nest somewhere else. */
+  setWorld(w, stage, same = false) {
     this.world = w; this.stage = stage;
     if (!this.many) return; // models still loading
     const put = (m, list) => { m.count = list.length; list.forEach(([x, y, z, ry, sx, sy, sz], i) => m.setMatrixAt(i, M4.compose(P.set(x, y, z), Q.setFromEuler(E.set(0, ry, 0)), S.set(sx, sy, sz)))); m.instanceMatrix.needsUpdate = true; };
-    put(this.many.Isle, w.platforms.map((p, i) => [p.x, 0, p.z, i * 1.3, p.r / 6, 0.7 + p.r / 20, p.r / 6]));
-    put(this.many.Plank, w.bridges.flatMap((b) => { const len = Math.hypot(b.x2 - b.x1, b.z2 - b.z1), n = Math.round(len), h = Math.atan2(-(b.z2 - b.z1), b.x2 - b.x1); return Array.from({ length: n }, (_, i) => [b.x1 + ((b.x2 - b.x1) * i) / n, 0.01, b.z1 + ((b.z2 - b.z1) * i) / n, h, len / n, 1, 1]); }).slice(0, 120));
+    this.many.Isle.count = w.platforms.length; if (!same) this.moves = [];
+    w.platforms.forEach((p, i) => { if (!this.moves.some((m) => m.i === i)) this.many.Isle.setMatrixAt(i, p.gone ? M4.makeScale(0, 0, 0) : this.isleAt(p, i)); }); this.many.Isle.instanceMatrix.needsUpdate = true;
+    put(this.many.Plank, w.bridges.flatMap((b) => { const len = Math.hypot(b.x2 - b.x1, b.z2 - b.z1), n = Math.round(len), h = Math.atan2(-(b.z2 - b.z1), b.x2 - b.x1); return Array.from({ length: n }, (_, i) => [b.x1 + ((b.x2 - b.x1) * i) / n, 0.01, b.z1 + ((b.z2 - b.z1) * i) / n, h, len / n, 1, 1]); }).slice(0, 200));
     const of = (k) => w.obstacles.filter((o) => o.kind === k);
-    put(this.many.Tree, of('tree').map((o, i) => [o.x, 0, o.z, i * 2, 1, 0.85 + (i % 4) * 0.12, 1]));
+    const n = biomeOf(stage || 1), biome = BIOMES[n];
+    for (const b of BIOMES) if (b !== biome) this.many[b.prop].count = 0;
+    put(this.many[biome.prop], of('tree').map((o, i) => [o.x, 0, o.z, i * 2, 1, 0.85 + (i % 4) * 0.12, 1]));
     const old = (name, list) => { for (const m of this.placed[name]) put(m, list); };
     old('Mushroom', of('mushroom').map((o, i) => [o.x, 0, o.z, i * 2, 0.85, 0.85, 0.85])); old('Stone', of('rock').map((o, i) => [o.x, 0, o.z, i * 2, 0.85, 0.85, 0.85]));
     old('Pad', w.pads.map((p) => [p.x, 0, p.z, Math.atan2(p.z - p.to.z, p.to.x - p.x), 1, 1, 1])); old('Islet', []); old('Path', []);
-    this.nest.visible = !!w.goal; if (w.goal) this.nest.position.set(w.goal.x, 0, w.goal.z);
+    this.nest.visible = !!w.goal; if (w.goal) { this.nest.position.set(w.goal.x, 0, w.goal.z); this.nest.scale.setScalar(w.type === 'hatch' ? 1.5 : 1); }
     this.spring.visible = w.type === 'spring'; this.stall.visible = w.type === 'market'; this.spring.position.set(0, 0, w.lobby ? -2.5 : -2); this.stall.position.set(0, 0, -2.5);
-    this.skyTo.set(SKIES[stage] || SKIES[0]); this.isleM.color.set(GRASS[stage] || '#fff');
+    if (same) { this.r.shadowMap.needsUpdate = true; return; }
+    this.skyTo.set(biome.sky); this.paintGround(biome.ground); this.biome = n;
+    this.sun.color.set(LIGHT[n][0]); this.sun.intensity = LIGHT[n][1]; this.hemi.intensity = LIGHT[n][2];
+    const air = AIR[n]; this.air.count = air ? 90 : 0; if (air) { for (let i = 0; i < 90; i++) this.air.setColorAt(i, COL.set(air[0][i % air[0].length])); this.air.instanceColor.needsUpdate = true; }
     // one shadow map, stretched over however long this island chain is
     const xs = w.platforms.flatMap((p) => [p.x - p.r, p.x + p.r]), zs = w.platforms.flatMap((p) => [p.z - p.r, p.z + p.r]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2, half = Math.max(Math.max(...xs) - cx, Math.max(...zs) - cz) + 4;
     this.sun.position.set(cx - 14, 34, cz + 12); this.sun.target.position.set(cx, 0, cz); this.sun.target.updateMatrixWorld();
@@ -87,11 +109,11 @@ export class EggView extends View {
     this.sun.shadow.camera.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.02 + half * 0.0012;
     this.r.shadowMap.needsUpdate = true;
     for (const f of this.foes.values()) this.dropFoe(f);
-    this.foes.clear(); this.loot.clear(); this.zones.forEach((z) => this.scene.remove(z.g)); this.zones = []; this.lobs.forEach((l) => this.scene.remove(l.m)); this.lobs = []; this.setHatchling(null); this.fried.visible = false; this.jump = true;
+    this.foes.clear(); this.loot.clear(); this.zones.forEach((z) => this.scene.remove(z.g)); this.zones = []; this.lobs.forEach((l) => this.scene.remove(l.m)); this.lobs = []; this.fried.visible = false; this.jump = true;
   }
   /** Nothing in front of the camera for the last picture. */
   clearAround(at) {
-    for (const m of [this.many.Tree, ...this.placed.Mushroom, ...this.placed.Stone, ...this.placed.Pad]) {
+    for (const m of [this.many[BIOMES[this.biome || 0].prop], ...this.placed.Mushroom, ...this.placed.Stone, ...this.placed.Pad]) {
       for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M4); P.setFromMatrixPosition(M4); if (Math.hypot(P.x - at.x, P.z - at.z - 2) < 7) m.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
       m.instanceMatrix.needsUpdate = true;
     }
@@ -105,12 +127,15 @@ export class EggView extends View {
     this.eggM.color.set('#ffffff').lerp(COL.set(c), element === 'none' ? 0 : 0.55); this.eggM.emissive.set(c); this.eggM.emissiveIntensity = element === 'none' ? 0 : 0.22;
     this.eggColor = c; this.aura = (powers.ember || 0) + (powers.frost || 0) ? 3 + 0.5 * ((powers.ember || 0) + (powers.frost || 0)) : 0;
   }
-  setHatchling(kind) {
-    if (this.hatchling) this.scene.remove(this.hatchling);
-    this.hatchling = null;
-    if (!kind || !this.eg) return;
-    this.hatchling = this.eg(HATCH[kind]).clone(); this.hatchling.scale.setScalar(1.15); this.scene.add(this.hatchling); this.hatchT = 0;
+  setSupers(supers) {
+    this.supers = supers;
+    if (!this.gems) return;
+    const list = Object.entries(supers).flatMap(([k, n]) => Array(n).fill(SUPERS[k].color)).slice(0, 30);
+    this.gems.count = list.length; list.forEach((c, i) => this.gems.setColorAt(i, COL.set(c))); this.gems.instanceColor.needsUpdate = true;
   }
+  /** Island i shakes for `t` seconds before it goes. */
+  quake(i, t) { this.moves.push({ i, t: -t }); }
+  sinkIsle(i) { const m = this.moves.find((k) => k.i === i); if (m) m.t = 0; else this.moves.push({ i, t: 0 }); const p = this.world.platforms[i]; this.burst(p.x, 0.3, p.z, '#a8704a', 26, p.r, 5, 1.8); this.jolt(p.x, p.z, 0.6, 22); }
 
   // --- things that come and go -------------------------------------------------
   makeFoe(type, affix) {
@@ -141,6 +166,9 @@ export class EggView extends View {
     fill.position.y = 0.01; this.scene.add(g); this.zones.push({ id: n, g, fill, r, line, t, age: 0 });
   }
   lob({ id, x, z, t, kind }) {
+    if (kind === 'rock') { // straight out of the sky, on fire
+      const m = this.eg('Bomb').clone(); m.material = this.mats.burn; m.scale.setScalar(1.9); this.scene.add(m); this.lobs.push({ m, x0: x - 3, z0: z - 2, y0: 15, x, z, t, age: 0, kind, flat: true }); return;
+    }
     const f = this.foes.get(id), m = kind === 'bomb' ? this.eg('Bomb').clone() : new THREE.Mesh(this.bubbleG, this.lobM ??= new THREE.MeshStandardMaterial({ color: '#9be86a', roughness: 0.2, transparent: true, opacity: 0.85 }));
     m.scale.setScalar(kind === 'bomb' ? 1.3 : 0.4); this.scene.add(m);
     this.lobs.push({ m, x0: f?.x ?? x, z0: f?.z ?? z, y0: (f?.tall ?? 1) * 0.6, x, z, t, age: 0, kind });
@@ -191,9 +219,10 @@ export class EggView extends View {
   }
   drawEgg(dt, W) {
     const e = W.egg, t = this.t, g = this.egg, holder = this.birds.get(e.holder);
-    const show = !W.hatched && !this.fried.visible && !!this.world;
+    const show = !this.fried.visible && !!this.world;
     g.visible = show; this.eggBlob.visible = show && e.y > 0.05 && !holder && this.hasGround(e.x, e.z); this.eggGlow.visible = show; this.eggSafe.visible = show && W.ghosts;
     if (this.beam.visible = !!(W.goalOpen && this.world?.goal)) { this.beam.position.set(this.world.goal.x, 0, this.world.goal.z); this.beam.material.uniforms.a.value = 0.42 + Math.sin(t * 3) * 0.12; }
+    this.gems.visible = show;
     if (!show) return;
     let { x, y, z } = e;
     if (holder?.g.visible !== undefined && holder) { x = holder.x; z = holder.z; y = holder.y + 1.22 * (1 + holder.sq * 0.8) + Math.abs(Math.sin(holder.walk)) * 0.1; }
@@ -206,6 +235,8 @@ export class EggView extends View {
     const on = this.hasGround(x, z), r = this.aura || 1.15 + Math.sin(t * 4) * 0.06;
     this.eggGlow.visible = on; this.eggGlow.position.set(x, 0.055, z); this.eggGlow.scale.setScalar(r); this.eggGlow.material.color.set(this.eggColor || '#fff');
     this.eggSafe.position.set(x, 0.05, z); this.eggSafe.scale.setScalar(W.reviveR); this.eggSafe.visible &&= on;
+    const n = this.gems.count; for (let i = 0; i < n; i++) { const a = t * 1.8 + (i / n) * 6.283; this.gems.setMatrixAt(i, M4.compose(P.set(x + Math.cos(a) * 1.15, y + 0.8 + Math.sin(a * 2 + t) * 0.25, z + Math.sin(a) * 1.15), Q.setFromEuler(E.set(0, a * 2, 0)), S.setScalar(1 + Math.sin(t * 5 + i) * 0.2))); } this.gems.instanceMatrix.needsUpdate = true;
+    if (this.supers.sun && Math.random() < dt * 8) this.burst(x, y + 1, z, '#fff3b0', 1, 2.2, 3);
     const P2 = this.powers;
     if (P2.ember && Math.random() < dt * 14) this.burst(x, y + 1, z, Math.random() < 0.5 ? '#ff6a3c' : '#ffd02e', 1, 1.2, 4, 1.2);
     if (P2.frost && Math.random() < dt * 8) this.burst(x, y + 1.4, z, '#dff6ff', 1, 1.6, 1);
@@ -264,7 +295,8 @@ export class EggView extends View {
     this.lobs = this.lobs.filter((l) => {
       const k = (l.age += dt) / l.t;
       if (k >= 1) { this.scene.remove(l.m); if (l.kind === 'bubble') this.burst(l.x, 0.4, l.z, '#b6f08a', 12, 4, 4, 1.3); return false; }
-      l.m.position.set(lerp(l.x0, l.x, k), lerp(l.y0, 0.3, k) + Math.sin(k * Math.PI) * 4.5, lerp(l.z0, l.z, k)); l.m.rotation.x += dt * 7;
+      l.m.position.set(lerp(l.x0, l.x, k), lerp(l.y0, 0.3, l.flat ? k * k : k) + (l.flat ? 0 : Math.sin(k * Math.PI) * 4.5), lerp(l.z0, l.z, k)); l.m.rotation.x += dt * 7;
+      if (l.flat) this.burst(l.m.position.x, l.m.position.y, l.m.position.z, Math.random() < 0.5 ? '#ff8a1f' : '#ffd02e', 1, 1, 2, 1.5);
       return true;
     });
     this.bolts = this.bolts.filter((b) => { b.age += dt; if (b.age > 0.16) { this.scene.remove(b.m); return false; } b.m.scale.x = b.m.scale.z = 2 * (1 - b.age / 0.18) + 0.2; return true; });
@@ -283,11 +315,33 @@ export class EggView extends View {
       }
     }
     for (; i < this.feathers.length; i++) this.feathers[i].visible = false;
-    const h = this.hatchling;
-    if (h && W.hatched) { // straight out of the shell: grows, hops, and follows along
-      this.hatchT += dt; const e = W.egg, moving = Math.hypot(e.x - h.position.x, e.z - h.position.z) / Math.max(dt, 0.001) > 0.8;
-      h.position.set(e.x, Math.abs(Math.sin(t * (moving ? 9 : 4))) * (moving ? 0.35 : 0.12), e.z); h.rotation.y = turn(h.rotation.y, e.hp, 0.15); h.scale.setScalar(1.15 * Math.min(1, 0.2 + this.hatchT * 1.4) * (1 + 0.2 * Math.max(0, Math.sin(this.hatchT * 9)) * Math.max(0, 1 - this.hatchT)));
-      this.eggSafe.visible = W.ghosts; this.eggSafe.position.set(e.x, 0.05, e.z); this.eggSafe.scale.setScalar(W.reviveR);
+    // the birds that hatched on the way up
+    W.chicks.forEach(([kind, x, y, z, hd, size], j) => {
+      let c = this.chicks[j];
+      if (!c || c.kind !== kind) { if (c) this.scene.remove(c.g, c.blob); c = this.chicks[j] = { kind, g: this.eg(HATCH[kind]).clone(), blob: new THREE.Mesh(this.blobG, this.blobM), x, z, h: hd, born: this.hatching ? 0 : 9, sp: 0 }; this.scene.add(c.g, c.blob); }
+      c.born += dt; c.sp = lerp(c.sp, Math.hypot(x - c.x, z - c.z) / Math.max(dt, 0.001), 0.15); Object.assign(c, { x, z }); c.h = turn(c.h, hd, 1 - Math.exp(-10 * dt));
+      const go = c.sp > 0.8, grow = Math.min(1, 0.25 + c.born * 1.2), k = 1.15 * size * grow * (1 + 0.2 * Math.max(0, Math.sin(c.born * 9)) * Math.max(0, 1 - c.born));
+      c.g.position.set(x, y + Math.abs(Math.sin(t * (go ? 9 : 4) + j)) * (go ? 0.35 : 0.12), z); c.g.rotation.y = c.h; c.g.scale.setScalar(k);
+      c.blob.visible = this.hasGround(x, z); c.blob.position.set(x, 0.04, z); c.blob.scale.setScalar(k);
+    });
+    while (this.chicks.length > W.chicks.length) { const c = this.chicks.pop(); this.scene.remove(c.g, c.blob); }
+    this.hatching = false;
+    // islands that shake, and islands that go
+    for (const m of this.moves) {
+      const p = this.world?.platforms[m.i]; if (!p || m.t > 3) continue;
+      m.t += dt;
+      const q = m.t < 0 ? this.isleAt(p, m.i, Math.sin(t * 50) * 0.05, Math.sin(t * 38) * 0.012) : m.t < 2.5 ? this.isleAt(p, m.i, -6 * m.t * m.t, m.t * 0.16) : M4.makeScale(0, 0, 0);
+      this.many.Isle.setMatrixAt(m.i, q); this.many.Isle.instanceMatrix.needsUpdate = true;
+      if (m.t < 0 && Math.random() < dt * 12) { const a = Math.random() * 6.28; this.burst(p.x + Math.cos(a) * p.r, 0, p.z + Math.sin(a) * p.r, '#a8704a', 2, 1, 2, 1.6); }
+    }
+    const air = AIR[this.biome]; // snow, sparks, sand or rain, always around the camera
+    if (air) {
+      const [, size, side, up, long] = air, wrap = (v, w) => ((v % w) + w) % w, L2 = this.look;
+      this.airD.forEach(([ax, ay, az, k], i) => {
+        const x = L2.x - 20 + wrap(ax + t * side * k - L2.x, 40), y = wrap(ay + t * up * k, 12), z = L2.z - 20 + wrap(az + Math.sin(t * 0.5 + i) * 0.8 - L2.z, 34);
+        this.air.setMatrixAt(i, M4.compose(P.set(x, y, z), Q.setFromEuler(E.set(0, 0, 0)), Math.abs(up) > Math.abs(side) ? S.set(size * k * (long > 1 ? 0.5 : 1), size * k * long, size * k * (long > 1 ? 0.5 : 1)) : S.set(size * k * long, size * k * 0.5, size * k * 0.5)));
+      });
+      this.air.instanceMatrix.needsUpdate = true;
     }
     if (W.wind && Math.random() < dt * 60) { const [wx, wz] = W.wind, b = this.look; this.parts.push({ x: b.x + (Math.random() - 0.5) * 24 - wx * 2, y: 0.5 + Math.random() * 2, z: b.z + (Math.random() - 0.5) * 20 - wz * 2, c: '#ffffff', vx: wx * 5, vz: wz * 5, vy: 4, life: 0.6, age: 0, s: 0.8, long: 8, h: Math.atan2(wx, wz) }); }
   }
@@ -310,7 +364,7 @@ export class EggView extends View {
       for (const b of [...this.birds.values(), ...[...this.foes.values()].filter((f) => f.boss)]) if (!b.gone && b.y > -1 && near(b)) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); z0 = Math.min(z0, b.z); z1 = Math.max(z1, b.z); }
       const f = Math.max((z1 - z0 + 8) / 22, (x1 - x0 + 9) / (21 * aspect)); rate = 2;
       P.set((x0 + x1) / 2, 0, (z0 + z1) / 2); S.set(P.x, 19 * f, P.z + 13 * f);
-    } else if (opts.over) { // the last picture: everybody round the hatchling, or round what is left of the egg
+    } else if (opts.over) { // the last picture: everybody round what is left of the egg
       const a = Math.sin(t * 0.4) * 0.3, r = (aspect < 1 ? 14.5 : 9.8) * (1 + 0.07 * Math.max(0, this.birds.size - 3)); rate = 3;
       P.set(opts.over.x, 1.2, opts.over.z); S.set(P.x + Math.sin(a) * r, 3.9, P.z + Math.cos(a) * r);
     } else { // between islands, in the lobby and at the end: drift round the egg

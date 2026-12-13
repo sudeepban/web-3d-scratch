@@ -1,16 +1,20 @@
-// What the family keeps between runs: golden feathers (they open new things), the furthest island, and
+// What the family keeps between runs: golden feathers (they open new things), the record on every level, and
 // which hatchlings have been seen. A damaged file is set aside, never silently overwritten.
 import fs from 'node:fs';
+import { LEVELS } from '../shared/data.js';
 
-const EMPTY = { feathers: 0, best: 0, runs: 0, wins: 0, found: [] };
+const EMPTY = { feathers: 0, runs: 0, eggs: 0, records: {}, found: [] };
 const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
 
 export function loadSave(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return structuredClone(EMPTY); }
   try {
-    const s = JSON.parse(text);
-    return { feathers: count(s.feathers), best: count(s.best), runs: count(s.runs), wins: count(s.wins), found: Array.isArray(s.found) ? s.found.filter((x) => typeof x === 'string') : [] };
+    const s = JSON.parse(text), records = {};
+    // Before there were records per level there was one `best`. Nobody knows which level it was on, so it counts for both everyday ones.
+    const old = s.records ? {} : { chick: s.best, bird: s.best };
+    for (const k of Object.keys(LEVELS)) if (count(s.records?.[k] ?? old[k])) records[k] = count(s.records?.[k] ?? old[k]);
+    return { feathers: count(s.feathers), runs: count(s.runs), eggs: count(s.eggs), records, found: Array.isArray(s.found) ? s.found.filter((x) => typeof x === 'string') : [] };
   } catch {
     try { fs.renameSync(file, `${file}.broken`); } catch { /* read-only folder */ }
     console.error(`Progress file was damaged and is now ${file}.broken`);

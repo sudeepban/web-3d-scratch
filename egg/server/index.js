@@ -10,12 +10,12 @@ import { ROOT, serve, send, num, cleanName, speaker, ticker } from '../../server
 const TICK = 1 / 30, EGG = path.join(ROOT, 'egg');
 const FILE = process.env.EGG_SAVE || path.join(EGG, 'progress.json');
 const save = loadSave(FILE);
-// For trying things out: ISLAND=4 starts a run at the Baron, ISLAND=6:guard at a last stand.
-const run = new Run({ feathers: save.feathers, onFeathers: (n) => { save.feathers = n; writeSave(FILE, save); }, first: process.env.ISLAND });
-if (save.best <= 4) run.setLevel('chick'); // gentle until the flock has beaten the Baron
+// For trying things out: ISLAND=10 starts a run at the first hatching, ISLAND=23:boss:huge at a huge boss island.
+const run = new Run({ feathers: save.feathers, records: save.records, onFeathers: (n) => { save.feathers = n; writeSave(FILE, save); }, first: process.env.ISLAND });
+if (!save.eggs) run.setLevel('chick'); // gentle until the flock has hatched its first egg
 const bird = new Caller(run);
 const clients = new Set(), tokens = new Map(); // reconnect token -> player id
-const full = () => ({ ...run.full(), best: save.best, hatched: run.egg.hatched?.kind || null, found: save.found });
+const full = () => ({ ...run.full(), found: save.found });
 const chooseVoice = speaker(clients, { plays: (c) => run.players.get(c.player)?.online });
 
 function onMessage(c, m) {
@@ -82,7 +82,7 @@ setInterval(() => {
   chooseVoice();
 }, 1000);
 
-const FRESH = ['roster', 'phase', 'picked', 'vote', 'bought', 'eggpower']; // after these, everybody gets the whole picture again
+const FRESH = ['roster', 'phase', 'picked', 'vote', 'bought', 'eggpower', 'super', 'hatch']; // after these, everybody gets the whole picture again
 ticker(TICK, (n) => {
   for (const c of clients) if (c.player && Date.now() - c.heard > 500) { const p = run.players.get(c.player); if (p) p.input = { x: 0, z: 0 }; } // stuck Wi-Fi: stand still, don't walk off
   run.step(TICK);
@@ -90,11 +90,9 @@ ticker(TICK, (n) => {
   const ev = run.events.splice(0), line = bird.tick(TICK, ev);
   if (line) ev.push(line);
   if (ev.some((e) => e.k === 'phase' && e.phase === 'over')) {
-    const o = run.over;
-    save.runs++; if (o.won) { save.wins++; } save.best = Math.max(save.best, o.won ? 9 : o.stage);
-    if (o.hatch && !save.found.includes(o.hatch)) save.found.push(o.hatch);
-    writeSave(FILE, save);
+    save.runs++; save.records = run.records; writeSave(FILE, save);
   }
+  for (const e of ev) if (e.k === 'hatch') { save.eggs++; if (!save.found.includes(e.kind)) save.found.push(e.kind); writeSave(FILE, save); }
   if (ev.some((e) => FRESH.includes(e.k))) { const f = JSON.stringify(full()); for (const c of clients) send(c, f); }
   const evs = ev.filter((e) => !['roster', 'joined', 'vote'].includes(e.k));
   if (evs.length) { const s = JSON.stringify({ t: 'ev', e: evs }); for (const c of clients) send(c, s); }

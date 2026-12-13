@@ -1,52 +1,9 @@
 // "The Bird": calls the match like a sports commentator. It runs on the server, so every screen shows
 // the same words. It watches the game's events and returns at most one line at a time.
 import { SETTINGS } from '../shared/settings.js';
+import { LINES } from './lines.js';
 import { TWISTS } from '../shared/twists.js';
 
-const LINES = {
-  hello: ['Welcome to the flock, {a}!', '{a} has landed! Looking sharp.', 'Oh, {a} is here. Now it gets interesting.', 'A big hello to {a}!'],
-  intro: ["Welcome to Flock and Knock! I'm The Bird, and I can't sit still!", "The Bird here, live from the best perch in the house!", "Feathers fluffed, beaks polished. It's nearly time!", "Round {n}, folks! Grab your worms and find a seat!", "It's a beautiful day to knock somebody off an island!"],
-  go: ["And they're off!", 'Here we go! Look at those little legs!', 'Go, go, go! Crystals everywhere!', "We're underway! Try not to blink!"],
-  hit: ['{a} bonks {b}!', 'Ooh! {a} clobbers {b}!', '{b} never saw {a} coming!', 'Right in the feathers! {a} gets {b}!', '{a} says excuse me to {b}. Loudly.', "That's a solid knock from {a}!", 'Bonk! {b} is seeing stars!', '{a} dives in, and {b} goes flying!'],
-  bigHit: ["WOW! {a} knocks {lost} crystals out of {b}!", "It's raining crystals! {b} drops {lost}!", 'Disaster for {b}! {lost} crystals gone in one bonk!', 'Huge! {a} empties the pockets of {b}! {lost} crystals!'],
-  crownHit: ['{a} takes a swing at the crown! {b} drops {lost}!', 'Down goes the front-runner! {a} bonks {b}!', 'The crown wobbles! {b} loses {lost}!', 'Nobody is safe at the top! {a} catches {b}!'],
-  revenge: ['Revenge! {a} gets {b} right back!', '{a} never forgets! Payback for {b}!', 'What goes around comes around, {b}!', 'And THAT is for last time, says {a}!'],
-  combo2: ['Double knock for {a}!', 'Two in a row! {a} is on a roll!'],
-  combo3: ["Somebody stop {a}! That's {combo} in a row!", '{a} is a bowling ball with wings! {combo} knocks!', 'Unbelievable! {combo} quick knocks from {a}!'],
-  push: ['{a} knocks {b} clean off the island!', 'Bye bye, {b}! Sent packing by {a}!', '{b} has left the building, courtesy of {a}!', 'Off you go, {b}! What a shove from {a}!'],
-  fall: ["{a} has gone over the edge!", 'Mind the gap, {a}! Oh. Too late.', 'A bold choice from {a}. There is no island there.', '{a} forgot that birds like these cannot fly!', "And {a} takes the scenic route down!"],
-  fallBig: ['Oh no, {a}! Over the edge, and {lost} crystals gone!', '{a} falls, and {lost} crystals rain down!'],
-  clash: ['Beak to beak! {a} and {b} bounce off each other!', 'Head-on! {a} and {b} had the same idea!', "That's going to leave a mark! {a} meets {b}!"],
-  clink: ["Boing! {b}'s bubble holds!", 'No good, {a}! {b} is bubble-wrapped!', 'Patience, {a}! Wait for the bubble to pop!'],
-  crown: ['{a} takes the crown!', 'New front-runner! {a} is on top!', 'Make way for {a}, wearing the crown!', 'The crown goes to {a}. Everybody, after that bird!'],
-  crownBack: ['{a} steals the crown from {b}!', 'All change at the top! {a} passes {b}!', '{b} had it. Now {a} has it!'],
-  lucky: ['{a} is in last place, but every new crystal counts double! Watch this space!', "Don't count {a} out! Double crystals for the underdog!"],
-  warn: ['The vent is rumbling! Back away!', 'I can feel it in my tail feathers! The vent is about to blow!', 'Rumble, rumble! Stand clear of the pink ring!'],
-  blow: ['There she blows!', 'Kaboom! Fresh crystals, get them while they are hot!', 'Eruption! Everybody into the middle!'],
-  blast: ['{a} was standing on the vent! Why, {a}, why?', '{a} gets a free flight from the vent!', 'Toasty tail feathers for {a}!'],
-  frenzy: ['Twenty seconds left, and new crystals count double!', "Final twenty seconds! Double crystals! Everybody panic!"],
-  ten: ['Ten seconds! {a} leads!', 'Ten seconds left! Can anyone catch {a}?'],
-  tenClose: ['Ten seconds, and only {gap} between {a} and {b}!', "It's {a} or {b}! Ten seconds to settle it!"],
-  win: ["It's all over! {a} wins with {score}!", '{a} takes it! {score} crystals! What a bird!', 'Your winner is {a}! I may cry.', 'Ring the bell! {a} wins the round!'],
-  winClose: ['By a feather! {a} beats {b} by just {gap}!', 'What a finish! {a} edges out {b} by {gap}!'],
-  tie: ["It's a tie! {a} and {b}, dead level!"], nobody: ['Nobody scored a thing! I have never seen anything like it.'],
-  champ: ['Three trophies! {a} wins the whole night! Confetti, please!', "It's official! {a} is the champion of the night!"],
-  called: ['And who called it? The Bird called it!', 'I said {a}, and {a} it is! I am a genius.', 'My prediction was spot on. Please hold your applause.'],
-  wrong: ['I did say {t} would win. We will not speak of it.', 'So my money was on {t}. Never listen to a bird.', 'My prediction was {t}. In my defence, I have a very small brain.'],
-  leader: ['{a} is the Leader, and gets twenty seconds to change the rules! Be afraid.', 'The Leader badge goes to {a}! What will it be this time?', 'Over to our Leader, {a}. Power does funny things to a bird.'],
-  predict: ["I'm calling it now. {a} wins this one.", 'My tail feathers are tingling. That means {a} wins!', 'If I had a worm to bet, it would be on {a}.', 'Prediction time! I say {a} takes it.', 'The stars, the wind and my lunch all point to {a}.'],
-  dark: ['Bold prediction! {a} comes from behind and wins it!', 'Everyone is ignoring {a}. Big mistake. I predict a comeback!'],
-  lead: ['{a} leads with {score}. {b} is {gap} behind.', '{a} out in front, with {b} chasing!', "It's {a}, then {b}. {gap} in it."],
-  close: ['You could not fit a feather between {a} and {b}!', "It's neck and neck between {a} and {b}! Well, what neck they have."],
-  runaway: ['{a} is running away with this! Somebody do something!', '{a} has {score}! Please, will somebody bonk that bird?'],
-  stat: ['{a} has made {knocks} knocks so far. No manners at all.', '{knocks} knocks for {a}! Somebody woke up grumpy.'],
-  faller: ['{a} has fallen {falls} times. I think {a} likes it down there.', "That's {falls} falls for {a}. Frequent flyer points!"],
-  random: ['Fun fact: I once ate a sandwich bigger than my head.', 'I asked for a bigger microphone. They gave me a smaller bird.', 'Does anybody else smell toast?', 'Reminder: the mushrooms are not food. I checked.', 'My mum is watching. Hi, Mum!', 'These clouds look like other clouds.', 'I could do this for hours. I have nowhere to be. I am a bird.', 'If you are just joining us: birds, crystals, chaos.', 'Somebody left a rock there. Very inconsiderate.', 'I have been practising my eagle noise. Squeak! Still practising.', 'They say the early bird gets the worm. I slept in, and had pancakes.', 'A quick message from our sponsor: seeds. Eat some.'],
-};
-const TWIST_LINES = {
-  eruption: "It's an eruption round! That vent is in a terrible mood!", gold: 'Gold rush! The big crystals are out today!', turbo: 'Turbo dash! Twice the dashing, twice the bonking!',
-  mega: "Mega knock! One bonk and you're in next week!", isles: 'Treasure isles! Hop on a gold pad and get rich!', ice: 'Slippery ice! Nobody can stop! Including me!',
-};
 const RULE_LINES = {
   crystals: (v) => (v > 1 ? 'Somebody has been generous with the crystals today!' : 'Crystals are rare today! Every single one matters!'),
   ventEvery: (v) => (v < 20 ? `The vent blows every ${v} seconds! Who thought of that?` : 'The vent is feeling sleepy this round.'),
@@ -145,7 +102,7 @@ export class Commentator {
       this.tip = 0; this.tipAt = this.t; this.king = 0; this.ten = false;
       const odd = Object.entries(SETTINGS).filter(([k, d]) => g.cfg[k] !== d.normal).map(([k]) => k), k = odd[Math.floor(this.random() * odd.length)];
       // The countdown is short: one line, about whatever is special this round.
-      return { p: 5, text: g.twist && TWISTS[g.twist] ? TWIST_LINES[g.twist] : k ? RULE_LINES[k](g.cfg[k]) : this.text('intro', { n: g.roundNo }) };
+      return { p: 5, text: g.twist && TWISTS[g.twist] ? this.text(g.twist) : k ? RULE_LINES[k](g.cfg[k]) : this.text('intro', { n: g.roundNo }) };
     }
     if (phase === 'play') return { p: 3, text: this.text('go') };
     if (phase !== 'results') return null;

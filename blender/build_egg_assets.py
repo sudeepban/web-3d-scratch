@@ -100,6 +100,30 @@ tree = P()
 tree.add(lathe([(.3, 0), (.2, .5), (.16, 1.2), (0, 1.3)], 8), "#8b5a3c", smooth=False)
 for z, r, c in ((1.0, .95, "#2f9a78"), (1.65, .75, "#3fae6a"), (2.25, .5, "#5cc97c")): tree.add(lathe([(0, 0), (r, .1), (r * .55, .55), (0, 1.0)], 9), c, T(0, 0, z) @ R(z * 60, "Z"), False)
 tree.build("Tree")
+# one landmark for every other world, all about as wide as the tree
+p = P()                                                                # Windy dunes
+p.add(lathe([(.34, 0), (.4, .5), (.38, 1.5), (.26, 2.0), (0, 2.12)], 10), "#3f9c5f", smooth=True)
+for s, z, h in ((1, .95, .75), (-1, 1.25, .55)): p.add(rod(.16, .5, 8), "#3f9c5f", T(s * .52, 0, z) @ R(90, "Y")); p.add(ball(.18, .18, .18, 9, 7), "#3f9c5f", T(s * .76, 0, z)); p.add(lathe([(.18, 0), (.18, h), (0, h + .14)], 9), "#4fb56f", T(s * .76, 0, z))
+for k in range(16): a = k * 2.4; p.add(cone(.03, .16, 4), "#fff3c4", T(.39 * math.cos(a), .39 * math.sin(a), .3 + k * .1) @ R(90, "Y") @ R(-math.degrees(a), "X"), False)
+for k in range(5): p.add(ball(.13, .13, .07, 8, 5), "#ff5f9e", T(.13 * math.cos(k * 1.26), .13 * math.sin(k * 1.26), 2.13))
+p.add(ball(.08, .08, .08, 7, 5), "#ffd02e", T(0, 0, 2.18)); p.build("Cactus")
+p = P()                                                                # Frozen peaks
+p.add(lathe([(.28, 0), (.18, .6), (.14, 1.2), (0, 1.3)], 8), "#6b5568", smooth=False)
+for z, r, c in ((.9, 1.0, "#3d7f9a"), (1.6, .8, "#4b93ab"), (2.25, .55, "#63aabf")): p.add(lathe([(0, 0), (r, .08), (r * .5, .55), (0, 1.0)], 9), c, T(0, 0, z) @ R(z * 60, "Z"), False); p.add(lathe([(r * .8, .3), (r * .5, .62), (0, 1.07)], 9), "#ffffff", T(0, 0, z + .02) @ R(z * 60, "Z"), False)
+p.build("SnowPine")
+p = P()                                                                # Glowing night
+for x, y, h, r, c in ((0, 0, 1.7, .8, "#4de0ff"), (.62, -.2, .85, .42, "#b98cff"), (-.5, -.35, .6, .34, "#7dffb3")):
+    p.add(lathe([(.2 * r + .06, 0), (.13 * r + .04, h * .6), (.16 * r + .04, h)], 9), "#f1e6ff", T(x, y), True); p.add(lathe([(0, r * .75), (r * .6, r * .55), (r, 0), (r * .5, .05), (0, .02)][::-1], 14), c, T(x, y, h), True)
+    for k in range(5): a = k * 1.256; p.add(ball(.11 * r, .11 * r, .05, 7, 5), "#ffffff", T(x + r * .58 * math.cos(a), y + r * .58 * math.sin(a), h + r * .52))
+p.build("GlowShroom")
+p = P()                                                                # Fire mountains
+p.add(lathe([(.36, 0), (.24, .5), (.2, 1.3), (.1, 2.1), (0, 2.2)], 7), "#3b2f3d", smooth=False)
+for a, z, t, l in ((20, 1.0, 55, 1.1), (150, 1.35, 48, .95), (265, 1.65, 40, .8)): p.add(cone(.12, l, 6), "#4a3b4a", T(0, 0, z) @ R(a, "Z") @ R(t, "Y"), False)
+for k in range(7): a = k * 2.1; p.add(ball(.07, .07, .13, 6, 5), ("#ff8a1f", "#ffd02e")[k % 2], T(.27 * math.cos(a), .27 * math.sin(a), .2 + k * .18))
+p.build("Charred")
+p = P()                                                                # Storm crown
+for x, y, r, h, tx, ty, c in ((0, 0, .36, 2.5, 4, 3, "#9c7bff"), (.42, .1, .24, 1.6, 20, 0, "#c3adff"), (-.4, .12, .26, 1.4, -20, 6, "#7f9dff"), (.05, -.42, .2, 1.0, 5, 24, "#e6dcff")): p.add(lathe([(r * .8, 0), (r, h * .7), (0, h)], 6), c, T(x, y) @ R(tx, "Y") @ R(ty, "X"), False)
+p.build("SkyCrystal")
 nest = P()
 for i in range(46):
     a, r = i * 2.399, 1.55 + .32 * math.sin(i * 1.7); h = .12 + .34 * ((i * 5) % 9) / 9

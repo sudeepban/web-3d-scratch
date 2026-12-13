@@ -1,7 +1,8 @@
 # Egg Run
 
-A game for 1 to 8 players on the same Wi-Fi. Your flock carries one giant egg across eight floating
-islands to the nest at the top. Everyone shares the egg, and if it breaks, the run is over.
+A game for 1 to 8 players on the same Wi-Fi. Your flock looks after one giant egg on a climb through
+floating islands that never ends and keeps getting harder. Everyone shares the egg, and if it breaks, the run is
+over. The goal: beat your own record.
 
 ## Start it
 
@@ -21,8 +22,13 @@ screen if you like. Flock & Knock has its own command and port, so both can run 
 - The egg is too heavy for the hop pads. Somebody hops over the gap first, then you throw it across.
 - Red on the ground means: get out of there.
 - No hearts left? You become a ghost chick. Scare enemies with **Boo**, and stay in the circle round the egg to come back.
-- After each island you choose powers and vote on the way. Boss on islands 4 and 8.
-- The egg's strongest element decides what hatches during the last fight.
+- Nobody chooses the way. Some islands want the egg carried to a nest, others want it defended, thrown around,
+  kept out of a stampede and so on. Now and then it is a boss. The line at the top says what to do.
+- After most islands everybody chooses a power. Some let the flock vote for an egg power as well.
+- Every tenth island is a hatching: bring the egg to the great nest and defend it. The bird that hatches stays
+  with you and lays a new egg, and the flock votes for that egg's **super power**. Every later bird inherits all
+  the super powers so far. Then the world changes, and everything gets a lot harder.
+- There is one record for each level, shown in the lobby.
 - Every run earns golden feathers, even a lost one. They open new roles and powers for good
   (kept in `egg/progress.json`; delete that file to start over).
 
@@ -33,10 +39,14 @@ On a keyboard: WASD or arrows, Space, and E for the skill.
 - `shared/data.js` has every name, number and text. The tables below and the in-game Guide come from it.
   After changing it, run `npm run egg:tables`.
 - `shared/sim.js` moves a bird, on the server and on your own screen alike. `shared/world.js` makes the islands.
-- `server/run.js` has the rules, `server/enemies.js` the enemies and bosses, `server/caller.js` The Bird's lines.
+- `server/run.js` has the rules, `server/islands.js` what happens on each kind of island, `server/family.js` the
+  hatched birds and super powers, `server/enemies.js` the enemies and bosses. `server/caller.js` decides when The
+  Bird speaks, `server/lines.js` what it says.
 - `src/view.js` draws it, on top of Flock & Knock's view. Models: `blender/build_egg_assets.py`.
-- `npm run egg:dev` serves a live-reloading version to this PC only. `ISLAND=4` starts a run at the Baron,
-  `ISLAND=6:danger` at a danger trail (types: trail, guard, danger, spring, market).
+- `npm run egg:dev` serves a live-reloading version to this PC only. `ISLAND=14` starts a run at island 14,
+  `ISLAND=45:stampede:big` at a big stampede (types: trail, guard, hunt, toss, hop, danger, crumble, harvest,
+  stampede, boss, spring, market, hatch; sizes: small, medium, big, huge). Set `EGG_SAVE` to another file when
+  testing, so that the family's records stay as they are.
 - `tests/egg.test.js` plays whole runs on every level.
 
 <!-- tables: made by npm run egg:tables, do not edit below -->
@@ -56,38 +66,47 @@ Everyone picks one in the lobby. It decides your skill button.
 
 ## Bird powers
 
-After an island, everyone picks one of three for their own bird.
+After an island, everyone picks one of three for their own bird. Taking the same one again makes it stronger. Besides, everybody hits 8% harder for every island finished.
 
-| Power | What it does | Kind | How often |
-|---|---|---|---|
-| 🗡️ **Sharp beak** | Your dash does 1 more damage. | Common | up to 3× |
-| 🏹 **Long dash** | You dash 25% further. | Common | up to 2× |
-| ⏱️ **Quick feathers** | Your dash is ready 20% sooner. | Common | up to 3× |
-| 👟 **Swift feet** | You run 10% faster. | Common | up to 3× |
-| 💪 **Strong wings** | The egg slows you down much less. | Common | up to 2× |
-| 🎯 **Cannon arm** | Throw 30% further. Your throws do 3 damage where they land. | Common | up to 2× |
-| ❤️ **Big heart** | Two more hearts. | Common | up to 3× |
-| 🧤 **Soft wings** | Catching the egg heals it by 2, and you by half a heart. | Common | up to 2× |
-| 🤺 **Bodyguard** | 2 more damage while you are close to the egg. | Common | up to 2× |
-| 🌵 **Prickly** | Enemies that hurt you take 3 damage. | Common | up to 2× |
-| 🧲 **Seed magnet** | Seeds and berries fly to you from far away, and seeds are sometimes worth double. | Common | up to 2× |
-| 🔋 **Quick skill** | Your skill is ready 25% sooner. | Common | up to 3× |
-| ⏩ **Double dash** | Two dashes in a row. | Rare | once |
-| 🔥 **Fire trail** | Your dash sets enemies on fire: 1 damage a second for 3 seconds. | Rare | up to 2× |
-| ❄️ **Frost peck** | Your dash freezes enemies. Frozen enemies take double damage from everyone. | Rare | up to 2× |
-| ⚡ **Chain spark** (opens at 13 feathers) | Your hits jump to 2 more enemies nearby. | Rare | up to 2× |
-| 🪶 **Whirling feather** (opens at 6 feathers) | A feather circles you and cuts whatever it touches. | Rare | up to 3× |
-| 🫐 **Berry hunter** | Enemies you beat often drop a berry. A berry heals one heart. | Rare | up to 2× |
-| 😤 **Grudge** | After you are hurt, your next dash does triple damage. | Rare | once |
-| 👻 **Friendly ghost** | As a ghost chick you do damage, and you come back twice as fast. | Rare | once |
-| 🤝 **Team spirit** | Birds near you run and recharge 15% faster. | Rare | up to 2× |
-| 🤹 **Egg and elbows** (opens at 27 feathers) | While you carry the egg, you bonk everything that touches you. | Legendary | once |
-| 🌅 **Phoenix** (opens at 40 feathers) | Once per island, you bounce straight back instead of becoming a ghost. | Legendary | once |
-| 🌩️ **Thunder wings** (opens at 48 feathers) | Using your skill also strikes 4 enemies with lightning. | Legendary | once |
+| Power | What it does, every time | Bonus at the last level | Kind | Levels |
+|---|---|---|---|---|
+| 🗡️ **Sharp beak** | Your dash does 2 more damage. | Every hit also bursts into everything around it. | Common | 5 |
+| 🏹 **Long dash** | You dash 25% further. | Nothing can hurt you while you dash. | Common | 3 |
+| ⏱️ **Quick feathers** | Your dash is ready 20% sooner. | Beating an enemy gives your dash straight back. | Common | 4 |
+| 👟 **Swift feet** | You run 10% faster. | The egg no longer slows you down. | Common | 4 |
+| 💪 **Strong wings** | The egg slows you down much less. |  | Common | 2 |
+| 🎯 **Cannon arm** | Throw 25% further. Your throws do 4 damage where they land. | They land with a huge bang. | Common | 3 |
+| ❤️ **Big heart** | Two more hearts. |  | Common | no limit |
+| 🧤 **Soft wings** | Catching the egg heals it by 3, and you by half a heart. | A catch protects you and the birds near you for 2 seconds. | Common | 3 |
+| 🤺 **Bodyguard** | 3 more damage while you are close to the egg. |  | Common | 4 |
+| 🌵 **Prickly** | Enemies that hurt you take 5 damage. | So does every other enemy near you. | Common | 3 |
+| 🧲 **Seed magnet** | Seeds and berries fly to you from far away, and seeds are sometimes worth double. |  | Common | 2 |
+| 🔋 **Quick skill** | Your skill is ready 20% sooner. | Every enemy you beat makes it ready 1 second sooner. | Common | 4 |
+| 🧶 **Extra fluff** | One in six blows bounces off you. |  | Common | 4 |
+| 🍀 **Lucky peck** | One in eight of your hits does triple damage. |  | Common | 4 |
+| 📣 **Cheerleader** | Friends near you do 25% more damage. |  | Common | 3 |
+| ⏩ **Double dash** | One more dash in a row. |  | Rare | 2 |
+| 🔥 **Fire trail** | Your dash sets enemies on fire: 2 damage a second for 3 seconds. | Burning enemies explode when they are beaten. | Rare | 4 |
+| ❄️ **Frost peck** | Your dash freezes enemies. Frozen enemies take double damage from everyone. |  | Rare | 3 |
+| ⚡ **Chain spark** (opens at 13 feathers) | Your hits jump to 2 more enemies nearby. |  | Rare | 3 |
+| 🪶 **Whirling feather** (opens at 6 feathers) | A feather circles you and cuts whatever it touches. | The feathers cut twice as deep. | Rare | 4 |
+| 💣 **Boom beak** | Every third hit of your dash explodes for 6 damage. |  | Rare | 3 |
+| 🫐 **Berry hunter** | Enemies you beat often drop a berry. A berry heals one heart. |  | Rare | 2 |
+| 🍼 **Egg nurse** | Every 4 enemies you beat heal the egg by 3. |  | Rare | 3 |
+| ☂️ **Umbrella wing** | The egg takes 15% less damage while you are close to it. |  | Rare | 3 |
+| 😤 **Grudge** | After you are hurt, your next dash does triple damage. |  | Rare | 1 |
+| 👻 **Friendly ghost** | As a ghost chick you do damage, and you come back twice as fast. |  | Rare | 1 |
+| 🤝 **Team spirit** | Birds near you run and recharge 15% faster. |  | Rare | 2 |
+| 🤹 **Egg and elbows** (opens at 27 feathers) | While you carry the egg, you bonk everything that touches you. |  | Legendary | 2 |
+| 🌅 **Phoenix** (opens at 40 feathers) | Once per island, you bounce straight back instead of becoming a ghost. |  | Legendary | 1 |
+| 🌩️ **Thunder wings** (opens at 48 feathers) | Using your skill also strikes 4 enemies with lightning. |  | Legendary | 2 |
+| 🦖 **Big bird** (opens at 57 feathers) | You grow! Half as much damage again, and 2 more hearts. |  | Legendary | 2 |
+| ☄️ **Comet dash** (opens at 68 feathers) | A comet lands wherever your dash ends: 10 damage. |  | Legendary | 2 |
+| 🔁 **Encore** (opens at 80 feathers) | Your skill happens twice. |  | Legendary | 1 |
 
 ## Egg powers
 
-The flock votes for these. They change the egg itself.
+The flock votes for these. When the egg hatches, the chick takes the elements along (they decide what it is), and the next egg keeps all the others.
 
 | Power | What it does | Hatches into | How often |
 |---|---|---|---|
@@ -97,20 +116,40 @@ The flock votes for these. They change the egg itself.
 | 🏀 **Bouncy egg** (opens at 33 feathers) | Bounces when it lands and bonks enemies. Falling off the world does not hurt it. | Boing bird | up to 3× |
 | 🪙 **Golden egg** | Twice as many seeds, but bandits love it. | Golden goose | up to 3× |
 | 🌿 **Mossy egg** | Slowly heals itself, but it is heavy: throws are shorter. | Forest peacock | up to 3× |
-| 🥚 **Thick shell** | 30 more health for the egg, and heals it by 30. |  | up to 3× |
+| 🥚 **Thick shell** | 40 more health for the egg, and heals it by 40. |  | up to 999× |
 | 🪞 **Mirror shell** | Blocks one hit completely, then needs 10 seconds to shine again. |  | up to 2× |
 | 🧭 **Homing egg** (opens at 17 feathers) | Throws go further and find your friends by themselves. |  | once |
+| 🌰 **Spiky egg** | Whoever hurts the egg takes 5 damage. |  | up to 3× |
+| 🤗 **Cuddly egg** | Birds close to the egg get half a heart back every 6 seconds. |  | up to 3× |
+| 📢 **Loud egg** | It shouts every 8 seconds and blows enemies away. |  | up to 3× |
 | 🧣 **Cosy egg** | Ghost chicks come back twice as fast, and from further away. |  | up to 2× |
+
+## Super powers
+
+Every tenth island the egg hatches and the new bird lays another one. The flock votes for its super power. You never lose them: every later egg has them all, and every later bird inherits them.
+
+| Super power | What it does | What later birds do with it | How often |
+|---|---|---|---|
+| ☀️ **Sun egg** | Every 5 seconds it bursts with light and burns everything near it. | Their pecks set enemies on fire. | up to 3× |
+| 🌪️ **Storm egg** | Lightning strikes 4 enemies every 3 seconds, all by itself. | Their pecks jump on as lightning. | up to 3× |
+| ⏳ **Time egg** | Every enemy is 25% slower. Bosses know how to resist. | Their pecks stop enemies for a moment. | up to 2× |
+| 🐦‍🔥 **Phoenix egg** | Once per island, a breaking egg is born again with half its health, in a blast of fire. | Their pecks explode. | up to 3× |
+| 🦕 **Dino egg** | Your hatched birds become giants that hit twice as hard. | They are giants. | up to 3× |
+| 🪽 **Winged egg** | It weighs nothing: the carrier runs at full speed and more, and falling never hurts it. | They peck much faster. | up to 2× |
+| 🐥 **Chick parade** | Two little chicks join you at once and peck whatever they see. | They peck two more enemies at a time. | up to 3× |
+| 👑 **Royal egg** | Everybody does 50% more damage. | They do 50% more damage. | up to 3× |
+| 💗 **Golden heart** | Everybody has 3 more hearts, and gets one back every 10 seconds near the egg. | They bring hearts to whoever needs them most. | up to 3× |
+| 💎 **Diamond egg** | The egg takes 30% less damage from everything. | They knock enemies far away from the egg. | up to 3× |
 
 ## What can hatch
 
-At the final boss the egg hatches. Your strongest egg element decides into what.
+On every tenth island the egg hatches, and the bird stays with you for the rest of the run. Your strongest egg element decides what it is.
 
 | Chick | What it does | From |
 |---|---|---|
 | 🐔 **Mighty Chicken** | Pecks very hard. Nobody knows why. | No element at all |
 | 🐉 **Dragon chick** | Breathes fire over everything in front of it. | Ember egg |
-| 🐧 **Frost penguin** | Freezes enemies, and slows the boss down. | Frost egg |
+| 🐧 **Frost penguin** | Freezes enemies, and slows Stormclaw down. | Frost egg |
 | 🦅 **Thunderbird** | Lightning that jumps between 4 enemies. | Thunder egg |
 | 🦘 **Boing bird** | Jumps high and lands on everybody. | Bouncy egg |
 | 🪿 **Golden goose** | Honks at enemies and drops berries for you. | Golden egg |
@@ -123,17 +162,17 @@ Red on the ground always means: get out of there.
 | Enemy | What it does | How to beat it | Health | From island |
 |---|---|---|---|---|
 | 🐭 **Nibbler** | Scurries straight to the egg and nibbles it. | One bonk. Or knock it off the edge. | 2 | 1 |
-| 🦔 **Spiker** | Puts its spikes up every few seconds. Ouch. | Wait until the spikes are down. | 5 | 1 |
+| 🦔 **Spiker** | Puts its spikes up every few seconds. Ouch. | Wait until the spikes are down. | 5 | 2 |
 | 🐦‍⬛ **Swooper** | Circles above, then swoops and knocks the egg out of your wings. | Step off the red line, then hit it while it is low. | 3 | 2 |
 | 🐸 **Spitter** | Keeps its distance and lobs sticky bubbles. | Run at it. It is no good up close. | 4 | 2 |
 | 🦝 **Bandit** | Steals the egg and runs away with it! | Any hit makes it drop the egg. | 5 | 3 |
-| 🐏 **Ram** | Charges in a straight line and sends birds flying. | Dodge, then hit it while it is dizzy. | 9 | 5 |
-| 🌩️ **Grumble** | A cross little cloud that drops lightning below itself. | Hit it between the lightning strikes. | 5 | 5 |
-| ⛏️ **Digger** | Tunnels under the egg and bursts out of the ground. | Move when the ground shakes, then bonk it. | 6 | 6 |
+| 🐏 **Ram** | Charges in a straight line and sends birds flying. | Dodge, then hit it while it is dizzy. | 9 | 6 |
+| 🌩️ **Grumble** | A cross little cloud that drops lightning below itself. | Hit it between the lightning strikes. | 5 | 7 |
+| ⛏️ **Digger** | Tunnels under the egg and bursts out of the ground. | Move when the ground shakes, then bonk it. | 6 | 8 |
 
 ## Champions
 
-Danger trails have one or two extra strong enemies.
+Extra strong enemies: on danger trails, on hatching days, and everywhere once you are high enough.
 
 | Kind | What is different |
 |---|---|
@@ -144,30 +183,52 @@ Danger trails have one or two extra strong enemies.
 
 ## Bosses
 
-| Boss | Island | Moves | How to win |
-|---|---|---|---|
-| 🦝 **Baron Von Bandit** | 4 | Charges along a red line. Throws bombs at everyone. Leaps onto the egg and runs off with it. Whistles for Nibblers. | Hit him while he is out of breath. If he has the egg, hit him until he drops it. |
-| 🦅 **Stormclaw** | 8 | Dives across the island. Rains sharp feathers. Beats up a wind that pushes you to the edge. Calls Swoopers and Grumbles. | It can only be hit when it dives or lands to rest. At half health, your egg hatches and joins in! |
+You meet one in every ten islands, and two later on. They are stronger every time. Stormclaw first shows up after island 10, and after island 20 they sometimes come together.
+
+| Boss | Moves | How to win |
+|---|---|---|
+| 🦝 **Baron Von Bandit** | Charges along a red line. Throws bombs at everyone. Leaps onto the egg and runs off with it. Whistles for Nibblers. | Hit him while he is out of breath. If he has the egg, hit him until he drops it. |
+| 🦅 **Stormclaw** | Dives across the island. Rains sharp feathers. Beats up a wind that pushes you to the edge. Calls Swoopers and Grumbles. | It can only be hit when it dives or lands to rest. |
 
 ## Islands
 
-The flock votes on the way up.
+Nobody chooses: you never know what comes next. Each can be small, middle-sized, big or huge.
 
-| Island | What happens | Reward |
+| Island | What you do | You get | From island |
+|---|---|---|---|
+| 🥾 **Trail** | Carry the egg to the nest at the far end. | A bird power | 1 |
+| 🪺 **Last stand** | Keep the egg in the nest while they come from everywhere. | An egg power and a bird power | 2 |
+| 🥊 **Bonk party** | Beat enough enemies before they get to the egg. | A bird power | 3 |
+| 🤾 **Egg toss** | Throw the egg from bird to bird, again and again. | A bird power | 3 |
+| 🐇 **Runaway nest** | The nest keeps jumping to another island. Bring the egg to it every time. | An egg power and a bird power | 3 |
+| 💀 **Danger trail** | A trail with a champion on it. Beat it to open the nest. | An egg power and a bird power, one of them rare | 5 |
+| 🏃 **Crumbling trail** | The islands fall down behind you. Run for the nest! | A bird power | 4 |
+| 🌻 **Seed rain** | It rains seeds! Grab as many as you can, and watch out for bandits. | A bird power | 4 |
+| 🐏 **Stampede** | Herds of Rams thunder across. Carry the egg out of their way. | An egg power and a bird power | 5 |
+| 👹 **Boss** | Beat the boss and look after the egg. | An egg power and a bird power, one of them rare | 5 |
+| ♨️ **Warm spring** | No enemies. Heal the egg, toughen it, or train. | A rest | 4 |
+| 🛖 **Market** | No enemies. Buy things together with the flock's seeds. | A rest | 4 |
+| 🐣 **Hatching day** | Every tenth island. Bring the egg to the great nest and defend it until it hatches. | A new bird, a new egg, a super power and an epic bird power | 10 |
+
+## Worlds
+
+After every hatching the world changes and everything gets a lot harder. After the last one they come round again, two tricks at a time.
+
+| World | Islands | What is different |
 |---|---|---|
-| 🥾 **Trail** | Carry the egg to the nest at the far end. | A bird power each |
-| 🪺 **Last stand** | Keep the egg in the nest while they come from everywhere. | A bird power each, and an egg power |
-| 💀 **Danger trail** | A trail with a champion on it. Beat it to open the nest. | A rare bird power each, and an egg power |
-| ♨️ **Warm spring** | No enemies. Heal the egg, toughen it, or train. | Choose one gift |
-| 🛖 **Market** | No enemies. Buy things together with the flock's seeds. | Spend your seeds |
-| 👑 **Boss** | Beat the boss and look after the egg. | A rare bird power each, and an egg power |
+| 🌼 **Sunny meadows** | 1-10 | Nothing to worry about. Yet. |
+| 🏜️ **Windy dunes** | 11-20 | Sudden gusts push everybody around. |
+| ❄️ **Frozen peaks** | 21-30 | The ground is slippery. |
+| 🍄 **Glowing night** | 31-40 | Many enemies are giant, speedy, armoured or splitting. |
+| 🌋 **Fire mountains** | 41-50 | Hot rocks fall from the sky. |
+| ⚡ **Storm crown** | 51-60 | Lightning strikes wherever you stand too long. |
 
 ## Warm spring and market
 
 | Thing | What it does | Price |
 |---|---|---|
 | ♨️ **Warm bath** | Heals the egg by 40 and everybody completely. | Free at a spring |
-| 🥚 **Harden the shell** | The egg can have 20 more health, and heals by 20. | Free at a spring |
+| 🥚 **Harden the shell** | The egg can have 30 more health, and heals by 30. | Free at a spring |
 | 🥋 **Training camp** | Everybody picks one extra bird power. | Free at a spring |
 | 🍲 **Egg soup** | Heals the egg by 30. No eggs inside, promise. | 18 seeds |
 | 🍰 **Seed cake** | Everybody gets all their hearts back. | 12 seeds |
@@ -181,11 +242,11 @@ The flock votes on the way up.
 |---|---|
 | 🐣 **Chick** | Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident. |
 | 🐦 **Bird** | The normal way to play. |
-| 🦅 **Eagle** | For flocks that have already hatched an egg. |
+| 🦅 **Eagle** | For flocks that have already hatched an egg. Or two. |
 
 ## Golden feathers
 
-Every finished island earns one, a boss two more, win or lose. They open new things for good.
+Every finished island earns one, a boss two more and a hatching three more. They open new things for good.
 
 | Opens | What | Feathers |
 |---|---|---|
@@ -199,3 +260,6 @@ Every finished island earns one, a boss two more, win or lose. They open new thi
 | 🏀 **Bouncy egg** | Egg power | 33 |
 | 🌅 **Phoenix** | Bird power | 40 |
 | 🌩️ **Thunder wings** | Bird power | 48 |
+| 🦖 **Big bird** | Bird power | 57 |
+| ☄️ **Comet dash** | Bird power | 68 |
+| 🔁 **Encore** | Bird power | 80 |

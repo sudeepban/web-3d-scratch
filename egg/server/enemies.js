@@ -1,5 +1,5 @@
 // What every enemy does. Each has a state `st`, a timer `t` and a warning before anything that hurts.
-import { ENEMIES, BOSSES } from '../shared/data.js';
+import { ENEMIES, BOSSES, foeHealth } from '../shared/data.js';
 import { clampTo, groundAt, nodeAt } from '../shared/sim.js';
 import { wayTo, spotOn } from '../shared/world.js';
 
@@ -8,14 +8,14 @@ const head = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 
 export function makeEnemy(run, type, at, affix) {
   const d = ENEMIES[type] || BOSSES[type], boss = !!BOSSES[type], giant = affix === 'giant';
-  const hp = boss ? d.hp * (0.1 + 0.5 * run.crowd) * run.lv.boss : d.hp * (1 + 0.07 * (run.stage - 1)) * (giant ? 3 : affix ? 2 : 1) * (0.75 + 0.07 * run.crowd);
+  const hp = boss ? d.hp * (0.1 + 0.5 * run.crowd) * run.lv.boss * foeHealth(run.stage) * 0.7 : d.hp * foeHealth(run.stage) * (giant ? 3 : affix ? 2 : 1) * (0.75 + 0.07 * run.crowd);
   return {
-    id: run.nextId++, type, boss, affix, x: at.x, z: at.z, y: d.fly ? 2.6 : 0, h: Math.PI, r: d.r * (giant ? 1.8 : affix ? 1.3 : 1), hp, max: hp, speed: (d.speed || 5) * (affix === 'speedy' ? 1.5 : 1), pace: affix === 'speedy' ? 1.5 : 1,
+    id: run.nextId++, type, boss, affix, x: at.x, z: at.z, y: d.fly ? 2.6 : 0, h: Math.PI, r: d.r * (giant ? 1.8 : affix ? 1.3 : 1), hp, max: hp, speed: (d.speed || 5) * (affix === 'speedy' ? 1.5 : 1), pace: (affix === 'speedy' ? 1.5 : 1) * (boss ? 1 : 0.75 ** run.sup('time')),
     st: 'go', t: 1 + run.random() * 1.5, stun: 0.5, frozen: 0, sleep: 0, burn: 0, slow: 0, kx: 0, kz: 0, kT: 0, hopT: 0, hitT: 0, bite: 0, n: 0, a: run.random() * 6.28, under: false, spiky: false, carry: false, gone: false, vy: 0, nth: 0,
   };
 }
 /** The egg if it matters to this enemy, and whoever carries it. */
-const prize = (run) => { const e = run.egg; return e.hatched ? (run.near(run.live.map((p) => p.body), e.hatched, 99)[0] || e.hatched) : e; };
+const prize = (run) => run.egg;
 const birds = (run) => run.live.map((p) => p.body);
 
 function walk(run, e, to, dt, k = 1) {
@@ -45,6 +45,12 @@ function rush(run, e, speed, dt, o) {
 
 export function stepEnemy(run, e, dt) {
   const d = ENEMIES[e.type] || BOSSES[e.type];
+  if (e.lane) { // part of a stampede: straight across, whatever is in the way
+    const s = 15 * dt; e.lane -= s; e.x += Math.sin(e.h) * s; e.z += Math.cos(e.h) * s;
+    if (!e.struck && run.strike(e.x, e.z, 1.15, { egg: 5, push: 14 })) e.struck = true;
+    if (e.lane <= 0) e.gone = true;
+    return;
+  }
   e.hitT = Math.max(0, e.hitT - dt); e.frozen = Math.max(0, e.frozen - dt); e.sleep = Math.max(0, e.sleep - dt); e.bite = Math.max(0, e.bite - dt);
   if (e.shield) e.shield = Math.max(0, e.shield - dt);
   if (e.burn > 0) { e.burn -= dt; if ((e.burnT = (e.burnT || 0) + dt) >= 0.5) { e.burnT = 0; run.hit(e, 0.5 * e.burnD, run.players.get(e.burnBy), { quiet: true, sky: true }); if (e.gone) return; } }
@@ -79,7 +85,7 @@ const AI = {
       e.st = 'go'; e.wind = false; e.bite = 1;
       if (dist(e, p) > e.r + 1.5 || p.y > 3) return;
       run.emit('bite', { id: e.id });
-      if (run.egg.hatched) run.strike(e.x, e.z, e.r + 1, { heavy: false, push: 5, src: e }); else run.hurtEgg(d.egg);
+      run.hurtEgg(d.egg, false, e);
     } else if (dist(e, p) > e.r + 0.9 || p.y > 3) walk(run, e, p, dt);
     else if (e.bite <= 0) { e.st = 'aim'; e.t = 0.7; e.wind = true; }
   },
@@ -119,13 +125,12 @@ const AI = {
     const g = run.egg;
     e.t -= dt;
     if (e.carry) { // away with it: back the way the flock came
-      if (e.st !== 'flee') { e.st = 'flee'; e.goal = run.world.links.length ? run.world.start : spotOn(run.world, 0, run.random, 0.7, 0.9); }
+      if (e.st !== 'flee') { e.st = 'flee'; e.goal = run.world.links.length && groundAt(run.world, run.world.start.x, run.world.start.z) ? run.world.start : spotOn(run.world, 0, run.random, 0.7, 0.9); }
       walk(run, e, e.goal, dt, 0.92);
       if (dist(e, e.goal) < 1.2) e.goal = spotOn(run.world, nodeAt(run.world, e.x, e.z), run.random, 0.4, 0.9);
-      if (e.bite <= 0) { e.bite = 1; run.hurtEgg(1.5); }
+      if (e.bite <= 0) { e.bite = 1; run.hurtEgg(1.5, false, e); }
       return;
     }
-    if (g.hatched) return AI.nibbler(run, e, dt, { egg: 1 });
     if (e.shy > 0) { const m = dist(e, g) || 1, away = { x: e.x + ((e.x - g.x) / m) * 3, z: e.z + ((e.z - g.z) / m) * 3 }; e.st = 'go'; e.wind = false; if (m < 7 && groundAt(run.world, away.x, away.z)) walk(run, e, away, dt, 0.8); return; } // sulking: no second try straight away
     const take = () => { g.holder = 0; g.air = false; g.thief = e.id; e.carry = true; e.bite = 1.5; run.emit('steal', { id: e.id }); };
     if (e.st === 'lunge') { e.y = Math.sin(Math.max(0, e.t / 0.4) * Math.PI) * 0.9; const s = clampTo(run.world, e.x + Math.sin(e.h) * 11 * dt, e.z + Math.cos(e.h) * 11 * dt, 0.4); e.x = s.x; e.z = s.z; if (dist(e, g) < 1.5 && !g.thief && !run.safe(g)) { const p = run.players.get(g.holder); if (!p || p.safeT <= 0) { if (p) { p.noCatch = 1; p.body.stunT = 0.3; } e.y = 0; return take(); } } if (e.t <= 0) { e.y = 0; e.st = 'go'; e.t = 1.6; } return; }
@@ -185,7 +190,6 @@ const AI = {
         for (const q of [...birds(run), ...Array.from({ length: 3 }, () => spotOn(run.world, 0, run.random, 0.1, 0.9))]) { const x = q.x, z = q.z; run.emit('lob', { id: e.id, x, z, t: 1.3, kind: 'bomb' }); run.zone(x, z, 2.1, 1.3, () => { run.emit('boom', { x, z, r: 2.1 }); run.strike(x, z, 2.1, { egg: 5, push: 12 }); }, {}); }
         return next('rest', 2.8 * run.lv.rest);
       case 'leap': {
-        if (g.hatched) return next('rest', 1);
         const { x, z } = g, s = clampTo(run.world, x, z, 0.6);
         e.hopT = 0; e.jump = { x0: e.x, z0: e.z, x1: s.x, z1: s.z }; e.h = head(e, s);
         run.zone(s.x, s.z, 2.4, 1.2 / mad, null, {}); return next('air', 1.2);
@@ -210,7 +214,7 @@ const AI = {
     switch (e.st) {
       case 'go': {
         e.a += dt * 0.7; up(4.5);
-        const tx = Math.cos(e.a) * 9, tz = Math.sin(e.a) * 9; e.x += (tx - e.x) * dt * 1.6; e.z += (tz - e.z) * dt * 1.6; e.h = head(e, { x: 0, z: 0 });
+        const far = run.world.platforms[0].r * 0.7, tx = Math.cos(e.a) * far, tz = Math.sin(e.a) * far; e.x += (tx - e.x) * dt * 1.6; e.z += (tz - e.z) * dt * 1.6; e.h = head(e, { x: 0, z: 0 });
         if (e.t > 0) return;
         const move = ['dive', 'rain', 'dive', 'gust', 'call'][e.nth++ % 5];
         e.n = move === 'dive' ? 3 : 0;

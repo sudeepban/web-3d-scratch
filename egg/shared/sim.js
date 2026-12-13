@@ -13,6 +13,7 @@ const near = (w, x, z) => { // closest point of all ground to (x, z)
   let best = null;
   const take = (px, pz, d) => { if (!best || d < best.d) best = { x: px, z: pz, d }; };
   for (const p of w.platforms) {
+    if (p.gone) continue;
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     if (d <= p.r) return { x, z, d: 0 };
     take(p.x + (dx / d) * p.r, p.z + (dz / d) * p.r, d - p.r);
@@ -34,7 +35,15 @@ export function clampTo(w, x, z, inside = 0.02) {
   const k = (p.d + inside) / p.d;
   return { x: x + (p.x - x) * k, z: z + (p.z - z) * k, d: p.d };
 }
-export const nodeAt = (w, x, z) => w.platforms.reduce((m, p, i) => { const d = Math.hypot(x - p.x, z - p.z) - p.r; return d < m.d ? { d, i } : m; }, { d: 1e9, i: 0 }).i;
+export const nodeAt = (w, x, z) => w.platforms.reduce((m, p, i) => { if (p.gone) return m; const d = Math.hypot(x - p.x, z - p.z) - p.r; return d < m.d ? { d, i } : m; }, { d: 1e9, i: 0 }).i;
+
+/** An island falls out of the sky, with everything on it. The server and every screen do this the same way. */
+export function sink(w, i) {
+  const p = w.platforms[i], on = (x, z) => Math.hypot(x - p.x, z - p.z) < p.r + 0.2;
+  if (p.gone) return;
+  p.gone = true;
+  w.bridges = w.bridges.filter((b) => !on(b.x1, b.z1) && !on(b.x2, b.z2)); w.obstacles = w.obstacles.filter((o) => !on(o.x, o.z)); w.pads = w.pads.filter((q) => !on(q.x, q.z) && !on(q.to.x, q.to.z));
+}
 
 /** Advances one bird; returns names of things that happened. */
 export function stepBody(b, input, dt, w, tune = TUNE) {
@@ -70,8 +79,8 @@ export function stepBody(b, input, dt, w, tune = TUNE) {
     if (o.bouncy) { b.vx = ux * B.BUMPER; b.vz = uz * B.BUMPER; b.dashT = 0; b.stunT = Math.max(b.stunT, 0.22); happened.push('bounce'); }
     else { const into = b.vx * ux + b.vz * uz; if (into < 0) { b.vx -= into * ux; b.vz -= into * uz; } }
   }
-  // Walking never drops you off; only dashes, knocks and mushrooms do (on Chick, nothing does while your feet are on the ground).
-  if (b.grounded && b.launchT <= 0 && (tune.guard || (free && b.dashT <= 0 && Math.hypot(b.vx, b.vz) <= tune.SPEED + 3.5 + Math.hypot(tune.wx, tune.wz)))) { const p = clampTo(w, nx, nz); if (p.d > 0) { nx = p.x; nz = p.z; } }
+  // Walking never drops you off; only dashes, knocks and mushrooms do (on Chick, nothing does while your feet are on the ground), or the whole island falling away.
+  if (b.grounded && b.launchT <= 0 && (tune.guard || (free && b.dashT <= 0 && Math.hypot(b.vx, b.vz) <= tune.SPEED + 3.5 + Math.hypot(tune.wx, tune.wz)))) { const p = clampTo(w, nx, nz); if (p.d > 0 && p.d < 1.5) { nx = p.x; nz = p.z; } }
   b.x = nx; b.z = nz;
   b.vy -= B.GRAVITY * dt; b.y += b.vy * dt;
   if (b.vy <= 0 && b.y <= 0 && b.y > -0.8 && groundAt(w, b.x, b.z, 0.15)) {

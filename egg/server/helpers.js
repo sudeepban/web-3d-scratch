@@ -19,7 +19,7 @@ export function helperThink(run, p, dt) {
   const steer = () => { // round obstacles
     for (const o of w.obstacles) { const ox = o.x - b.x, oz = o.z - b.z, d = Math.hypot(ox, oz); if (d < o.r + 1.5 && ox * p.input.x + oz * p.input.z > 0) { const s = ox * p.input.z - oz * p.input.x > 0 ? 1 : -1; p.input.x += ((s * oz) / d) * -0.9; p.input.z += ((s * -ox) / d) * -0.9; } }
   };
-  if (p.ghost) { path(e.hatched || e); steer(); return; }
+  if (p.ghost) { path(e); steer(); return; }
 
   // Get out of a warning on the ground, unless too slow to notice.
   if (ai.t <= 0) { ai.t = 0.25 + rnd() * 0.3; ai.alert = rnd() > sloppy; }
@@ -47,6 +47,12 @@ export function helperThink(run, p, dt) {
     const way = wayTo(w, node, b.x, b.z, goal.x, goal.z), mates = run.live.filter((q) => q !== p && dist(q.body, b) < run.rangeOf(p));
     if (run.ep('ember') && p.heldT > 4.5 && mates.length && ai.act <= 0) { press(mates[0].body); return; }
     if (close && dist(close, b) < 2.6 && mates.length && ai.act <= 0 && rnd() < dt * 2) { press(mates.sort((a, c) => dist(c.body, close) - dist(a.body, close))[0].body); return; }
+    if (run.type === 'toss') { // to whoever is furthest away
+      const to = mates.filter((q) => dist(q.body, b) > 3.4).sort((a, c) => dist(c.body, b) - dist(a.body, b))[0];
+      if (to && ai.act <= 0 && b.grounded && rnd() < dt * 2.5) { p.input.x = p.input.z = 0; press(to.body); return; }
+      go({ x: Math.sin(p.id) * 3, z: Math.cos(p.id) * 3 }); steer(); return;
+    }
+    if (run.type === 'stampede' || run.type === 'harvest' || run.type === 'hunt') { if (close && dist(close, b) < 4) { const d = dist(b, close) || 1; go({ x: b.x + ((b.x - close.x) / d) * 3 - b.x * 0.3, z: b.z + ((b.z - close.z) / d) * 3 - b.z * 0.3 }); } else go({ x: Math.sin(run.time / 3) * 3, z: Math.cos(run.time / 3) * 3 }); steer(); return; }
     if (run.type === 'boss') { // keep away from the boss
       const x = run.boss, d = dist(b, x) || 1, to = { x: b.x + ((b.x - x.x) / d) * 3 - b.x * 0.35, z: b.z + ((b.z - x.z) / d) * 3 - b.z * 0.35 }; go(to); steer(); return;
     }
@@ -58,7 +64,7 @@ export function helperThink(run, p, dt) {
       return;
     }
     ai.wait = 0;
-    if (run.type === 'guard' ? dist(b, goal) > 1.2 : true) go(way); else p.input.x = p.input.z = 0;
+    if (run.type === 'guard' || run.type === 'hatch' ? dist(b, goal) > 1.2 : true) go(way); else p.input.x = p.input.z = 0;
     steer();
     return;
   }
@@ -66,16 +72,22 @@ export function helperThink(run, p, dt) {
   const thief = e.thief && run.enemies.find((x) => x.id === e.thief);
   if (thief) { path(thief); dash(thief); steer(); return; }
   const holder = run.players.get(e.holder);
-  if (!holder && !e.hatched && !e.air) { // somebody should fetch it; people first, if one is near
+  if (!holder && !e.air) { // somebody should fetch it; people first, if one is near
     const closest = run.live.slice().sort((x, y) => dist(x.body, e) - dist(y.body, e))[0], people = run.live.some((q) => !q.bot && dist(q.body, e) < 6);
-    const guardOk = run.type === 'guard' && dist(e, goal) < 2.4;
+    const guardOk = (run.type === 'guard' || run.type === 'hatch') && dist(e, goal) < 2.4;
     if (closest === p && !guardOk && (!people || e.idle > 3) && p.noCatch <= 0) { const foe = run.near(foes, e, 2.4)[0]; if (foe) { path(foe); dash(foe); } else path(e); steer(); return; }
   }
-  if (holder && (run.type === 'trail' || run.type === 'danger')) { // one bird hops ahead to catch
-    const way = wayTo(w, node, holder.body.x, holder.body.z, goal.x, goal.z), first = run.live.filter((q) => q !== holder && q.bot)[0];
-    if (way.link?.gap && first === p && dist(holder.body, way) < 7) { const spot = way.hop ? way : way.link.b; if (node(b.x, b.z) !== way.link.to) path(w.platforms[way.link.to]); else { go(spot); if (close) dash(close); } steer(); return; }
+  if (run.type === 'toss' && holder) { // spread out, and be easy to throw to
+    const k = p.id * 2.4 + Math.floor(run.time / 5), r = w.platforms[0].r * 0.55, at = { x: Math.sin(k) * r, z: Math.cos(k) * r };
+    if (close && dist(close, e) < 4 && rnd() < 0.7) { go(close); dash(close); } else go(at);
+    steer(); return;
   }
-  const at = e.hatched || e, target = (run.boss && !run.boss.gone && run.reachable(run.boss) && (run.boss.tired || rnd() < 0.5) ? run.boss : null) || run.near(foes, at, 11)[0];
+  if (run.type === 'harvest' && p.id % 3) { const c = [...run.loot.values()].sort((x, y) => dist(x, b) - dist(y, b))[0]; if (c) { go(c); steer(); return; } }
+  if (holder && w.links.some((l) => l.gap)) { // one bird hops ahead to catch
+    const way = wayTo(w, node, holder.body.x, holder.body.z, goal.x, goal.z), first = run.live.filter((q) => q !== holder && q.bot)[0];
+    if (way.link?.gap && first === p && dist(holder.body, way) < 7) { const far = way.ahead ? way.link.to : way.link.from, spot = way.ahead ? way.link.b : way.link.a; if (node(b.x, b.z) !== far) path(w.platforms[far]); else { go(spot); if (close) dash(close); } steer(); return; }
+  }
+  const at = e, target = (run.boss && !run.boss.gone && run.reachable(run.boss) && (run.boss.tired || rnd() < 0.5) ? run.boss : null) || run.near(foes, at, 11)[0];
   if (target && (dist(target, at) < 11 || target.boss)) { path(target); dash(target); } else { const k = p.id * 2.1; path({ x: at.x + Math.sin(k) * 2.6, z: at.z + Math.cos(k) * 2.6 }); }
   steer();
 }
