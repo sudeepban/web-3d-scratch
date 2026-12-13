@@ -4,8 +4,8 @@
 import { clear, hull, room, space } from '../shared/sea.js';
 import { settle } from '../shared/swim.js';
 
-export const O = { R: 1.5, SEE: 12, HEAR: 22, REACH: 2.1, SAFE: 8, ROAM: 2.4, HUNT: 5.1, FLEE: 8, HUNT_TIME: 13, LOST: 2.5, GRIP: 6, WRIGGLE: 0.45, BUMP: 4, REST: 7 };
-export const MODES = ['roam', 'hunt', 'grip', 'flee'];
+export const O = { R: 1.5, SEE: 12, HEAR: 22, REACH: 2.1, SAFE: 8, ROAM: 2.4, HUNT: 5.1, FLEE: 8, HUNT_TIME: 13, LOST: 2.5, GRIP: 6, WRIGGLE: 0.45, BUMP: 4, REST: 7, HUNTS: 4, LOOK: 4.5 }; // HUNTS: the first layer where it hunts. Before that it only comes to have a look
+export const MODES = ['roam', 'hunt', 'grip', 'flee', 'look'];
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class Octopus {
@@ -19,7 +19,7 @@ export class Octopus {
   can(p) { return p && p.online && p.st === 'swim' && !p.grip && hull(p.x, p.y) > O.SAFE; }
   /** Somebody whooshed. Right into it: it lets go and swims away. */
   rammed(p) {
-    if (this.mode !== 'grip' && this.mode !== 'hunt') return; if (p.id === this.prey && this.mode === 'grip') return;
+    if (this.mode === 'roam' || this.mode === 'flee') return; if (p.id === this.prey && this.mode === 'grip') return;
     if (far(p, this) > O.BUMP) return; if (this.mode === 'hunt' && p.id === this.prey) return;
     const was = this.mode === 'grip' ? this.prey : 0; this.letGo(p.id); this.set('flee'); if (!was) this.d.emit('shoo', { id: p.id });
   }
@@ -32,9 +32,10 @@ export class Octopus {
     this.t += dt; this.rest = Math.max(0, this.rest - dt); const all = this.d.here; let p = this.d.players.get(this.prey), gx = this.to.x, gy = this.to.y, v = O.ROAM;
     if (this.mode === 'roam') {
       if (far(this, this.to) < 2 || this.t > 14) { this.to = this.any(); this.t = 0; }
+      const shy = this.d.layer < O.HUNTS; if (shy && !this.rest) { const q = all.filter((o) => this.can(o)).sort((a, b) => far(a, this) - far(b, this))[0]; if (q && !this.stuck) { gx = q.x; gy = q.y; v = 3.4; } }
       if (!this.rest) {
         p = all.filter((q) => this.can(q) && ((far(q, this) < O.SEE && clear(this.x, this.y, q.x, q.y)) || (q.loud && far(q, this) < O.HEAR))).sort((a, b) => far(a, this) - far(b, this))[0];
-        if (p) { this.prey = p.id; this.set('hunt'); this.d.emit('hunt', { id: p.id }); }
+        if (p) { this.prey = p.id; const m = shy ? 'look' : 'hunt'; this.set(m); this.d.emit(m, { id: p.id }); }
       }
     }
     if (this.mode === 'hunt') {
@@ -44,13 +45,16 @@ export class Octopus {
         if (far(p, this) < O.REACH) { this.d.letGo(p); this.d.drop(p); p.give = 0; p.grip = 1; p.n++; this.set('grip'); this.d.emit('grip', { id: p.id }); }
       }
     }
+    if (this.mode === 'look') { // curious: not too near, and then away
+      if (!this.can(p) || this.t > O.LOOK || far(p, this) < 4.5) this.set('flee'); else if (far(p, this) < 7) { gx = this.x; gy = this.y + Math.sin(this.t * 2); v = 0.5; } else { gx = p.x; gy = p.y; v = 3.2; }
+    }
     if (this.mode === 'grip') {
       if (!p || p.st !== 'swim') this.letGo(); else if (this.t > O.GRIP) this.letGo();
       else { v = 0.8; gx = this.x; gy = this.y - 4; const k = 1 - Math.exp(-6 * dt); p.x += (this.x + Math.sin(this.t * 5) * 0.25 - p.x) * k; p.y += (this.y - 1.5 - p.y) * k; p.vx = p.vy = 0; settle(p); }
     }
     if (this.mode === 'flee') {
       v = O.FLEE; const q = all.filter((o) => o.st === 'swim').sort((a, b) => far(a, this) - far(b, this))[0]; if (q) { gx = this.x * 2 - q.x; gy = this.y * 2 - q.y + 2; }
-      if (this.t > 2.2) { this.set('roam'); this.rest = O.REST; this.to = this.homes.reduce((m, h) => (far(h, this) > far(m, this) ? h : m)); }
+      if (this.t > 2.2) { this.set('roam'); this.rest = this.d.layer < O.HUNTS ? 35 : O.REST; this.to = this.homes.reduce((m, h) => (far(h, this) > far(m, this) ? h : m)); }
     }
     const d = Math.hypot(gx - this.x, gy - this.y) || 1, k = 1 - Math.exp(-(this.mode === 'hunt' ? 2.6 : 2) * dt); // it needs a moment to turn
     this.vx += (((gx - this.x) / d) * v - this.vx) * k; this.vy += (((gy - this.y) / d) * v - this.vy) * k;

@@ -49,6 +49,8 @@ function onMessage(c, m) {
     case 'look': if (p) dive.dress(p, { ...m, name: diverName(m.name) }); break;
     case 'i': if (p) dive.hear(p, m); break;
     case 'grab': if (p) dive.grab(p); break;
+    case 'buy': if (p) dive.gear.buy(p, String(m.k)); break;
+    case 'bell': if (p) dive.gear.take(p); break;
     case 'mark': if (p) dive.mark(p, m); break;
     case 'start': if (p) dive.start(); break;
     case 'note':

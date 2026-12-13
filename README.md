@@ -4,7 +4,7 @@
 |---|---|---|
 | **Flock & Knock**: a two-minute party game, everyone against everyone | `npm run play` | 8080 |
 | **Egg Run**: a cooperative roguelike, carry one giant egg home together. See [docs/EGG_RUN.md](docs/EGG_RUN.md) | `npm run egg` | 8081 |
-| **The Deep**: a cooperative diving game, first version. Share your air, find pearls and save friends who pass out, and bring a lost baby whale home from the tenth layer | `npm run deep` | 8082 |
+| **The Deep**: a cooperative diving game. Share your air, find pearls, save friends who pass out, build an air bell for the volcanoes, watch out for the octopus, and bring a lost baby whale home from the tenth layer | `npm run deep` | 8082 |
 
 # Flock & Knock
 

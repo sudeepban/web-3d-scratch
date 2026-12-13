@@ -5,8 +5,9 @@ import { unlock, tone, hiss, arp, buzz, toggleMute, isMuted, audio } from '../..
 import { setMusic } from './music.js';
 import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { Net, SEAT } from '../../src/net.js';
-import { SEA, KINDS, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
+import { SEA, BUBBLERS, KINDS, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
 import { FEEL, SWIM, diver, swim, settle } from '../shared/swim.js';
+import { SHOP, price } from '../shared/shop.js';
 import { Awake } from '../shared/awake.js';
 import { SeaView } from './view.js';
 
@@ -37,12 +38,20 @@ const sfx = {
 };
 /** The baby whale sings. `v`: how loud, from 0 to 1. */
 function sing(v) { for (const [f, g, d, at] of [[330, 494, 0.7, 0], [494, 415, 0.6, 0.7], [415, 622, 1.1, 1.3]]) { tone(f, g, d, 'sine', 0.3 * v, at); tone(f * 2.01, g * 2, d, 'sine', 0.06 * v, at + 0.04); } }
-const MODES = ['roam', 'hunt', 'grip', 'flee'];
+const MODES = ['roam', 'hunt', 'grip', 'flee', 'look'];
 function onEvent(e) {
   const mine = e.id === G.id, n = who(e.id);
+  if (e.k === 'metal') { tone(1250, 1180, 0.14, 'triangle', 0.22); tone(1880, 1800, 0.2, 'triangle', 0.16, 0.07); $('metal').classList.remove('got'); void $('metal').offsetWidth; $('metal').classList.add('got'); if (mine && e.n === 1) toast('Metal! Build things with it at the submarine.', 'good'); }
+  if (e.k === 'built') { const w = SHOP[e.what]; for (let i = 0; i < 4; i++) tone(300 + i * 60, 180, 0.09, 'square', 0.12, i * 0.14); sfx.home(); banner(`${w.icon} ${e.n > 1 ? w.more : w.name}!`, e.n > 1 ? w.moreText : w.text, 2.6); }
+  if (e.k === 'rumble') { hiss(2.6, 50, 130, 1.4); tone(48, 70, 2.6, 'sawtooth', 0.12); toast('🌋 A volcano rumbles…'); }
+  if (e.k === 'erupt') { hiss(2.4, 120, 500, 1.6); tone(90, 40, 1.2, 'sawtooth', 0.2); toast('🌋 It erupts! Fresh air!', 'good'); }
+  if (e.k === 'dormant') toast('🌋 That volcano fell asleep.');
+  if (e.k === 'full') { sfx.pearl(); if (mine) banner('The bell is full!', 'Bring the air to the submarine', 3); else toast('The bell is full of air!', 'good'); }
+  if (e.k === 'poured') { sfx.home(); hiss(1.2, 900, 300, 0.7); toast(`The submarine got ${e.n.toFixed(1)} tanks of air!`, 'good'); }
   if (e.k === 'hunt') { sfx.growl(); if (mine) { banner('The octopus!', 'Swim! It is too big for narrow caves, and afraid of the submarine', 3); buzz([60, 60, 60, 60, 200]); } else toast(`The octopus is after ${n}!`, 'bad'); }
   if (e.k === 'grip') { sfx.grab(); if (mine) { banner('It has you!', 'Tap WRIGGLE, again and again!', 2.2, true); buzz(400); } else { banner(`The octopus has ${n}!`, 'WHOOSH right into it!', 2.4, true); buzz(150); } }
   if (e.k === 'free') { sfx.saved(); $('banner').classList.remove('on'); toast(mine ? (e.by ? `${who(e.by)} saved you!` : 'You got away!') : e.by === G.id ? `You saved ${n} from the octopus!` : e.by ? `${who(e.by)} saved ${n}!` : `${n} got away!`, 'good'); }
+  if (e.k === 'look') { sfx.growl(); if (mine) banner('What was that?', 'Something big is looking at you…', 2.6); else toast(`Something big is looking at ${n}…`); }
   if (e.k === 'shoo') toast(mine ? 'You scared the octopus away!' : `${n} scared the octopus away!`, 'good');
   if (e.k === 'sting') { tone(900, 200, 0.18, 'square', mine ? 0.18 : 0.05); if (mine) { toast('Ouch! A jellyfish.', 'bad'); buzz(90); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 9; me.vy = Math.sin(a) * 9; } }
   if (e.k === 'asleep') { sfx.asleep(); if (mine) buzz([200, 80, 200]); else { toast(`${n} passed out! Hurry!`, 'bad'); buzz(150); } }
@@ -134,6 +143,18 @@ $('grab').addEventListener('pointerdown', (e) => { e.preventDefault(); net.send(
 addEventListener('keydown', (e) => { if (e.repeat || e.target.tagName === 'INPUT') return; if (e.code === 'KeyE') hold(true); if (e.code === 'KeyQ') net.send({ t: 'grab' }); });
 addEventListener('keyup', (e) => { if (e.code === 'KeyE') hold(false); }); addEventListener('blur', () => hold(false));
 
+// ---------------------------------------------------------------- the workshop
+let wares = '';
+function drawShop(s) {
+  const key = s.m + JSON.stringify(s.up); if (key === wares) return; wares = key; $('have').textContent = `${s.m} 🔩 metal`;
+  $('wares').replaceChildren(...Object.entries(SHOP).map(([k, w]) => {
+    const had = s.up[k] || 0, cost = price(k, s.up), b = el('button'), mid = el('div'); b.type = 'button'; b.disabled = cost === null || cost > s.m; mid.append(el('b', '', had && cost !== null ? w.more : w.name), el('span', '', had && cost !== null ? w.moreText : w.text));
+    b.append(el('i', '', w.icon), mid, el('em', '', cost === null ? '✓ Built' : `${cost} 🔩`)); b.onclick = () => net.send({ t: 'buy', k }); return b;
+  }));
+}
+$('shopBtn').onclick = () => { wares = ''; $('shop').hidden = false; }; $('shopNo').onclick = () => { $('shop').hidden = true; }; $('shop').onclick = (e) => { if (e.target === $('shop')) $('shop').hidden = true; };
+$('bellBtn').onclick = () => { net.send({ t: 'bell' }); tone(620, 600, 0.5, 'sine', 0.2); tone(1240, 1200, 0.4, 'sine', 0.1); };
+
 // ---------------------------------------------------------------- stay awake: tap the bubbles
 /** A bubble cut like a gem, in the style of the rest of the sea. */
 function gemPicture(from, to) {
@@ -182,7 +203,7 @@ function frame(now) {
   if (controls.held && swimming && !mine.h) held += dt; else if (was) { was = false; if (!controls.held) kick = Math.min(1, held / SWIM.CHARGE); held = 0; }
   if (mine?.h || !swimming) kick = null;
 
-  const feel = { ...FEEL, speed: FEEL.speed * (mine?.h ? 0.72 : 1) * (mine && mine.o < 0.12 && diving ? 0.82 : 1) };
+  const feel = { ...FEEL, speed: FEEL.speed * (1 + 0.09 * (s?.up?.fins || 0)) * (mine?.h ? 0.72 : s?.bl?.[2] === G.id && G.id ? 0.88 : 1) * (mine && mine.o < 0.12 && diving ? 0.82 : 1) };
   input.x = controls.x; input.y = -controls.z; left += dt;
   while (left >= SWIM.STEP) {
     left -= SWIM.STEP; px = me.x; py = me.y;
@@ -224,13 +245,21 @@ function frame(now) {
   if (octo) { const q = 1 - Math.exp(-10 * dt), far = Math.hypot(oc[0] - octo.x, oc[1] - octo.y) > 9; octo.x += (oc[0] + oc[2] * age - octo.x) * (far ? 1 : q); octo.y += (oc[1] + oc[3] * age - octo.y) * (far ? 1 : q); octo.vx = oc[2]; octo.vy = oc[3]; octo.mode = MODES[oc[4]]; octo.prey = list.find((d) => d.id === oc[5]); }
   if (octo && swimming && diving && now > heartAt) { const d = Math.hypot(octo.x - x, octo.y - y), c = octo.prey?.id === G.id ? 1 : Math.max(0, 1 - d / 22); heartAt = now + 1300 - 800 * c; if (c > 0.05) { tone(58, 40, 0.15, 'sine', 0.25 + 0.4 * c); tone(54, 38, 0.15, 'sine', 0.2 + 0.3 * c, 0.2); } }
   setMusic({ mood: whale >= 0 || phase === 'free' ? 'reef' : map.kind, chase: diving && !!octo && (octo.mode === 'hunt' || octo.mode === 'grip') && (TV || octo.prey?.id === G.id || Math.hypot(octo.x - focus.x, octo.y - focus.y) < 24), asleep: st === 'out' && free });
-  view.draw({ focus, octo, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
+  // the bell hangs above whoever carries it
+  const bl = s?.bl, holder = bl?.[2] ? list.find((d) => d.id === bl[2]) : null, bell = bl ? (G.bell ||= { x: bl[0], y: bl[1] }) : (G.bell = null); if (bell) { const gx = holder ? holder.x : bl[0], gy = holder ? holder.y + 1.25 : bl[1], q = 1 - Math.exp(-(holder ? 22 : 9) * dt); bell.x += (gx - bell.x) * q; bell.y += (gy - bell.y) * q; bell.fill = bl[3]; }
+  view.lampK = 1 + 0.5 * (s?.up?.lamp || 0);
+  view.draw({ gear: s && phase !== 'free' ? { metal: s.mt, bell, fire: s.f } : null, focus, octo, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
 
   // helping
   const can = swimming && diving, asleepNear = can && near((o) => o.s === 'out' && !o.b), friend = can && ((mine.h && others.get(mine.h)) || near((o) => o.s === 'out') || near((o) => o.s === 'swim' && o.o < 0.7));
   $('give').hidden = !friend; if (friend) { const txt = `Give ${who(friend.i)} air`; if ($('give').dataset.t !== txt) { $('give').dataset.t = txt; $('give').replaceChildren(txt, el('small', '', 'Hold')); } }
   giving = holding && friend && mine.o > 0.05 ? friend.i : 0; if (giving && Math.random() < dt * 14) sfx.air(); if (!friend && holding) hold(false);
   $('grab').hidden = !(can && (mine.h || asleepNear)); if (!$('grab').hidden) { const txt = mine.h ? 'Let go' : `Carry ${who(asleepNear.i)}`; if ($('grab').textContent !== txt) $('grab').textContent = txt; }
+
+  const door = can && Math.max(Math.abs(x - SEA.sub.x) - SEA.sub.half, 0) + Math.abs(y - SEA.sub.y) < 6.2 || (st === 'sub' && diving), mineBell = holder?.id === G.id, offer = door && Object.keys(SHOP).some((k) => price(k, s.up) !== null && price(k, s.up) <= s.m);
+  $('shopBtn').hidden = !door; $('shopBtn').classList.toggle('new', !!offer); if (!door) $('shop').hidden = true; if (!$('shop').hidden) drawShop(s);
+  $('bellBtn').hidden = !(can && bell && !mine.h && (mineBell || (!holder && Math.hypot(bell.x - x, bell.y - y) < 2.6))); if (!$('bellBtn').hidden) { const txt = mineBell ? 'Put the bell down' : 'Take the bell'; if ($('bellBtn').textContent !== txt) $('bellBtn').textContent = txt; }
+  $('metal').hidden = !(s && (diving || phase === 'down')); if (s && $('metal').lastElementChild.textContent !== String(s.m)) $('metal').lastElementChild.textContent = s.m;
 
   // asleep
   $('awake').hidden = !(awake && free); if (awake && free) { awake.step(dt); drawAwake(); }
@@ -244,7 +273,7 @@ function frame(now) {
     if (mine) { G.air += (mine.o - G.air) * Math.min(1, dt * 12); $('air').style.setProperty('--v', G.air.toFixed(3)); $('air').classList.toggle('low', mine.o < 0.28); }
     $('sub').style.setProperty('--v', Math.min(1, s.sub / (n * 2)).toFixed(3)); $('sub').classList.toggle('low', s.sub < 0.5 * n); $('sub').lastElementChild.textContent = s.sub.toFixed(1); $('layer').textContent = `Layer ${s.l}/${LAYERS}`;
     while ($('pearls').children.length < s.p.length) $('pearls').append(el('i')); const sorted = [...s.p].sort((a, b) => b[3] - a[3]); [...$('pearls').children].forEach((e, i) => { e.className = ['', 'held', 'on'][sorted[i]?.[3] ?? 0]; });
-    const goal = phase === 'free' ? (TV ? 'Waiting for divers' : 'Try out swimming. Start when everybody is here!') : !diving || st === 'out' ? '' : grip ? 'Tap WRIGGLE! Your air goes fast' : oc?.[4] === 2 ? `The octopus has ${who(oc[5])}! WHOOSH into it!` : s.y ? (s.y[4] === G.id ? 'Bring the baby whale to the submarine!' : s.y[4] ? `${who(s.y[4])} has the baby whale. Back to the submarine!` : 'Follow the song to the baby whale') : home === s.p.length ? 'Everybody back to the submarine!' : st === 'sub' ? 'You are the Captain: look for pearls and friends' : mine?.p ? 'Bring the pearl to the submarine' : mine?.t ? 'Awake again! Go home, or help a little longer' : s.sub <= 0 ? 'Last chance! Find the pearls before your air is gone' : '';
+    const goal = phase === 'free' ? (TV ? 'Waiting for divers' : 'Try out swimming. Start when everybody is here!') : !diving || st === 'out' ? '' : grip ? 'Tap WRIGGLE! Your air goes fast' : oc?.[4] === 2 ? `The octopus has ${who(oc[5])}! WHOOSH into it!` : s.y ? (s.y[4] === G.id ? 'Bring the baby whale to the submarine!' : s.y[4] ? `${who(s.y[4])} has the baby whale. Back to the submarine!` : 'Follow the song to the baby whale') : mineBell ? (bell.fill >= 1 ? 'Bring the air to the submarine!' : s.f.includes(2) ? 'Hold the bell in the bubbles of the volcano' : 'Wait until a volcano erupts') : home === s.p.length ? 'Everybody back to the submarine!' : st === 'sub' ? 'You are the Captain: look for pearls and friends' : mine?.p ? 'Bring the pearl to the submarine' : mine?.t ? 'Awake again! Go home, or help a little longer' : s.sub <= 0 ? 'Last chance! Find the pearls before your air is gone' : '';
     if ($('goal').textContent !== goal) $('goal').textContent = goal;
     const low = grip ? 0.75 : swimming && diving ? Math.max(0, 1 - mine.o / 0.28) : 0; $('edge').style.opacity = st === 'out' && free ? 0.55 : low * 0.95; $('edge').classList.toggle('beat', low > 0);
     if (low > 0 && now > beat) { beat = now + 1050 - 400 * low; sfx.heart(); }
@@ -257,6 +286,8 @@ function frame(now) {
       for (const o of others.values()) if (o.i !== G.id) { if (o.s === 'sub') tag(`d${o.i}`, { x: o.sx, y: o.sy, up: 30, text: `Captain ${who(o.i)}` }); else tag(`d${o.i}`, { x: o.sx, y: o.sy, up: 40, text: o.s === 'out' ? `${who(o.i)}: help!` : who(o.i), ring: o.s === 'out' ? Math.max(0.03, o.c) : diving ? o.o : -1, help: o.s === 'out', always: diving }); }
       if (playing && st !== 'out') tag('sub', { x: SEA.sub.x, y: SEA.sub.y, up: 90, text: 'Submarine', always: true });
       if (baby && !leader && songAt - now > 3000) tag('song', { x: baby.x, y: baby.y, up: 60, text: '♪ ♫', always: true });
+      (s.f || []).forEach((f, i) => { if (f === 1 || f === 2) tag(`v${i}`, { x: BUBBLERS[i].x, y: BUBBLERS[i].y + 3, up: 20, text: f === 1 ? '🌋 rumbles' : '🌋 air!', always: playing && st !== 'out' }); });
+      if (bell && !holder && diving) tag('bell', { x: bell.x, y: bell.y, up: 46, text: bell.fill >= 1 ? 'Full bell' : 'Bell', always: Math.hypot(bell.x - SEA.sub.x, bell.y - SEA.sub.y) > 10 });
       if (mark) tag('mark', { x: mark.x, y: mark.y, up: 30, text: 'Look here!', always: true });
     }
     for (const [key, g] of tags) if (!g.seen) { g.e.remove(); tags.delete(key); }

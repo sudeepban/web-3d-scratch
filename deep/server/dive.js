@@ -1,6 +1,7 @@
 // The rules of a dive. Divers who are awake move themselves on their own device, so swimming never feels late; the
 // server decides about everything people share: air, pearls, who is asleep, who carries whom, and the end.
 import { SEA, BUBBLERS, KINDS, LAYERS, JELLIES, jellyAt, clear, setSea, goodSea, reachable, space, hull, map } from '../shared/sea.js';
+import { Gear } from './gear.js';
 import { Octopus } from './octopus.js';
 import { SWIM, settle } from '../shared/swim.js';
 
@@ -8,19 +9,19 @@ export const R = {
   TANK: 38, TANK_LESS: 2, TANK_MIN: 26, // seconds of air: on the first layer, less on each deeper one, and never under
   WHOOSH: 0.025, REFILL: 0.45, GIVE: 0.16, GIVE_FAR: 3, GIVE_KEEP: 0.04, WAKE: 0.25, // parts of a tank (a second)
   GRAB_FAR: 3, DOCK: 1.5, HOME: 5, PER_DIVER: 1.5, // refills in the submarine for each diver, at the start and on every layer
-  SPRING: 0.085, SPRING_MAX: 0.5, PEARLS: 3, SHOW: 5, SINK: 1.7, DOWN: 4, WHALE: 11, AWAY: 90,
+  SPRING: 0.085, SPRING_MAX: 0.5, HOT: 0.3, PEARLS: 3, SHOW: 5, SINK: 1.7, DOWN: 4, WHALE: 11, AWAY: 90,
   BABY_FAR: 2.4, BABY_SPEED: 6.2, // how near you must be for the baby whale to follow you, and how fast it swims
-  STING: 0.12, OCTO_FROM: 4, // what a jellyfish costs, and the first layer with the octopus
+  STING: 0.12, OCTO_FROM: 3, // what a jellyfish costs, and the first layer with the octopus
 };
 /** How many hats (none is one of them) and patterns there are; see view.js. */
 export const HATS = 10, SUITS = 5;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class Dive {
-  constructor(rnd = Math.random) { Object.assign(this, { rnd, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0, kind: 'reef', seed: 0, seen: [], baby: null, won: false, now: 0, octo: null }); }
+  constructor(rnd = Math.random) { Object.assign(this, { rnd, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0, kind: 'reef', seed: 0, seen: [], baby: null, won: false, now: 0, octo: null }); this.gear = new Gear(this); }
   emit(k, o = {}) { this.ev.push({ k, ...o }); }
   get here() { return [...this.players.values()].filter((p) => p.online); }
-  get tank() { return Math.max(R.TANK_MIN, R.TANK - R.TANK_LESS * (this.layer - 1)); }
+  get tank() { return Math.max(R.TANK_MIN, R.TANK - R.TANK_LESS * (this.layer - 1)) * (1 + 0.18 * (this.gear.up.tank || 0)); }
 
   add({ name, color, hat, suit }) {
     if (this.players.size >= 8) return null;
@@ -39,17 +40,17 @@ export class Dive {
 
   start() {
     if (this.phase !== 'free' && this.phase !== 'over') return;
-    Object.assign(this, { layer: 1, sub: 0, why: 0, saves: 0, seen: [], won: false }); this.next();
+    Object.assign(this, { layer: 1, sub: 0, why: 0, saves: 0, seen: [], won: false }); this.gear = new Gear(this); this.next();
   }
   next() {
     const n = Math.max(1, this.here.length); this.sub = Math.min(this.sub + Math.max(2.5, R.PER_DIVER * n), 4 * n); // a little extra for somebody alone
     for (const p of this.players.values()) this.place(p);
-    const spots = this.newSea(), pick = []; this.baby = null;
+    const spots = this.newSea(), places = [...spots], pick = []; this.baby = null;
     this.octo = this.layer >= R.OCTO_FROM ? new Octopus(this, spots) : null;
     if (this.kind === 'den') { // the last layer has no pearls: the baby whale waits in the place that is furthest away
       const [x, y] = spots.sort((a, b) => hull(b[0], b[1]) - hull(a[0], a[1]))[Math.floor(this.rnd() * 3)]; this.baby = { x, y, vx: 0, vy: 0, by: 0, home: false };
     } else while (pick.length < R.PEARLS && spots.length) { const s = spots.splice(Math.floor(this.rnd() * spots.length), 1)[0]; if (pick.every((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) > 18)) pick.push(s); }
-    this.pearls = pick.map(([x, y], i) => ({ id: i + 1, x, y, vx: 0, vy: 0, st: 0, loose: false })); // st: 0 in the sea, 1 carried, 2 on board
+    this.pearls = pick.map(([x, y], i) => ({ id: i + 1, x, y, vx: 0, vy: 0, st: 0, loose: false })); this.gear.layer(places, this.pearls); // st: 0 in the sea, 1 carried, 2 on board
     this.go('dive'); this.emit('layer', { n: this.layer });
   }
   /** Another kind of sea than the last one, and if possible one we have not seen on this dive. Returns where pearls can lie. */
@@ -92,17 +93,17 @@ export class Dive {
     if (this.phase === 'free') return;
     if (this.phase === 'dive') this.breathe(dt);
     this.sink(dt);
-    if (this.phase === 'dive') { this.carryPearls(dt); if (this.baby) this.follow(dt); this.octo?.step(dt); this.sting(dt); this.ending(); }
+    if (this.phase === 'dive') { this.carryPearls(dt); if (this.baby) this.follow(dt); this.octo?.step(dt); this.sting(dt); this.gear.step(dt); this.ending(); }
   }
 
   breathe(dt) {
     const all = this.here, alone = all.length < 2;
     for (const p of all) {
-      const dock = hull(p.x, p.y) < R.DOCK, spring = BUBBLERS.some((b) => Math.abs(p.x - b.x) < b.r && p.y - b.y < b.h);
+      const dock = hull(p.x, p.y) < R.DOCK, spring = BUBBLERS.some((b, i) => this.gear.alive(i) && Math.abs(p.x - b.x) < b.r && p.y - b.y < b.h), hot = this.gear.hot(p);
       if (p.st === 'sub') continue;
       if (p.st === 'swim') {
         p.air -= (dt / this.tank) * (p.grip ? 3 : 1);
-        if (spring && p.air < R.SPRING_MAX) p.air += R.SPRING * dt;
+        if (hot) p.air = Math.min(1, p.air + R.HOT * dt); else if (spring && p.air < R.SPRING_MAX) p.air += R.SPRING * dt;
         if (p.give) {
           const f = this.players.get(p.give);
           if (f && f !== p && f.online && (f.st === 'swim' || f.st === 'out') && far(f, p) < R.GIVE_FAR) { const d = clamp(Math.min(R.GIVE * dt, p.air - R.GIVE_KEEP, 1 - f.air), 0, 1); p.air -= d; f.air += d; f.from = p.id; } else p.give = 0;
@@ -114,7 +115,7 @@ export class Dive {
         }
         if (p.air <= 0) { if (p.grip) this.octo.letGo(); p.air = 0; p.st = 'out'; p.give = 0; p.cover = 0; p.n++; this.letGo(p); this.drop(p); p.from = 0; this.emit('asleep', { id: p.id }); }
       } else if (p.st === 'out') {
-        if (spring && !p.by) { p.air += R.SPRING * dt; p.from = 0; }
+        if ((spring || hot) && !p.by) { p.air += R.SPRING * dt; p.from = 0; }
         const c = this.players.get(p.by);
         if (dock || (c && hull(c.x, c.y) < R.DOCK)) this.board(p); // at the door, or carried to it
         else if (p.air >= R.WAKE) { this.letGo(p); p.st = 'swim'; p.tired = true; p.n++; p.vx = p.vy = 0; this.saves++; this.emit('awake', { id: p.id, by: p.from || 0 }); }
@@ -182,6 +183,6 @@ export class Dive {
     const r = (v, k = 100) => Math.round(v * k) / k;
     return { t: 's', ph: this.phase, pt: r(this.phaseT), l: this.layer, sub: r(this.sub), tank: this.tank,
       d: [...this.players.values()].filter((p) => p.st !== 'away').map((p) => ({ i: p.id, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), a: r(p.a), o: r(p.air, 1000), s: p.st, p: p.pearl, h: p.hold, b: p.by, g: p.give, c: r(p.cover), w: p.w, n: p.n, t: p.tired ? 1 : 0, k: p.grip, q: r(p.charge) })),
-      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && { o: this.octo.snap() }) };
+      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && { o: this.octo.snap() }), ...this.gear.snap() };
   }
 }

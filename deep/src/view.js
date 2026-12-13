@@ -45,7 +45,7 @@ export class SeaView {
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
-    this.water(); this.sub(); this.pearls(); this.bubbles(); this.whale(); this.monsters(); this.build();
+    this.water(); this.sub(); this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -140,7 +140,7 @@ export class SeaView {
       for (let j = 0; j < 4; j++) bits.push([i % 3 ? new THREE.CylinderGeometry(0.1, 0.17, 0.9 + (j * 5 % 3) * 0.3, 5).rotateZ((j - 1.5) * 0.45).translate(x + (j - 1.5) * 0.34, y + 0.4, z) : gem(0.34 + j * 0.07, 0).translate(x + (j - 1.5) * 0.4, y + 0.1, z + (j % 2) * 0.4), color]);
     });
     // vents for the springs, with hot stone around them
-    for (const b of BUBBLERS) bits.push([new THREE.CylinderGeometry(0.5, 1.5, 1.5, 7).translate(b.x, b.y + 0.4, -0.6), '#7a5a66'], [new THREE.CylinderGeometry(0.42, 0.42, 0.1, 7).translate(b.x, b.y + 1.17, -0.6), '#ffb35c'], [gem(0.6, 0).translate(b.x + 1.5, b.y + 0.2, -1), '#6a4f60'], [gem(0.45, 0).translate(b.x - 1.4, b.y + 0.2, 0), '#8a6672']);
+    for (const b of BUBBLERS) bits.push([new THREE.CylinderGeometry(0.75, 2.3, 2, 8).translate(b.x, b.y + 0.45, -1.2), '#6f4d58'], [new THREE.CylinderGeometry(0.66, 0.66, 0.1, 8).translate(b.x, b.y + 1.43, -1.2), '#ff9a3c'], [new THREE.CylinderGeometry(0.82, 0.95, 0.3, 8, 1, true).translate(b.x, b.y + 1.4, -1.2), '#8a5a5c'], [gem(0.7, 0).translate(b.x + 2.2, b.y + 0.2, -1), '#6a4f60'], [gem(0.5, 0).translate(b.x - 2.1, b.y + 0.2, -0.4), '#8a6672']);
     this.world.add(new THREE.Mesh(paint(bits), this.mat));
     // glowing crystals show the way into the caves
     const glow = [], tall = map.kind === 'crystal'; const put = (x, y, z, s) => { for (let j = 0; j < 3; j++) glow.push((tall ? new THREE.ConeGeometry(0.26 * s, (1 + j * 0.5) * s, 5).rotateZ((1 - j) * 0.4).toNonIndexed() : gem((0.2 + j * 0.06) * s, 0)).translate(x + (j - 1) * 0.42 * s, y + [0.1, 0.5, 0.2][j] * s, z)); };
@@ -249,6 +249,26 @@ export class SeaView {
     const halo = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), this.haloM.clone()); halo.material.uniforms = this.haloM.uniforms; halo.material.fragmentShader = halo.material.fragmentShader.replace('1.,.72,.9', '.35,.7,1.'); halo.position.z = -6; this.baby.add(halo);
   }
 
+  things() {
+    // metal to build with: big golden nuts
+    this.nuts = new THREE.InstancedMesh(new THREE.TorusGeometry(0.36, 0.16, 4, 6), new THREE.MeshLambertMaterial({ color: '#ffc46a', emissive: '#c8741e', emissiveIntensity: 0.55, flatShading: true }), 12); this.nuts.frustumCulled = false; this.nuts.count = 0; this.scene.add(this.nuts);
+    // the bell: glass with a brass rim, and the air inside it
+    const brass = '#e0a03c'; this.bell = new THREE.Group(); this.bell.add(new THREE.Mesh(paint([[new THREE.TorusGeometry(0.78, 0.12, 4, 9).rotateX(Math.PI / 2).translate(0, -0.35, 0), brass], [new THREE.TorusGeometry(0.6, 0.06, 4, 9).rotateX(Math.PI / 2).translate(0, 0.25, 0), brass], [gem(0.17, 0).translate(0, 0.72, 0), brass], [new THREE.TorusGeometry(0.17, 0.05, 4, 7).translate(0, 0.95, 0), brass]]), this.mat));
+    this.airIn = new THREE.Mesh(gem(0.62, 1), new THREE.MeshLambertMaterial({ color: '#d8fbff', emissive: '#5fe3ff', emissiveIntensity: 0.9, flatShading: true })); this.bell.add(this.airIn, new THREE.Mesh(new THREE.SphereGeometry(0.76, 9, 5, 0, Math.PI * 2, 0, 1.75), new THREE.MeshLambertMaterial({ color: '#a8ecff', emissive: '#2f86a8', emissiveIntensity: 0.4, flatShading: true, transparent: true, opacity: 0.42, depthWrite: false })));
+    this.bell.visible = false; this.scene.add(this.bell); this.fireL = new THREE.PointLight('#ff8a3c', 0, 22, 1.2); this.scene.add(this.fireL); this.shake = 0; this.lampK = 1;
+  }
+  /** Metal, the bell and the volcanoes. `g`: metal [[x, y] or 0], bell {x, y, fill}, fire [0 quiet, 1 rumbles, 2 erupts, 3 asleep] */
+  gear(g, dt, t) {
+    let n = 0; (g.metal || []).forEach((o, i) => { if (o) this.nuts.setMatrixAt(n++, M4.compose(P.set(o[0], o[1] + 0.1 + Math.sin(t * 2 + i) * 0.06, 0.2), Q.setFromEuler(E.set(0.5, t * 0.9 + i, 0.2)), S.setScalar(1))); }); this.nuts.count = n; this.nuts.instanceMatrix.needsUpdate = true;
+    this.bell.visible = !!g.bell; if (g.bell) { const b = g.bell; this.bell.position.set(b.x, b.y, 0.1); this.bell.rotation.z = Math.sin(t * 1.7) * 0.08; this.airIn.visible = b.fill > 0.02; this.airIn.scale.set(1, 0.9, 1).multiplyScalar(Math.cbrt(b.fill) * (1 + Math.sin(t * 5) * 0.03)); this.airIn.rotation.y = t; }
+    let best = 0, shake = 0;
+    BUBBLERS.forEach((b, i) => {
+      const st = g.fire?.[i]; if (st !== 1 && st !== 2) return; const d = Math.hypot(b.x - this.at.x, b.y + 5 - this.at.y), close = clamp(1 - d / 34, 0, 1); shake = Math.max(shake, close * (st === 2 ? 0.16 : 0.1));
+      if (close > best) { best = close; this.fireL.position.set(b.x, b.y + 2.5, 3); this.fireL.intensity = (st === 2 ? 70 : 25) * (0.8 + Math.random() * 0.3); }
+      if (st === 2 && close > 0) for (let k = dt * 75; k > Math.random(); k--) this.blow(b.x + (Math.random() - 0.5) * 2.6, b.y + 1.5, (Math.random() - 0.5) * 3, 9, 0.16 + Math.random() * 0.34, 1.6 + Math.random() * 0.7, 8);
+    });
+    if (!best) this.fireL.intensity = 0; this.shake = shake;
+  }
   monsters() {
     // jellyfish: a bell with a frill, and four thin arms
     const bell = [[new THREE.SphereGeometry(0.75, 9, 4, 0, Math.PI * 2, 0, 1.7), '#ffffff'], [new THREE.CylinderGeometry(0.72, 0.5, 0.16, 9).translate(0, -0.12, 0), '#ffb8ea']];
@@ -293,11 +313,11 @@ export class SeaView {
   }
 
   bubbles() {
-    this.air = Array.from({ length: 170 }, () => ({ life: 0 })); this.puff = 0;
-    this.airs = new THREE.InstancedMesh(gem(1.1, 0), new THREE.MeshLambertMaterial({ color: '#e8fdff', emissive: '#5fa8c0', flatShading: true, transparent: true, opacity: 0.6, depthWrite: false }), 170); this.airs.frustumCulled = false; this.airs.renderOrder = 6; this.scene.add(this.airs);
+    this.air = Array.from({ length: 330 }, () => ({ life: 0 })); this.puff = 0;
+    this.airs = new THREE.InstancedMesh(gem(1.1, 0), new THREE.MeshLambertMaterial({ color: '#e8fdff', emissive: '#5fa8c0', flatShading: true, transparent: true, opacity: 0.6, depthWrite: false }), 330); this.airs.frustumCulled = false; this.airs.renderOrder = 6; this.scene.add(this.airs);
     this.inks = Array.from({ length: 40 }, () => ({ life: 0 })); this.inkM = new THREE.InstancedMesh(gem(1, 1), new THREE.MeshLambertMaterial({ color: '#1a1030', flatShading: true, transparent: true, opacity: 0.75, depthWrite: false }), 40); this.inkM.frustumCulled = false; this.inkM.renderOrder = 6; this.scene.add(this.inkM);
   }
-  blow(x, y, vx, vy, size, life = 1.6 + Math.random()) { const b = this.air.find((o) => o.life <= 0); if (b) Object.assign(b, { x, y, z: Math.random() - 0.3, vx, vy, size, life }); }
+  blow(x, y, vx, vy, size, life = 1.6 + Math.random(), rise = 2.1) { const b = this.air.find((o) => o.life <= 0); if (b) Object.assign(b, { x, y, z: Math.random() - 0.3, vx, vy, size, life, rise }); }
   whoosh(id, s, pow) { const o = this.divers.get(id); if (o) o.fast = 0.35; const c = Math.cos(s.a), n = Math.sin(s.a); for (let i = 0; i < 8 + pow * 14; i++) { const v = -2 - Math.random() * 5, o = (Math.random() - 0.5) * 3; this.blow(s.x - c * 0.7, s.y - n * 0.7, c * v - n * o, n * v + c * o, 0.06 + Math.random() * 0.13); } }
 
   /** `w`: { focus: {x, y, vx, vy}, divers: [...], pearls: [[id, x, y, state]], lamp: whether we light our own way, mark: {x, y, age}, whale: seconds or -1 } */
@@ -342,14 +362,14 @@ export class SeaView {
     this.at.x = damp(this.at.x, wt >= 0 ? bx - 2 : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
     this.at.y = damp(this.at.y, wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
     this.back2 = damp(this.back2 || 0, wt >= 0 ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : 0, 1.6, dt); // further away, so all of the whale fits
-    this.cam.position.set(this.at.x, this.at.y, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
+    const sh = this.shake; this.cam.position.set(this.at.x + Math.sin(t * 47) * sh, this.at.y + Math.sin(t * 61) * sh, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
 
     // light: blue and bright above, dark in the caves, where your lamp comes on
     this.hidden = damp(this.hidden, inCave(f.x, f.y) && wt < 0 ? 0 : 1, 9, dt); this.front.material.opacity = this.hidden; this.front.visible = this.hidden > 0.01;
     const dark = 1 - this.hidden, deep = clamp(-this.at.y / (SEA.h - 6), 0, 1), night = wt >= 0 && !w.won ? clamp(Math.min(wt * 1.5, (7.5 - wt) * 0.6), 0, 0.75) : 0;
     this.lit = damp(this.lit, wt >= 0 ? Math.max(this.light, clamp((wt - 4) / 4, 0, 1)) : this.light, 1.5, dt); const lit = this.lit, dim = 0.06 + 0.94 * lit; // the deeper the layer, the less light is left
     this.sky.intensity = lerp(2.9 - 1.5 * deep, 0.75, dark) * (1 - night * 0.8) * dim; this.sun.intensity = lerp(1.7 - 1.1 * deep, 0.15, dark) * (1 - night * 0.8) * lit;
-    this.lamp.intensity = w.lamp ? lerp(lerp(34, deep * 14, lit), 30, dark) : 0; this.lamp.distance = lerp(22, 17, lit); this.lamp.position.set(f.x + Math.cos(w.face || 0) * 1.2, f.y + Math.sin(w.face || 0) * 1.2 + 0.4, 4);
+    this.lamp.intensity = w.lamp ? lerp(lerp(34, deep * 14, lit), 30, dark) * this.lampK : 0; this.lamp.distance = lerp(22, 17, lit) * this.lampK; this.lamp.position.set(f.x + Math.cos(w.face || 0) * 1.2, f.y + Math.sin(w.face || 0) * 1.2 + 0.4, 4);
     this.scene.fog.color.copy(this.TOP).lerp(this.DEEP, deep).lerp(NIGHT, 1 - (lit * lit * 0.85 + lit * 0.15)).lerp(DARK, Math.max(dark * 0.6, night) * lit); this.back.material.uniforms.dark.value = Math.max(dark * 0.6, night); this.back.material.uniforms.lit.value = lit; this.rays.visible = dark < 0.6 && night < 0.3 && lit > 0.55 && !map.roof; this.waves.visible = !map.roof;
     this.waves.material.emissiveIntensity = lit; this.airs.material.emissiveIntensity = 0.15 + 0.85 * lit;
     const pals = w.divers.filter((d) => d.st === 'swim' && Math.hypot(d.x - f.x, d.y - f.y) > 0.5).sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y)); this.pals.forEach((l, i) => { const d = pals[i]; l.intensity = d ? 26 * (1 - lit) : 0; if (d) l.position.set(d.x + Math.cos(d.a) * 1.2, d.y + Math.sin(d.a) * 1.2 + 0.4, 4); });
@@ -358,7 +378,7 @@ export class SeaView {
       const ok = near.includes(l.userData.k); l.intensity = damp(l.intensity, ok ? 30 * this.crystals[l.userData.k][2] : 0, 5, dt);
       if (!ok && l.intensity < 0.5) { const k = near.find((i) => !this.lights.some((o) => o.userData.k === i)); if (k !== undefined) { l.userData.k = k; l.position.set(this.crystals[k][0], this.crystals[k][1] + 1.4, 0.5); } }
     }
-    if ((this.puff -= dt) < 0) { this.puff = 0.09; for (const b of BUBBLERS) if (Math.abs(b.x - this.at.x) < this.halfW + 3 && b.y + b.h > this.at.y - this.halfH) this.blow(b.x + (Math.random() - 0.5) * 0.8, b.y + 1.3, (Math.random() - 0.5) * 1.6, 2.5, 0.1 + Math.random() * 0.17, 3.6); }
+    if ((this.puff -= dt) < 0) { this.puff = 0.09; for (const [i, b] of BUBBLERS.entries()) if (w.gear?.fire?.[i] !== 3 && Math.abs(b.x - this.at.x) < this.halfW + 3 && b.y + b.h > this.at.y - this.halfH) this.blow(b.x + (Math.random() - 0.5) * 0.8, b.y + 1.3, (Math.random() - 0.5) * 1.6, 2.5, 0.1 + Math.random() * 0.17, 3.6); }
 
     this.sway.value = t; this.rays.material.uniforms.t.value = t; this.prop.rotation.x = t * 1.5; this.glowM.emissiveIntensity = 0.85 + 0.3 * Math.sin(t * 2);
     const v = this.waves.geometry.attributes.position; if (this.at.y > -30) { for (let i = 0; i < v.count; i++) v.setY(i, 0.3 + 0.26 * Math.sin(v.getX(i) * 0.8 + t * 1.4) + 0.24 * Math.sin(v.getZ(i) * 0.7 + v.getX(i) * 0.3 + t)); v.needsUpdate = true; }
@@ -371,11 +391,11 @@ export class SeaView {
       this.fishes.setMatrixAt(n, M4.compose(P.set(x, y, z + Math.sin(f.i) * 0.7), Q.setFromEuler(E.set(0, (1 - f.dir) * Math.PI / 2 + Math.sin(t * 9 + f.i) * 0.16, 0)), S.setScalar(0.9 + (f.i % 3) * 0.15)));
     }); this.fishes.instanceMatrix.needsUpdate = true;
     this.air.forEach((b, i) => {
-      if (b.life > 0) { b.life -= dt; b.vx *= Math.exp(-3 * dt); b.vy = damp(b.vy, 2.1, 3, dt); b.x += b.vx * dt + Math.sin(t * 6 + i) * 0.006; b.y += b.vy * dt; if (b.y > 0) b.life = 0; }
+      if (b.life > 0) { b.life -= dt; b.vx *= Math.exp(-3 * dt); b.vy = damp(b.vy, b.rise, 3, dt); b.x += b.vx * dt + Math.sin(t * 6 + i) * 0.006; b.y += b.vy * dt; if (b.y > 0) b.life = 0; }
       this.airs.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, b.z || 0), Q.identity(), S.setScalar(b.life > 0 ? b.size * Math.min(1, b.life * 3) : 0)));
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
-    this.octopus(wt < 0 ? w.octo : null, dt, t); this.jelly.visible = wt < 0;
+    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 ? w.octo : null, dt, t); this.jelly.visible = wt < 0;
     JELLIES.forEach((j, i) => { const [x, y] = jellyAt(j, w.time), q = Math.sin(t * 2.6 + i * 1.9); this.jelly.setMatrixAt(i, M4.compose(P.set(x, y, 0), Q.setFromEuler(E.set(0, t * 0.2 + i, Math.sin(t * 0.8 + i) * 0.16)), S.set(1 + q * 0.12, 1 - q * 0.14, 1 + q * 0.12))); }); this.jelly.instanceMatrix.needsUpdate = true;
     this.r.render(this.scene, this.cam);
   }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
+import { Gear, G } from '../deep/server/gear.js';
+import { SHOP, FIRE, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
 
@@ -134,7 +136,7 @@ test('The Deep: hats and patterns, and changing them later', () => {
 });
 
 test('The Deep: the octopus hunts, grabs, and lets go when a friend whooshes into it', () => {
-  const [d, a, b] = team(2); d.octo = new Octopus(d, [[90, -20], [100, -16]]); const o = d.octo, far = (p) => Math.hypot(p.x - o.x, p.y - o.y); o.rest = 0; o.x = 92; o.y = -16; at(b, 70, -10);
+  const [d, a, b] = team(2); d.layer = 4; d.octo = new Octopus(d, [[90, -20], [100, -16]]); const o = d.octo, far = (p) => Math.hypot(p.x - o.x, p.y - o.y); o.rest = 0; o.x = 92; o.y = -16; at(b, 70, -10);
   a.pearl = d.pearls[0].id; d.pearls[0].st = 1; run(d, 8, () => { if (!a.grip) at(a, 82, -15); a.air = 0.8; b.air = 1; if (a.grip) o.t = 0; }); assert.equal(a.grip, 1, 'it got Ada'); assert.equal(a.pearl, 0); assert.ok(far(a) < 2.2);
   const n = a.n, x = a.x; d.hear(a, { n, x: 70, y: -10, vx: 0, vy: 0, a: 0 }); assert.equal(a.x, x, 'held tight'); const air = a.air; run(d, 1); assert.ok(a.air < air - 2.5 / d.tank, 'air goes fast');
   const y0 = o.y; o.x = 124; o.y = -46; run(d, 0.2); o.x = 88; o.y = y0; o.t = 0; a.air = 0.8; run(d, 0.3); // it bumped into rock
@@ -142,8 +144,12 @@ test('The Deep: the octopus hunts, grabs, and lets go when a friend whooshes int
   run(d, 2, () => { a.air = b.air = 1; }); assert.ok(far(a) > 6, 'it swims away');
 });
 
+test('The Deep: on layer 3 the octopus only comes to have a look', () => {
+  const [d, a] = team(1); d.layer = 3; const o = (d.octo = new Octopus(d, [[96, -16]])); o.rest = 0; o.x = 96; o.y = -14; const saw = new Set(); run(d, 25, () => { at(a, 84, -14); a.air = 1; saw.add(o.mode); });
+  assert.ok(saw.has('look') && saw.has('flee'), [...saw].join()); assert.ok(!saw.has('hunt') && !saw.has('grip')); assert.equal(a.grip, 0);
+});
 test('The Deep: you can outswim the octopus, wriggle free, and the submarine and narrow tunnels are safe', () => {
-  let [d, a] = team(1); d.octo = new Octopus(d, [[90, -20]]); let o = d.octo; o.rest = 0; o.x = 96; o.y = -14; at(a, 88, -14); run(d, 1, () => { a.air = 1; }); assert.equal(o.mode, 'hunt');
+  let [d, a] = team(1); d.layer = 4; d.octo = new Octopus(d, [[90, -20]]); let o = d.octo; o.rest = 0; o.x = 96; o.y = -14; at(a, 88, -14); run(d, 1, () => { a.air = 1; }); assert.equal(o.mode, 'hunt');
   run(d, 3.4, () => { a.air = 1; a.x -= (FEEL.speed * 0.95) / 30; }); assert.equal(a.grip, 0); assert.ok(hull(a.x, a.y) < O.SAFE); run(d, 0.1); assert.equal(o.mode, 'roam', 'it gives up at the submarine');
   at(a, 84, -15); o.x = 85; o.y = -15; o.rest = 0; run(d, 1, () => { a.air = 1; }); assert.equal(a.grip, 1); for (let i = 0; i < 14; i++) d.hear(a, { n: a.n, w: 1 }); run(d, 0.1); assert.equal(a.grip, 0, 'wriggled free');
   o.x = 102; o.y = -9; o.vx = o.vy = 0; o.set('hunt'); o.prey = a.id; run(d, 12, () => { at(a, 107, -36.5); a.air = 1; }); assert.equal(a.grip, 0, 'too big for the tunnel');
@@ -153,6 +159,17 @@ test('The Deep: jellyfish sting a little, and monsters never break the sea', () 
   const [d, a] = team(1); goodSea('kelp', d.rnd); assert.ok(JELLIES.length >= 3); for (const j of JELLIES) for (let t = 0; t < 60; t += 3) assert.ok(space(...jellyAt(j, t)) > 0.2, 'in the water');
   at(a, ...jellyAt(JELLIES[0], d.phaseT)); const air = a.air; run(d, 0.2); assert.ok(a.air < air - R.STING + 0.001 && a.air > air - R.STING - 0.02); assert.ok(d.ev.some((e) => e.k === 'sting'));
   for (const kind of ['wreck', 'vents', 'crystal', 'dark', 'den']) { const g = goodSea(kind, d.rnd), o = (d.octo = new Octopus(d, g.pearls)); let went = 0, px = o.x, py = o.y; run(d, 40, () => { at(a, 62, -17); a.air = 1; d.phase = 'dive'; assert.ok(space(o.x, o.y) > 0.5, `${kind} ${o.x} ${o.y}`); went += Math.hypot(o.x - px, o.y - py); px = o.x; py = o.y; }); assert.ok(went > 20, `${kind}: it moves about (${went.toFixed(1)})`); }
+});
+
+test('The Deep: metal, the workshop, and air from a volcano with the bell', () => {
+  const [d, a, b] = team(2), g = d.gear, dock = () => at(a, SEA.sub.x + 7, SEA.sub.y); at(b, 69, -9);
+  assert.equal(g.bits.length, G.METAL); for (const o of g.bits) { at(a, o.x, o.y + 0.4); a.air = 1; run(d, 0.1); assert.ok(o.got); } assert.equal(g.metal, G.METAL);
+  g.buy(a, 'bell'); assert.equal(g.bell, null, 'only at the submarine'); dock(); for (const k of ['nothing', 'constructor', '__proto__']) g.buy(a, k); g.buy(a, 'bell'); assert.ok(g.bell); assert.equal(g.metal, 0); g.buy(a, 'fins'); assert.ok(!g.up.fins, 'no metal left');
+  run(d, 0.1); at(a, g.bell.x, g.bell.y); g.take(a); assert.equal(g.bell.by, a.id); g.take(b); assert.equal(g.bell.by, a.id);
+  const v = BUBBLERS[0]; g.fire[0].st = 2; g.fire[0].t = 0; a.air = 0.3; run(d, G.FILL + 0.3, () => { at(a, v.x, v.y + 5); b.air = 1; }); assert.ok(g.bell.full); assert.ok(a.air > 0.8, 'the bubbles fill your tank too');
+  const sub = (d.sub = 1); at(a, SEA.sub.x + 7, SEA.sub.y); a.air = 1; run(d, 0.1); assert.ok(!g.bell.full); assert.ok(d.sub > sub + G.AIR[0] - 0.1); const t = d.tank; g.metal = 50; g.buy(a, 'tank'); g.buy(a, 'tank'); g.buy(a, 'tank'); assert.equal(g.up.tank, 2); assert.equal(price('tank', g.up), null); assert.ok(d.tank > t * 1.3);
+  asleep(d, a); assert.equal(g.bell.by, 0, 'you lose the bell when you pass out'); const y = g.bell.y; run(d, 2, () => { b.air = 1; }); assert.ok(g.bell.y < y); d.gear.fire[0].off = true; d.gear.fire[0].st = 2; run(d, FIRE.ERUPT + 0.2, () => { b.air = 1; }); assert.equal(g.fire[0].st, 3, 'asleep for the rest of this layer');
+  d.go('over'); d.start(); assert.deepEqual([d.gear.metal, d.gear.up, d.gear.bell], [0, {}, null], 'a new dive starts with nothing'); assert.ok(Object.keys(SHOP).length >= 4);
 });
 
 test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {
