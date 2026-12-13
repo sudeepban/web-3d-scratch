@@ -13,7 +13,7 @@ import { SWIM, arms, settle } from '../shared/swim.js';
 export const R = {
   TANK: 38, TANK_LESS: 2, TANK_MIN: 26, // seconds of air: on the first layer, less on each deeper one, and never under
   WHOOSH: 0.025, REFILL: 0.45, GIVE: 0.16, GIVE_FAR: 3, GIVE_KEEP: 0.04, WAKE: 0.25, // parts of a tank (a second)
-  DOCK: 1.5, HATCH: 4.5, HOME: 5, PER_DIVER: 1.5, MORE: 1, ALONE: [2.5, 2], // refills in the submarine for each diver: at the start, and how many come back on every new layer. ALONE: the least of both
+  DOCK: 1.5, FILL_FAR: 3.2, /* how near you must be to take air */ HATCH: 4.5, HOME: 5, PER_DIVER: 1.5, MORE: 1, ALONE: [2.5, 2], // refills in the submarine for each diver: at the start, and how many come back on every new layer. ALONE: the least of both
   SPRING: 0.085, SPRING_MAX: 0.5, NOZZLE: 0.22, HOT: 0.3, PEARLS: 3, SHOW: 5, SINK: 1.7, DOWN, WHALE: 11, AWAY: 90,
   VOTE: 20, DIZZY: 30, INSIDE: 0.5, // seconds to vote, how long you can swim after passing out, and how little air you need inside the submarine
   BABY_FAR: 2.4, BABY_SPEED: 6.2, // how near you must be for the baby whale to follow you, and how fast it swims
@@ -42,7 +42,7 @@ export class Dive {
   freeColor(want) { const used = new Set([...this.players.values()].map((p) => p.color)), c = Number.isInteger(want) && want >= 0 && want < 8 ? want : 0; for (let i = 0; i < 8; i++) if (!used.has((c + i) % 8)) return (c + i) % 8; return c; }
   remove(id) { const p = this.players.get(id); if (!p) return; if (p.grip) this.octo.letGo(); this.letGo(p); this.drop(p); this.players.delete(id); this.emit('roster'); }
   /** Everybody starts next to the submarine, awake and with a full tank. */
-  place(p) { const i = p.id % 8; Object.assign(p, { x: SEA.sub.x + 8 + (i % 4) * 2.1, y: SEA.sub.y + 2 - (i >> 2) * 2.2, vx: 0, vy: 0, a: 0, air: 1, st: 'swim', tired: false, dizzy: 0, pearl: 0, bag: [], hold: 0, by: 0, give: 0, cover: 0, charge: 0, grip: 0, stung: 0, loud: 0 }); p.n++; }
+  place(p) { const i = p.id % 8; Object.assign(p, { x: SEA.sub.x + 8 + (i % 4) * 2.1, y: SEA.sub.y + 2 - (i >> 2) * 2.2, vx: 0, vy: 0, a: 0, air: 1, st: 'swim', tired: false, dizzy: 0, pearl: 0, bag: [], hold: 0, by: 0, give: 0, fill: false, cover: 0, charge: 0, grip: 0, stung: 0, loud: 0 }); p.n++; }
 
   start() {
     if (this.phase !== 'free' && this.phase !== 'over') return;
@@ -69,6 +69,7 @@ export class Dive {
 
   /** What a device says about its own diver. `n` goes up whenever the server moved somebody, so old news is ignored. */
   hear(p, m) {
+    if (m.n === p.n) p.fill = m.f === 1;
     if (m.n !== p.n || (p.st === 'out')) { if (p.st === 'out' && m.n === p.n) p.cover = clamp(Number(m.c) || 0, 0, 1); return; }
     if (p.grip) { if (m.w === 1) this.octo?.wriggle(p); return; }
     if (p.st === 'in') { if (Number.isFinite(m.x)) p.x = clamp(m.x, SEA.sub.x + CABIN[0], SEA.sub.x + CABIN[1]); p.vx = clamp(Number(m.vx) || 0, -5, 5); return; }
@@ -111,7 +112,7 @@ export class Dive {
     for (const p of all) {
       const dock = hull(p.x, p.y) < R.DOCK, spring = BUBBLERS.some((b, i) => this.gear.alive(i) && Math.abs(p.x - b.x) < b.r && p.y - b.y < b.h), hot = this.gear.hot(p);
       if (p.st === 'sub' || p.st === 'in') { // in here you need little air, and it comes from the submarine
-        const had = p.air; p.air -= (dt / this.tank) * R.INSIDE; this.refill(p, dt); if (p.air <= 0) { p.air = 0; if (had > 0) { p.tired = true; this.emit('faint', { id: p.id }); } } continue;
+        const had = p.air, need = (dt / this.tank) * R.INSIDE; if (this.sub > 0) this.use(need); else p.air -= need; if (p.fill) this.refill(p, dt); if (p.air <= 0) { p.air = 0; if (had > 0) { p.tired = true; this.emit('faint', { id: p.id }); } } continue;
       }
       if (p.st === 'swim') {
         p.air -= (dt / this.tank) * (p.grip ? 3 : 1);
@@ -120,9 +121,7 @@ export class Dive {
           const f = this.players.get(p.give);
           if (f && f !== p && f.online && (f.st === 'swim' || f.st === 'out') && far(f, p) < R.GIVE_FAR) { const d = clamp(Math.min(R.GIVE * dt, p.air - R.GIVE_KEEP, 1 - f.air), 0, 1); p.air -= d; f.air += d; f.from = p.id; } else p.give = 0;
         }
-        if (dock) {
-          this.refill(p, dt);
-        }
+        if (p.fill && hull(p.x, p.y) < R.FILL_FAR) this.refill(p, dt); // only when you want to: it belongs to everybody
         if (p.tired && !alone && !p.grip) { const was = p.dizzy; p.dizzy -= dt; if (was > 10 && p.dizzy <= 10) this.emit('dizzy', { id: p.id }); if (p.dizzy <= 0) p.air = 0; } // it is too soon to swim for long
         if (p.air <= 0) { if (p.grip) this.octo.letGo(); p.air = 0; p.st = 'out'; p.give = 0; p.cover = 0; p.n++; this.letGo(p); this.drop(p); p.from = 0; this.emit('asleep', { id: p.id }); }
       } else if (p.st === 'out') {
@@ -135,8 +134,10 @@ export class Dive {
   }
   /** Air from the submarine. */
   refill(p, dt) {
-    const had = this.sub, d = clamp(Math.min(R.REFILL * dt, 1 - p.air, this.sub), 0, 1); p.air += d; this.sub -= d;
-    if (had > 0 && this.sub <= 1e-6) { this.sub = 0; this.emit('empty'); }
+    const d = clamp(Math.min(R.REFILL * dt, 1 - p.air, this.sub), 0, 1); p.air += d; this.use(d);
+  }
+  use(d) {
+    const had = this.sub; this.sub = Math.max(0, had - d); if (had > 0 && this.sub <= 1e-6) { this.sub = 0; this.emit('empty'); }
   }
   /** Through the hatch: into the submarine, or out again. Whoever passed out can only swim for a short while. */
   hatch(p) {

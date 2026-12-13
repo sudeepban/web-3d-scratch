@@ -77,7 +77,7 @@ const asleep = (d, p, x = 80, y = -30) => { at(p, x, y); p.air = 0.001; run(d, 0
 
 test('The Deep: air runs out, you drop your pearl, fall asleep and sink', () => {
   const [d, a, b] = team(2); assert.notEqual(a.color, b.color);
-  at(a, 90, -20); at(b, ...[SEA.sub.x + 6, SEA.sub.y]); const o = d.pearls[0]; a.pearl = o.id; o.st = 1;
+  at(a, 90, -20); at(b, ...[SEA.sub.x + 6, SEA.sub.y]); b.fill = true; const o = d.pearls[0]; a.pearl = o.id; o.st = 1;
   run(d, R.TANK - 1); assert.equal(a.st, 'swim'); run(d, 1.2); assert.equal(a.st, 'out');
   assert.equal(a.pearl, 0); assert.equal(o.st, 0); const y = a.y; run(d, 8); assert.ok(a.y < y - 8); assert.ok(Math.abs(o.x - a.x) > 1.5, 'the pearl drifted away');
   run(d, 20); assert.ok(space(a.x, a.y) > SWIM.R - 0.2, 'lies on the floor, not in it'); assert.equal(d.phase, 'dive', 'a friend is still awake');
@@ -115,7 +115,7 @@ test('The Deep: the whale comes at once when nobody is left awake, but somebody 
 
 test('The Deep: the submarine has one tank for everybody, and springs help a little', () => {
   const [d, a, b] = team(2); assert.equal(d.sub, 2 * R.PER_DIVER); at(b, 80, -14);
-  a.air = 0.2; at(a, SEA.sub.x + 6, SEA.sub.y); const s = d.sub; run(d, 2.5); assert.ok(a.air > 0.97); assert.ok(d.sub < s - 0.75);
+  a.air = 0.2; a.fill = true; at(a, SEA.sub.x + 6, SEA.sub.y); const s = d.sub; run(d, 2.5); assert.ok(a.air > 0.97); assert.ok(d.sub < s - 0.75);
   d.sub = 0.1; a.air = 0.2; run(d, 2); assert.equal(d.sub, 0); assert.ok(d.ev.some((e) => e.k === 'empty')); assert.ok(a.air < 0.35);
   const w = BUBBLERS[0]; d.gear.fire[0].t = -99; at(b, w.x, w.y + 2); b.air = 0.1; run(d, 4); assert.ok(b.air > 0.2); run(d, 30, () => { a.air = 1; }); assert.ok(b.air <= R.SPRING_MAX + 0.01);
   a.air = 1; asleep(d, b); at(b, w.x, w.y + 1.5); run(d, 4); assert.equal(b.st, 'swim', 'a spring wakes you for free');
@@ -244,7 +244,7 @@ test('The Deep: after passing out you are dizzy in the water, until you take med
   const [d, a, b, c] = team(3), g = d.gear, safe = () => { a.air = b.air = c.air = 1; d.sub = 4; }; at(a, 84, -14); at(c, 80, -9); asleep(d, b); at(b, 85, -14); run(d, 3, () => { a.air = 1; a.give = b.id; c.air = 1; at(b, 85, -14); }); a.give = 0; assert.equal(b.st, 'swim'); assert.ok(b.tired);
   run(d, R.DIZZY - 4, () => { safe(); at(b, 85, -14); }); assert.equal(b.st, 'swim'); run(d, 4, () => { if (b.st === 'swim') safe(); a.air = c.air = 1; }); assert.equal(b.st, 'out', 'again');
   at(a, SEA.sub.x + 6, SEA.sub.y); at(b, SEA.sub.x + 5, SEA.sub.y); run(d, 0.1); assert.equal(b.st, 'in', 'carried home'); d.hear(b, { n: b.n, x: 0, vx: 1 }); assert.equal(b.x, SEA.sub.x + CABIN[0], 'only inside');
-  run(d, 3, () => { d.sub = 4; a.air = c.air = 1; }); assert.ok(b.air > 0.9); d.hatch(b); assert.equal(b.st, 'swim'); assert.equal(Math.round(b.dizzy), R.DIZZY); assert.ok(space(b.x, b.y) > 0.6); run(d, 1, safe); d.hatch(b); assert.equal(b.st, 'in');
+  b.air = 0.3; run(d, 2, () => { d.sub = 4; a.air = c.air = 1; }); assert.ok(Math.abs(b.air - 0.3) < 0.01, 'nobody takes air by accident'); b.fill = true; run(d, 3, () => { d.sub = 4; a.air = c.air = 1; }); assert.ok(b.air > 0.95); d.hatch(b); assert.equal(b.st, 'swim'); assert.equal(Math.round(b.dizzy), R.DIZZY); assert.ok(space(b.x, b.y) > 0.6); run(d, 1, safe); d.hatch(b); assert.equal(b.st, 'in');
   d.hatch(a); a.bag = []; g.store = { m: 2, k: 2 }; g.buy(a, 'med'); assert.equal(g.med, 1); assert.ok(b.tired); g.cure(b); assert.equal(b.tired, false); assert.equal(g.med, 0); b.tired = true; g.buy(b, 'med'); assert.equal(b.tired, false, 'whoever needs it takes it at once'); d.hatch(b); run(d, R.DIZZY + 3, () => { safe(); at(b, 90, -14); }); assert.equal(b.st, 'swim');
 });
 
@@ -295,4 +295,11 @@ test('The Deep: the thief crab takes materials, and a whoosh gets them back', ()
   assert.ok(stolen >= 10, `${stolen}`);
   const [d, a] = team(1); d.layer = 3; d.next(); d.octo = null; d.hatch(a); const c = d.beasts.crab; d.gear.bits = []; c.bag = ['m', 'k']; c.rest = 0; a.bag = ['m']; a.air = 1; run(d, 0.1, () => at(a, c.x, c.y + 1)); assert.equal(a.bag.length, 0, 'it pinches'); assert.ok(a.air > 0.9); d.gear.bits = [];
   at(a, c.x, c.y + 1.2); a.loud = 0.4; run(d, 0.05); assert.ok(c.stun > 0); assert.equal(c.bag.length, 0); assert.equal(d.gear.bits.length, 2); assert.ok(d.ev.some((e) => e.k === 'crab' && e.n === 2));
+});
+
+test('The Deep: you only get air from the submarine when you ask for it', () => {
+  const [d, a] = team(1); at(a, SEA.sub.x + 6, SEA.sub.y); a.air = 0.4; const had = d.sub, say = (f) => d.hear(a, { n: a.n, x: a.x, y: a.y, vx: 0, vy: 0, a: 0, ...(f && { f: 1 }) });
+  say(false); run(d, 1); assert.ok(a.air < 0.4); assert.equal(d.sub, had); say(true); run(d, 0.5); assert.ok(a.air > 0.5); assert.ok(d.sub < had); say(false); const air = a.air; run(d, 0.5); assert.ok(a.air < air, 'you can stop in time');
+  say(true); at(a, SEA.sub.x + 14, SEA.sub.y); const left = d.sub; run(d, 0.5); assert.equal(d.sub, left, 'too far away'); at(a, SEA.sub.x + 6, SEA.sub.y); d.hatch(a); a.fill = false; const own = a.air, s = d.sub; run(d, 2); assert.equal(a.air, own, 'inside you breathe the air of the submarine'); assert.ok(d.sub < s);
+  d.sub = 0; run(d, 1); assert.ok(a.air < own);
 });

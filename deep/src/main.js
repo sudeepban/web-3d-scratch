@@ -5,7 +5,7 @@ import { unlock, tone, hiss, arp, buzz, toggleMute, isMuted, audio } from '../..
 import { setMusic } from './music.js';
 import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { Net, SEAT } from '../../src/net.js';
-import { SEA, CABIN, DOWN, BUBBLERS, KINDS, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
+import { SEA, CABIN, DOWN, BUBBLERS, KINDS, hull, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
 import { FEEL, SWIM, arms, diver, swim, settle } from '../shared/swim.js';
 import { mamaAt, pickTimes, seat } from '../shared/pick.js';
 import { FINS, GRAB, MATS, SHOP, USES, bagSize, enough, next, price } from '../shared/shop.js';
@@ -169,11 +169,12 @@ fetch('/api/info').then((r) => r.json()).then((i) => { $('qr').lastElementChild.
 
 // ---------------------------------------------------------------- helping a friend: give air (hold) and carry (tap)
 const near = (ok, bd = FAR) => { let best = null; for (const o of others.values()) if (o.i !== G.id && ok(o)) { const d = Math.hypot(o.sx - me.x, o.sy - me.y); if (d < bd) { bd = d; best = o; } } return best; };
+let filling = false; $('airBtn').onclick = () => { filling = !filling; }; // air from the submarine
 let holding = false; const hold = (v) => { holding = v; $('give').classList.toggle('on', v); };
 $('give').addEventListener('pointerdown', (e) => { e.preventDefault(); hold(true); try { $('give').setPointerCapture(e.pointerId); } catch { /* gone */ } });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) $('give').addEventListener(n, () => hold(false));
 $('grab').addEventListener('pointerdown', (e) => { e.preventDefault(); net.send({ t: 'grab' }); });
-addEventListener('keydown', (e) => { if (e.repeat || e.target.tagName === 'INPUT') return; if (e.code === 'KeyE') hold(true); if (e.code === 'KeyQ') net.send({ t: 'grab' }); if (e.code === 'KeyY' || e.code === 'KeyN') net.send({ t: 'vote', v: e.code === 'KeyY' }); if (e.code === 'KeyF') net.send({ t: 'hatch' }); });
+addEventListener('keydown', (e) => { if (e.repeat || e.target.tagName === 'INPUT') return; if (e.code === 'KeyE') hold(true); if (e.code === 'KeyR' && !$('airBtn').hidden) filling = !filling; if (e.code === 'KeyQ') net.send({ t: 'grab' }); if (e.code === 'KeyY' || e.code === 'KeyN') net.send({ t: 'vote', v: e.code === 'KeyY' }); if (e.code === 'KeyF') net.send({ t: 'hatch' }); });
 addEventListener('keyup', (e) => { if (e.code === 'KeyE') hold(false); }); addEventListener('blur', () => hold(false));
 
 // ---------------------------------------------------------------- the workshop
@@ -319,6 +320,8 @@ function frame(now) {
 
   const door = can && Math.max(Math.abs(x - SEA.sub.x) - SEA.sub.half, 0) + Math.abs(y - SEA.sub.y) < 6.2 || ((st === 'sub' || st === 'in') && diving), mineBell = holder?.id === G.id, offer = door && Object.keys(SHOP).some((k) => enough(price(k, s.up), s.m));
   $('shopBtn').hidden = !door || st === 'sub'; $('stick').lastElementChild.textContent = st === 'in' ? 'Slide to walk' : 'Slide to swim'; $('shopBtn').classList.toggle('new', !!offer); if (!door) $('shop').hidden = true; if (!$('shop').hidden) drawShop(s);
+  const tap = !!mine && s?.sub > 0 && ((st === 'in' || st === 'sub') && diving && free || can && hull(x, y) < 3); if (!tap || mine.o > 0.995) filling = false; $('airBtn').hidden = !tap || (mine.o > 0.97 && !filling);
+  if (!$('airBtn').hidden) { const txt = filling ? '✋ Stop' : '🫧 Take air'; if ($('airBtn').textContent !== txt) $('airBtn').textContent = txt; $('airBtn').classList.toggle('low', !filling && mine.o < 0.45); if (filling && Math.random() < dt * 14) sfx.air(); }
   $('bellBtn').hidden = !((bell?.in && diving && free && st === 'in') || (can && bell && !mine.h && (mineBell || (!holder && (bell.in ? door : Math.hypot(bell.x - x, bell.y - y) < 2.6))))); if (!$('bellBtn').hidden) { const txt = mineBell ? (door ? 'Put the bell inside' : 'Put the bell down') : st === 'in' ? '🔔 Take the bell out' : '🔔 Take the bell'; if ($('bellBtn').textContent !== txt) $('bellBtn').textContent = txt; }
   $('metal').hidden = !(s && (diving || phase === 'down')); if (s) { const a = count(s.m) || '0 🔩', c = [...(mine?.bg || '')].map((k) => MATS[k].icon).join(''); if ($('store').textContent !== a) $('store').textContent = a; if ($('bag').textContent !== c) $('bag').textContent = c; }
   const within = diving && free && (st === 'in' || st === 'sub'), say = (id, hide, txt) => { $(id).hidden = hide; if (!hide && $(id).textContent !== txt) $(id).textContent = txt; };
@@ -342,7 +345,7 @@ function frame(now) {
     if (mine) { G.air += (mine.o - G.air) * Math.min(1, dt * 12); $('air').style.setProperty('--v', G.air.toFixed(3)); $('air').classList.toggle('low', mine.o < 0.28); }
     $('sub').style.setProperty('--v', Math.min(1, s.sub / (n * 2)).toFixed(3)); $('sub').classList.toggle('low', s.sub < 0.5 * n); $('sub').lastElementChild.textContent = s.sub.toFixed(1); $('layer').textContent = `Layer ${s.l}/${LAYERS}`;
     while ($('pearls').children.length < s.p.length) $('pearls').append(el('i')); const sorted = [...s.p].sort((a, b) => b[3] - a[3]); [...$('pearls').children].forEach((e, i) => { e.className = ['', 'held', 'on'][sorted[i]?.[3] ?? 0]; });
-    const goal = phase === 'free' ? (TV ? 'Waiting for divers' : 'Try out swimming. Start when everybody is here!') : !diving || st === 'out' ? '' : grip ? 'Tap WRIGGLE! Your air goes fast' : oc?.[4] === 2 ? `The octopus has ${who(oc[5])}! WHOOSH into it!` : s.y ? (s.y[4] === G.id ? 'Bring the baby whale to the submarine!' : s.y[4] ? `${who(s.y[4])} has the baby whale. Back to the submarine!` : 'Follow the song to the baby whale') : mineBell ? (bell.fill >= 1 ? 'Bring the air to the submarine!' : s.f.includes(2) ? 'Hold the bell in the bubbles of the volcano' : 'Wait until a volcano erupts') : s.go ? st === 'in' || st === 'sub' ? `Going down! Waiting for ${[...others.values()].filter((o) => o.s !== 'in' && o.s !== 'sub').map((o) => who(o.i)).join(' and ')}` : 'We go deeper! Everybody INTO the submarine!' : s.vo ? '' : st === 'sub' ? 'You are the Captain: look for pearls and friends' : st === 'in' ? (mine?.t ? 'You are dizzy: medicine helps! Or steer the buoy' : home || s.y ? '' : 'Ready? Press Go out!') : all && (st === 'swim' || TV) && !mine?.t ? 'Look for more, or press Go deeper at the submarine' : mine?.p ? 'Bring the pearl to the submarine' : mine?.t ? `Dizzy! ${mine.t} seconds left. Go inside!` : s.sub <= 0 ? 'Last chance! Find the pearls before your air is gone' : '';
+    const goal = phase === 'free' ? (TV ? 'Waiting for divers' : 'Try out swimming. Start when everybody is here!') : !diving || st === 'out' ? '' : grip ? 'Tap WRIGGLE! Your air goes fast' : oc?.[4] === 2 ? `The octopus has ${who(oc[5])}! WHOOSH into it!` : s.y ? (s.y[4] === G.id ? 'Bring the baby whale to the submarine!' : s.y[4] ? `${who(s.y[4])} has the baby whale. Back to the submarine!` : 'Follow the song to the baby whale') : mineBell ? (bell.fill >= 1 ? 'Bring the air to the submarine!' : s.f.includes(2) ? 'Hold the bell in the bubbles of the volcano' : 'Wait until a volcano erupts') : s.go ? st === 'in' || st === 'sub' ? `Going down! Waiting for ${[...others.values()].filter((o) => o.s !== 'in' && o.s !== 'sub').map((o) => who(o.i)).join(' and ')}` : 'We go deeper! Everybody INTO the submarine!' : s.vo ? '' : tap && mine.o < 0.45 && !filling ? 'Press TAKE AIR to fill your tank' : st === 'sub' ? 'You are the Captain: look for pearls and friends' : st === 'in' ? (mine?.t ? 'You are dizzy: medicine helps! Or steer the buoy' : home || s.y ? '' : 'Ready? Press Go out!') : all && (st === 'swim' || TV) && !mine?.t ? 'Look for more, or press Go deeper at the submarine' : mine?.p ? 'Bring the pearl to the submarine' : mine?.t ? `Dizzy! ${mine.t} seconds left. Go inside!` : s.sub <= 0 ? 'Last chance! Find the pearls before your air is gone' : '';
     if ($('goal').textContent !== goal) $('goal').textContent = goal;
     const low = grip ? 0.75 : swimming && diving ? Math.max(0, 1 - mine.o / 0.28) : 0; $('edge').style.opacity = st === 'out' && free ? 0.55 : low * 0.95; $('edge').classList.toggle('beat', low > 0);
     if (low > 0 && now > beat) { beat = now + 1050 - 400 * low; sfx.heart(); }
@@ -367,7 +370,7 @@ function frame(now) {
   // tell the server about our own diver, 20 times a second
   if (free && now - sent > 48) {
     sent = now; const r = (v) => Math.round(v * 100) / 100;
-    net.send(st === 'out' ? { t: 'i', n: turnNo, c: awake ? (awake.cover >= 1 ? 1 : Math.min(0.99, r(awake.cover))) : 0 } : { t: 'i', n: turnNo, x: r(me.x), y: r(me.y), vx: r(me.vx), vy: r(me.vy), a: r(me.a), g: giving, h: r(charge), w: sinceWhoosh ? 1 : 0 }); sinceWhoosh = false;
+    net.send(st === 'out' ? { t: 'i', n: turnNo, c: awake ? (awake.cover >= 1 ? 1 : Math.min(0.99, r(awake.cover))) : 0 } : { t: 'i', n: turnNo, ...(filling && { f: 1 }), x: r(me.x), y: r(me.y), vx: r(me.vx), vy: r(me.vy), a: r(me.a), g: giving, h: r(charge), w: sinceWhoosh ? 1 : 0 }); sinceWhoosh = false;
   }
   requestAnimationFrame(frame);
 }
