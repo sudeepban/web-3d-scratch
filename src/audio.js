@@ -22,7 +22,7 @@ export function toggleMute() {
   if (master) master.gain.value = muted ? 0 : 0.5;
   return muted;
 }
-function tone(f, f2, dur, type = 'sine', vol = 0.3, delay = 0, out = master) {
+export function tone(f, f2, dur, type = 'sine', vol = 0.3, delay = 0, out = master) {
   if (!ctx) return;
   const t = ctx.currentTime + Math.max(0, delay), o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type;
@@ -30,7 +30,7 @@ function tone(f, f2, dur, type = 'sine', vol = 0.3, delay = 0, out = master) {
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
 }
-function hiss(dur, f, f2, vol, delay = 0, out = master) {
+export function hiss(dur, f, f2, vol, delay = 0, out = master) {
   if (!ctx) return;
   const t = ctx.currentTime + Math.max(0, delay), s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = noise; b.type = 'bandpass';
@@ -39,7 +39,7 @@ function hiss(dur, f, f2, vol, delay = 0, out = master) {
   s.connect(b).connect(g).connect(out); s.start(t, Math.random() * 0.5, dur);
 }
 const semi = (base, n) => base * 2 ** (n / 12);
-const arp = (base, notes, gap, dur) => notes.forEach((n, i) => tone(semi(base, n), semi(base, n), dur, 'triangle', 0.28, i * gap));
+export const arp = (base, notes, gap, dur) => notes.forEach((n, i) => tone(semi(base, n), semi(base, n), dur, 'triangle', 0.28, i * gap));
 
 /** Softer music while The Bird is talking. */
 export function quiet(on) {
@@ -47,7 +47,7 @@ export function quiet(on) {
   if (ctx) { music.gain.cancelScheduledValues(ctx.currentTime); music.gain.setTargetAtTime(level, ctx.currentTime, 0.12); }
 }
 /** Dip the music for a moment so big hits land. */
-function duck() {
+export function duck() {
   if (!ctx) return;
   const g = music.gain, t = ctx.currentTime;
   g.cancelScheduledValues(t); g.setValueAtTime(0.05, t); g.linearRampToValueAtTime(level, t + 0.45);

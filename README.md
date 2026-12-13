@@ -1,3 +1,10 @@
+# Two family games
+
+| Game | Start it | Port |
+|---|---|---|
+| **Flock & Knock**: a two-minute party game, everyone against everyone | `npm run play` | 8080 |
+| **Egg Run**: a cooperative roguelike, carry one giant egg home together. See [docs/EGG_RUN.md](docs/EGG_RUN.md) | `npm run egg` | 8081 |
+
 # Flock & Knock
 
 A two-minute party game for 1–8 players on the same Wi-Fi. Everyone plays on their own phone or tablet, in the browser, with nothing to install.
@@ -12,6 +19,8 @@ npm run play
 ```
 
 Open the address it prints on this computer, then scan the QR code with each phone or tablet. The first time, Windows may ask whether Node.js can use the network: allow it on **private** networks, or other devices can't connect.
+
+On Android phones, Chrome may ask to "connect to nearby devices" (or open its App Permissions). Allow it: that is how Chrome reaches a game on your own Wi-Fi.
 
 Optional: open the game on a TV or laptop and choose "Use this as the shared big screen" for a view of the whole arena.
 
@@ -33,7 +42,9 @@ Optional: open the game on a TV or laptop and choose "Use this as the shared big
 | Command | What it does |
 |---|---|
 | `npm run dev` | Server with live reload, this computer only |
-| `npm test` | Physics, rules, bot rounds, and a real round over WebSockets |
+| `npm run egg:dev` | The same for Egg Run |
+| `npm run egg:tables` | Rewrite the tables in `docs/EGG_RUN.md` after editing `egg/shared/data.js` |
+| `npm test` | Both games: physics, rules, whole rounds and runs, and play over WebSockets |
 | `npm run arena` | Regenerate `shared/arena.json` after editing `shared/arena.js` |
 
 The server (`server/`) owns the rules and runs at 30 Hz. The browser (`src/`) runs the same physics (`shared/sim.js`) to predict your own bird, so controls feel instant.

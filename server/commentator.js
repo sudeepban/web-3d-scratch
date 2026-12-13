@@ -63,25 +63,32 @@ const RULE_LINES = {
 const TALK = (s) => 0.9 + s.split(' ').length / 2.6; // seconds it takes to say
 
 export class Commentator {
-  constructor(game, random = Math.random) {
-    Object.assign(this, { g: game, random, bags: {}, busy: 0, level: 0, quiet: 0, wait: 4, queue: [], later: null, tip: 0, tipAt: -99, t: 0, ten: false, calls: 0 });
+  constructor(game, random = Math.random, lines = LINES) {
+    Object.assign(this, { g: game, random, lines, bags: {}, busy: 0, level: 0, quiet: 0, wait: 4, queue: [], later: null, tip: 0, tipAt: -99, t: 0, ten: false, calls: 0 });
   }
   name(id) { return this.g.players.get(id)?.name ?? 'somebody'; }
   /** Every line of a kind is used once before any is repeated. */
   text(kind, v = {}) {
-    const bag = this.bags[kind]?.length ? this.bags[kind] : (this.bags[kind] = LINES[kind].map((s) => [this.random(), s]).sort((a, b) => a[0] - b[0]).map((e) => e[1]));
+    const bag = this.bags[kind]?.length ? this.bags[kind] : (this.bags[kind] = this.lines[kind].map((s) => [this.random(), s]).sort((a, b) => a[0] - b[0]).map((e) => e[1]));
     return bag.pop().replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+  }
+  get wanted() { return this.g.settings.bird; }
+  /** Something that has to be said right now, whatever else happens. */
+  urgent() {
+    if (this.g.phase !== 'play' || this.ten || this.g.timeLeft > 10.5 || this.g.round <= 30) return null;
+    this.ten = true;
+    return this.countdown();
   }
   /** Feed it what just happened; returns a `say` event or null. */
   tick(dt, events) {
-    if (!this.g.settings.bird) { this.queue.length = 0; this.later = null; this.busy = 0; this.tip = 0; return null; }
+    if (!this.wanted) { this.queue.length = 0; this.later = null; this.busy = 0; this.tip = 0; return null; }
     this.t += dt; this.busy = Math.max(0, this.busy - dt); this.quiet = this.busy ? 0 : this.quiet + dt;
     let best = null;
     for (const e of events) {
       const c = this.react(e);
       if (c && (!best || c.p > best.p)) best = c;
     }
-    if (this.g.phase === 'play' && !this.ten && this.g.timeLeft <= 10.5 && this.g.round > 30) { this.ten = true; best = this.countdown(); }
+    best = this.urgent() || best;
     if (best?.p <= 3 && !this.busy && !this.queue.length && this.calls >= 3) best = this.chat() || best; // even in a busy match, leave room for opinions
     if (best) {
       if (!this.busy && !this.queue.length) return this.say(best);

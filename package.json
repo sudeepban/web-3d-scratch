@@ -8,6 +8,9 @@
     "build": "vite build",
     "start": "node server/index.js",
     "play": "vite build && node server/index.js",
+    "egg": "vite build --config egg/vite.config.js && node egg/server/index.js",
+    "egg:dev": "node egg/server/index.js --dev",
+    "egg:tables": "node egg/tables.js",
     "test": "node --test tests/*.test.js",
     "arena": "node -e \"import('./shared/arena.js').then(m=>require('fs').writeFileSync('shared/arena.json',JSON.stringify(m.ARENA,null,1)))\""
   },

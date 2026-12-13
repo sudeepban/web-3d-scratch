@@ -1,0 +1,501 @@
+import './egg.css';
+import { makeBody, stepBody, nodeAt, TUNE } from '../shared/sim.js';
+import { ROLES, PERKS, RARITY, EGG_POWERS, HATCHLINGS, ISLANDS, GIFTS, GOODS, LEVELS, BOSSES, ENEMIES, UNLOCKS, LAST, thing, isOpen } from '../shared/data.js';
+import { TABLES } from '../shared/tables.js';
+import { Net, SEAT } from '../../src/net.js';
+import { Controls } from '../../src/controls.js';
+import { COLORS, COLOR_NAMES } from '../../src/palette.js';
+import { unlock, toggleMute, isMuted, playMusic, buzz } from '../../src/audio.js';
+import { say, setVoice, canTalk, hush, hideBird } from '../../src/bird.js';
+import { EggView } from './view.js';
+import { sfx, SKILL_SOUND } from './sounds.js';
+
+const $ = (id) => document.getElementById(id);
+const STEP = 1 / 30, DELAY = 0.1, REVIVE_R = 3.2; // sim step; how far in the past everything else is drawn
+const params = new URLSearchParams(location.search), touch = matchMedia('(pointer: coarse)').matches;
+
+// G: what the server says. L: our own bird, predicted locally so the stick feels instant.
+const G = { phase: 'lobby', roster: [], me: 0, tv: params.has('tv'), snaps: [], off: null, stage: 0, type: 'trail', trail: [], world: null, level: 'bird', bird: true, feathers: 0, powers: {}, vote: null, over: null, seeds: 0, hatched: null, egg: null, youT: 0, best: 0, found: [] };
+const L = { body: makeBody(), prev: { x: 0, y: 0, z: 0 }, acc: 0, seq: 0, hist: new Map(), adopt: true, tune: { ...TUNE }, ex: 0, ez: 0, cd: 0, hot: 0, skillBuf: 0, hearts: 0, ghost: false, safe: false };
+const PREVIEW = -1, STAGE = { x: 3.4, z: 4.6 }; // the bird shown while choosing a colour
+let ready = false, pending = null;
+
+const view = new EggView($('view'));
+const ctl = new Controls({ stickZone: $('stickZone'), dashZone: $('dashZone'), stick: $('stick'), dash: $('dash') });
+const who = (id) => G.roster.find((p) => p.id === id), me = () => who(G.me);
+const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); e.className = cls; e.append(...kids.map(String)); return e; };
+const box = (tag, cls, ...kids) => { const e = document.createElement(tag); e.className = cls; e.append(...kids); return e; };
+const dot = (c) => { const d = el('i', 'dot'); d.style.setProperty('--c', COLORS[c]); return d; };
+const holding = () => !!G.egg && G.egg.holder === G.me && !!G.me;
+
+// ------------------------------------------------------------------ joining and the lobby
+let color = Number(localStorage.getItem('color' + SEAT) ?? Math.floor(Math.random() * 8)), pickedAt = 0;
+$('name').value = localStorage.getItem('name' + SEAT) || '';
+COLORS.forEach((c, i) => {
+  const b = el('button');
+  b.type = 'button'; b.style.setProperty('--c', c); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', COLOR_NAMES[i]);
+  b.onclick = () => { color = i; pickedAt = performance.now(); drawColors(); syncBirds(); sfx.pick(); };
+  $('colors').append(b);
+});
+function drawColors() {
+  const taken = new Set(G.roster.filter((p) => !p.bot && p.online && p.id !== G.me).map((p) => p.color));
+  if (taken.has(color)) color = [...COLORS.keys()].find((i) => !taken.has(i)) ?? color;
+  [...$('colors').children].forEach((b, i) => { b.setAttribute('aria-checked', i === color); b.disabled = taken.has(i); b.classList.toggle('taken', taken.has(i)); });
+  $('colorName').textContent = COLOR_NAMES[color];
+}
+for (const [k, r] of Object.entries(ROLES)) {
+  const b = box('button', '', r.icon, el('small', '', r.name));
+  b.dataset.k = k; b.setAttribute('role', 'radio');
+  b.onclick = () => { net.send({ t: 'role', v: k }); localStorage.setItem('role' + SEAT, k); sfx.pick(); };
+  $('roles').append(b);
+}
+for (const [k, l] of Object.entries(LEVELS)) { const b = el('button', '', `${l.icon} ${l.name}`); b.dataset.k = k; b.setAttribute('role', 'radio'); b.onclick = () => { net.send({ t: 'level', v: k }); sfx.pick(); }; $('levels').append(b); }
+
+function drawLobby() {
+  const role = me()?.role;
+  for (const b of $('roles').children) { const open = isOpen('role', b.dataset.k, G.feathers); b.disabled = !open || !G.me; b.setAttribute('aria-checked', b.dataset.k === role); b.lastChild.textContent = open ? ROLES[b.dataset.k].name : `🔒 ${UNLOCKS.find((u) => u.id === b.dataset.k).at}`; }
+  $('roleText').replaceChildren(...(role ? [el('b', '', `${ROLES[role].skill}: `), ROLES[role].text] : ['Join on your phone or tablet, then pick a role there.']));
+  $('roster').replaceChildren(...G.roster.map((p) => { const li = el('li', `${p.bot ? 'bot' : ''} ${p.id === G.me ? 'me' : ''} ${p.online ? '' : 'off'}`); li.append(dot(p.color), el('span', '', p.name), el('em', '', ROLES[p.role].icon)); return li; }));
+  for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.k === G.level);
+  $('levelText').textContent = LEVELS[G.level].text;
+  $('helpersN').textContent = G.roster.filter((p) => p.bot).length;
+  $('start').disabled = !G.me;
+  const next = UNLOCKS.find((u) => u.at > G.feathers);
+  $('unlock').textContent = `🪶 ${G.feathers} golden feather${G.feathers === 1 ? '' : 's'}${next ? ` · ${thing(next).icon} ${thing(next).name} at ${next.at}` : ' · everything is unlocked!'}${G.best ? ` · best: ${G.best > LAST ? 'the top!' : `island ${G.best}`}` : ''}`;
+}
+function syncBirds() { if (ready) view.setRoster(G.me || G.tv ? G.roster : [{ id: PREVIEW, name: '', color }]); }
+
+// ------------------------------------------------------------------ screens
+let guide = false;
+function screens() {
+  const inGame = !!G.me || G.tv, play = ['play', 'intro', 'clear'].includes(G.phase);
+  $('join').hidden = inGame;
+  $('lobby').hidden = !inGame || G.phase !== 'lobby';
+  $('vote').hidden = !inGame || G.phase !== 'vote' || !G.vote;
+  $('over').hidden = !inGame || G.phase !== 'over' || G.ending;
+  $('hud').hidden = !inGame || !(play || G.ending);
+  $('guide').hidden = !guide; $('giveup').hidden = !G.me || G.phase === 'lobby' || G.phase === 'over';
+  document.body.classList.toggle('tv', G.tv && !G.me);
+  $('tvOff').hidden = !G.tv;
+  $('birdBtn').textContent = G.bird ? 'On' : 'Off'; $('birdBtn').setAttribute('aria-checked', G.bird);
+  if (!G.bird) hideBird();
+  ctl.setEnabled(!!G.me && play && !guide);
+  playMusic(inGame && (play || G.phase === 'vote'), G.type === 'boss' && G.phase === 'play');
+  drawColors(); syncBirds();
+  if (G.phase === 'lobby') drawLobby();
+  if (G.vote) drawVote();
+  if (G.phase === 'over' && G.over) drawOver();
+  drawSkill();
+}
+const TITLES = { perk: 'Choose a power for your bird', egg: 'Vote: a power for the egg', path: 'Vote: where do we go next?', gift: 'A warm spring! Vote for one gift', market: 'Market! Tick what the flock should buy' };
+let lastVote = '';
+function drawVote() {
+  const v = G.vote, mine = v.picks.find(([id]) => id === G.me)?.[1], perk = v.kind === 'perk', market = v.kind === 'market', watch = !G.me;
+  const key = JSON.stringify([v, G.me, G.seeds, G.roster.length]);
+  if (key === lastVote) return;
+  const fresh = !lastVote || JSON.parse(lastVote)[0].kind !== v.kind || JSON.stringify(JSON.parse(lastVote)[0].offers) !== JSON.stringify(v.offers); lastVote = key;
+  $('voteT').textContent = TITLES[v.kind];
+  const path = v.kind === 'path';
+  $('climb').hidden = !path;
+  if (path) $('climb').replaceChildren(...Array.from({ length: LAST }, (_, i) => el('li', i < G.trail.length ? 'done' : i === G.trail.length ? 'next' : '', G.trail[i] ? ISLANDS[G.trail[i]].icon : i + 1 === 4 ? '🦝' : i + 1 === LAST ? '🦅' : i + 1)));
+  const options = perk ? (watch ? [] : v.offers?.[G.me] || []) : v.options;
+  const of = { perk: PERKS, egg: EGG_POWERS, path: ISLANDS, gift: GIFTS, market: GOODS }[v.kind];
+  const cards = options.map((k, i) => {
+    const d = of[k], b = el('button', perk ? `rare${d.rare}` : ''), has = market ? (mine || []).includes(k) : mine === k, owned = perk ? me()?.perks[k] : G.powers[k];
+    b.type = 'button'; b.setAttribute('aria-pressed', has); if (fresh) b.style.animationDelay = `${i * 0.07}s`; else b.style.animation = 'none';
+    b.append(el('span', 'ic', d.icon), el('strong', '', d.name), el('p', '', d.text));
+    if (perk) b.append(el('small', '', RARITY[d.rare] + (owned ? ` · you have ${owned}` : '')));
+    if (v.kind === 'egg') b.append(el('small', '', d.element ? `Hatches into: ${HATCHLINGS[k].name}` : owned ? `Now ${owned}` : ' '));
+    if (path) b.append(el('small', 'gain', `🎁 ${d.reward}`));
+    if (market) { b.append(el('small', 'gain', v.bought.includes(k) ? '✅ Bought!' : `🌻 ${d.price} seeds`)); b.classList.toggle('poor', G.seeds < d.price && !v.bought.includes(k)); }
+    if (!perk) b.append(box('span', 'who', ...v.picks.filter(([, p]) => (market ? p.includes(k) : p === k)).map(([id]) => dot(who(id)?.color ?? 7))));
+    b.disabled = watch || v.done || (perk && !!mine) || v.bought.includes(k);
+    if (v.winner || (perk && mine)) b.classList.add((v.winner || mine) === k ? 'won' : 'lost');
+    b.onclick = () => { sfx.pick(); buzz(12); net.send({ t: 'pick', v: k }); };
+    return b;
+  });
+  $('choices').replaceChildren(...cards); $('choices').hidden = !cards.length;
+  const people = G.roster.filter((p) => !p.bot && p.online), waiting = people.filter((p) => { const x = v.picks.find(([id]) => id === p.id)?.[1]; return market ? !x?.includes('done') : !x; });
+  const foot = [];
+  if (market) { foot.push(el('span', '', `🌻 ${G.seeds} seeds. ${G.roster.filter((p) => !p.bot && p.online).length > 1 ? 'More than half of you must agree.' : ''}`)); if (!watch) { const b = el('button', 'big', (mine || []).includes('done') ? 'Waiting…' : 'Done'); b.onclick = () => net.send({ t: 'pick', v: 'done' }); foot.push(b); } }
+  else if (perk && !watch) { const own = Object.entries(me()?.perks || {}); foot.push(el('span', '', own.length ? `Your powers: ${own.map(([k, n]) => PERKS[k].icon + (n > 1 ? `×${n}` : '')).join('  ')}` : 'Your first power!')); }
+  if (!v.done && waiting.length && (watch || mine)) foot.push(box('span', '', 'Waiting for ', ...waiting.flatMap((p, i) => [i ? ', ' : '', p.name])));
+  $('voteFoot').replaceChildren(...foot);
+}
+function drawOver() {
+  const o = G.over, chick = o.hatch && HATCHLINGS[o.hatch], where = `island ${o.stage} of ${LAST}`;
+  $('overT').textContent = o.won ? `🎉 You made it! ${chick.icon}` : o.why === 'egg' ? '🍳 The egg broke!' : o.why === 'quit' ? 'Run over' : '👻 The whole flock is down!';
+  $('overText').textContent = `${o.won ? `A ${chick.name} lives at the top now.` : `You got to ${where}.`} ${Math.floor(o.time / 60)} min ${o.time % 60} s · 🪶 +${o.earned} golden feather${o.earned === 1 ? '' : 's'} (${o.feathers} in all)`;
+  $('birds').replaceChildren(...o.birds.map((b) => { const li = el('li', b.id === G.me ? 'me' : ''); li.append(dot(b.color), el('span', '', b.name), el('small', '', b.title ? `${b.title}: ${b.text}` : `${b.kos} ${b.kos === 1 ? 'enemy' : 'enemies'} beaten`)); return li; }));
+  const next = UNLOCKS.find((u) => u.at > o.feathers);
+  $('opened').replaceChildren(...o.opened.map((u) => el('div', '', `🔓 New ${{ role: 'role', perk: 'bird power', egg: 'egg power' }[u.kind]}: ${thing(u).icon} ${thing(u).name}`)), ...(next ? [el('p', '', `Next: ${thing(next).icon} ${thing(next).name}, ${next.at - o.feathers} more feather${next.at - o.feathers === 1 ? '' : 's'}`)] : []));
+}
+
+// the guide: the same tables as docs/EGG_RUN.md
+let tab = 'roles';
+for (const t of TABLES) { const b = el('button', '', t.tab); b.setAttribute('role', 'tab'); b.dataset.k = t.id; b.onclick = () => { tab = t.id; drawGuide(); $('pages').scrollTop = 0; }; $('tabs').append(b); }
+function drawGuide() {
+  const t = TABLES.find((x) => x.id === tab);
+  for (const b of $('tabs').children) { b.setAttribute('aria-selected', b.dataset.k === tab); if (b.dataset.k === tab) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  const rows = t.rows.map(([icon, name, rest, at]) => { const tr = el('tr', at > G.feathers ? 'shut' : ''), td = box('td', '', el('i', '', icon), name); if (at > G.feathers) td.append(el('em', '', `🔒 opens at ${at} feathers`)); tr.append(td, ...rest.map((x, i) => { const c = el('td', '', x); c.dataset.h = t.head[i + 1]; return c; })); return tr; });
+  const head = el('thead'), tr = el('tr'); tr.append(...t.head.map((h) => el('th', '', h))); head.append(tr);
+  const body = el('tbody'); body.append(...rows);
+  $('pages').replaceChildren(...(t.note ? [el('p', '', t.note)] : []), box('table', '', head, body));
+}
+const openGuide = (v) => { guide = v; if (v) drawGuide(); screens(); };
+for (const b of document.querySelectorAll('.guideBtn')) b.onclick = () => openGuide(true);
+$('guideX').onclick = () => openGuide(false);
+$('giveup').onclick = () => { net.send({ t: 'giveup' }); openGuide(false); };
+
+let bannerT, toastT;
+function banner(text, ms = 1000, small) {
+  const s = el('span', '', text);
+  if (small) s.append(el('small', '', small));
+  s.style.animationDuration = `${ms}ms`;
+  $('banner').replaceChildren(s); clearTimeout(bannerT); bannerT = setTimeout(() => $('banner').replaceChildren(), ms);
+}
+function toast(text, ms = 2200) { $('toast').replaceChildren(el('span', '', text)); clearTimeout(toastT); toastT = setTimeout(() => $('toast').replaceChildren(), ms); }
+/** Words and numbers that pop out of something. */
+function float(at, text, cls = '') {
+  if (!at || (!G.me && !G.tv) || $('hud').hidden || $('floats').children.length > 14) return;
+  const p = view.project(at.x, Math.max(0, at.y || 0) + 1.9, at.z), f = el('b', cls, text);
+  f.style.left = `${p.x}px`; f.style.top = `${p.y}px`; $('floats').append(f); setTimeout(() => f.remove(), 1300);
+}
+async function goFull() {
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* a nicety: the game also works windowed and in portrait */ }
+}
+$('joinForm').onsubmit = (e) => {
+  e.preventDefault(); $('name').blur(); unlock();
+  if (touch && !document.fullscreenElement) goFull();
+  const name = $('name').value.trim() || 'Birdie';
+  localStorage.setItem('name' + SEAT, name); localStorage.setItem('color' + SEAT, color); sessionStorage.setItem('joined' + SEAT, '1');
+  net.join({ name, color, role: localStorage.getItem('role' + SEAT) || 'guardian' });
+};
+$('tvBtn').onclick = () => { G.tv = true; screens(); tellDevice(); };
+$('tvOff').onclick = () => { G.tv = false; screens(); tellDevice(); };
+$('start').onclick = () => { if (touch && !document.fullscreenElement) goFull(); net.send({ t: 'start' }); };
+$('again').onclick = () => net.send({ t: 'lobby' });
+$('birdBtn').onclick = () => net.send({ t: 'bird', v: !G.bird });
+const helpers = (d) => net.send({ t: 'helpers', n: G.roster.filter((p) => p.bot).length + d });
+$('more').onclick = () => helpers(1); $('less').onclick = () => helpers(-1);
+$('mute').onclick = () => { $('mute').classList.toggle('off', toggleMute()); if (isMuted()) hush(); tellDevice(); };
+$('mute').classList.toggle('off', isMuted());
+$('fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : goFull());
+$('skill').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); skill(); });
+addEventListener('keydown', (e) => { if (e.target.tagName !== 'INPUT' && !e.repeat && ['KeyE', 'KeyQ', 'Enter'].includes(e.code)) skill(); if (e.code === 'Escape' && guide) openGuide(false); });
+function skill() { if (!ctl.enabled || L.ghost) return; L.skillBuf = 0.3; $('skill').classList.add('hit'); setTimeout(() => $('skill').classList.remove('hit'), 90); if (L.cd > 0.3 && G.phase === 'play') buzz(6); }
+
+/** Lets the server pick which single device speaks for The Bird. */
+let told = '';
+function tellDevice(again) { const m = { t: 'dev', tv: G.tv && !G.me, talk: canTalk() }, key = JSON.stringify(m); if (key === told && !again) return; told = key; net.send(m); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); tellDevice(); });
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => tellDevice());
+addEventListener('pointerup', () => setTimeout(tellDevice, 50));
+document.body.classList.toggle('keys', !touch);
+addEventListener('pointerdown', unlock, { capture: true });
+addEventListener('click', () => { if (!$('hud').hidden) playMusic(true, G.type === 'boss' && G.phase === 'play'); });
+fetch('/api/info').then((r) => r.json()).then((i) => { $('url').textContent = i.url.replace('http://', ''); }).catch(() => {});
+history.pushState(null, ''); addEventListener('popstate', () => history.pushState(null, '')); // Android's "back" swipe must not leave the game
+const keepAwake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); };
+document.addEventListener('visibilitychange', keepAwake); keepAwake();
+
+// ------------------------------------------------------------------ network
+const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; if (!ok) { G.snaps = []; G.off = null; setVoice(false); } else tellDevice(true); });
+if (sessionStorage.getItem('joined' + SEAT) && !G.tv) net.join({ name: localStorage.getItem('name' + SEAT) || 'Birdie', color, role: localStorage.getItem('role' + SEAT) || 'guardian' });
+
+function onMessage(m) {
+  if (m.t === 's') onSnap(m);
+  else if (m.t === 'ev') { if (ready) m.e.forEach(onEvent); }
+  else if (m.t === 'full') {
+    if (!ready) { pending = m; G.roster = m.roster; G.feathers = m.feathers; G.phase = m.phase; screens(); return; }
+    const was = G.phase, newWorld = JSON.stringify(m.world) !== JSON.stringify(G.world);
+    Object.assign(G, { roster: m.roster, stage: m.stage, type: m.type, trail: m.trail, level: m.level, bird: m.bird, feathers: m.feathers, seeds: m.seeds, powers: m.powers, vote: m.vote, over: m.over, hatched: m.hatched, best: m.best, found: m.found });
+    if (newWorld) { G.world = m.world; G.snaps = G.snaps.slice(-1); view.setWorld(m.world, m.stage); for (const c of m.loot) view.addLoot(c); L.adopt = true; L.hist.clear(); if (m.hatched) view.setHatchling(m.hatched); }
+    G.world.goalOpen = m.world.goalOpen;
+    view.setPowers(m.powers, element(m.powers));
+    if (was !== m.phase) setPhase(m.phase, was); else G.phase = m.phase;
+    if (G.me && !me()) { G.me = 0; if (net.profile) net.join(net.profile); } // dropped while asleep: hop back in
+    if (!G.vote) lastVote = '';
+    screens();
+  } else if (m.t === 'you') { G.me = m.id; G.tv = false; L.adopt = true; L.hist.clear(); screens(); tellDevice(true); }
+  else if (m.t === 'voice') setVoice(m.on);
+  else if (m.t === 'full-house') { net.profile = null; sessionStorage.removeItem('joined' + SEAT); banner('The flock is full', 2500); }
+}
+const element = (p) => Object.keys(p).filter((k) => EGG_POWERS[k].element).sort((a, b) => p[b] - p[a])[0] || 'none';
+const RULES_FOR = { trail: 'Carry the egg to the nest', guard: 'Keep the egg in the nest', danger: 'Beat the champion, then bring the egg home', boss: 'Beat the boss, protect the egg' };
+let overT;
+function setPhase(phase, was) {
+  const loud = !!G.me || G.tv;
+  G.phase = phase; L.adopt = true; G.ending = false; clearTimeout(overT);
+  if (phase === 'intro') {
+    G.egg = null; $('floats').replaceChildren(); G.youT = performance.now() + 4200; view.egg.visible = true; view.fried.visible = false;
+    const b = G.type === 'boss' && BOSSES[G.stage === LAST ? 'stormclaw' : 'baron'], d = ISLANDS[G.type];
+    if (loud) { banner(b ? `${b.icon} ${b.name}` : `${d.icon} ${d.name}`, 2900, b ? b.does : `Island ${G.stage} of ${LAST} · ${d.text}`); sfx.crown(); }
+  }
+  if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, Space to dash or throw, E for your skill', 4500); else if (G.stage === 1 && G.me) toast('Walk into the egg to pick it up', 3500); }
+  if (phase === 'clear') view.loot.clear(); // it all went into the purse
+  if (phase === 'clear' && loud) { banner('Egg delivered!', 2400, `Island ${G.stage} of ${LAST} done`); sfx.win(); buzz([40, 40, 80]); view.confetti(G.egg || { x: 0, z: 0 }); }
+  if (phase === 'over' && was !== 'lobby') {
+    G.ending = true;
+    const o = G.over;
+    if (o.won) { if (loud) sfx.hatch(); } else if (o.why === 'egg') { view.breakEgg(G.egg || { x: 0, z: 0 }); if (loud) { sfx.smash(); buzz([200, 80, 200]); } } else if (loud) sfx.down();
+    if (loud) banner(o.won ? 'Home at last!' : o.why === 'egg' ? 'Oh no, the egg!' : o.why === 'quit' ? 'Run over' : 'The flock is down!', 2200);
+    overT = setTimeout(() => { G.ending = false; screens(); if (o.won) view.confetti(G.egg || { x: 0, z: 0 }); if (loud && o.opened.length) sfx.lucky(); }, 2300);
+  }
+}
+function onSnap(m) {
+  const d = m.time - performance.now() / 1000;
+  if (G.off === null || Math.abs(d - G.off) > 0.4) G.off = d; else G.off += (d - G.off) * (d > G.off ? 0.2 : 0.02); // lean towards the fastest packets, ignore Wi-Fi hiccups
+  m.pm = new Map(m.ps.map((p) => [p[0], p])); m.em = new Map(m.es.map((e) => [e[0], e]));
+  G.snaps.push(m); if (G.snaps.length > 30) G.snaps.shift();
+  const e = m.egg, hatch = e[6] === 'h';
+  G.seeds = m.seeds;
+  if (m.me) reconcile(m.me);
+  const mine = m.pm.get(G.me);
+  if (mine) { L.safe = !!(mine[5] & 8); L.ghost = !!(mine[5] & 32); L.hearts = mine[6]; }
+  drawHud(m, e, hatch);
+}
+/** Compare the server's position for an input with what we predicted for that same input. */
+function reconcile({ ack, b, tn, cd, hot, angry }) {
+  [L.tune.SPEED, L.tune.ACCEL, L.tune.DASH_SPEED, L.tune.DASH_CD, L.tune.charges] = tn; L.tune.carry = !!tn[5]; L.tune.guard = !!tn[6]; L.tune.wx = tn[7]; L.tune.wz = tn[8];
+  if (L.cd > 0 && cd <= 0 && G.phase === 'play' && !L.ghost) { sfx.ready(); $('skill').classList.remove('ready'); void $('skill').offsetWidth; $('skill').classList.add('ready'); }
+  L.cd = cd; L.hot = hot; L.angry = angry;
+  const oldX = L.body.x + L.ex, oldZ = L.body.z + L.ez, s = L.body, h = L.hist.get(ack);
+  const snap = () => {
+    const [x, y, z, vx, vy, vz, hd, gr, dashT, ch, stunT, launchT, dead] = b;
+    Object.assign(s, { x, y, z, vx, vy, vz, h: hd, grounded: !!gr, dashT, ch, stunT, launchT, dead: !!dead });
+    for (const [seq, q] of L.hist) { // that state is a round trip old: replay what the thumbs have done since
+      if (seq <= ack) { L.hist.delete(seq); continue; }
+      if (G.phase === 'play') stepBody(s, q.input, STEP, G.world, L.tune);
+      Object.assign(q, { x: s.x, y: s.y, z: s.z });
+    }
+    Object.assign(L.prev, { x: s.x, y: s.y, z: s.z });
+    const dx = oldX - s.x, dz = oldZ - s.z, near = Math.hypot(dx, dz) < 4;
+    L.ex = near ? dx : 0; L.ez = near ? dz : 0; // glide there visually rather than jump
+    L.adopt = false;
+  };
+  if (!G.world) return;
+  if (L.adopt || !!b[12] !== s.dead) return snap();
+  if (!h) return;
+  const ex = b[0] - h.x, ez = b[2] - h.z, e = Math.hypot(ex, ez);
+  if (e > 2 || Math.abs(b[1] - h.y) > 2.5) return snap();
+  const k = e > 0.6 ? 0.25 : 0.1, dx = ex * k, dz = ez * k;
+  s.x += dx; s.z += dz; L.prev.x += dx; L.prev.z += dz; L.ex -= dx; L.ez -= dz;
+  for (const q of L.hist.values()) { q.x += dx; q.z += dz; }
+}
+
+// ------------------------------------------------------------------ heads-up display
+let hudKey = '', lastLeft = null;
+function drawHud(m, e, hatch) {
+  if (!G.me && !G.tv) return;
+  if (m.phase === 'vote') {
+    const s = Math.ceil(m.left); if (s !== lastLeft) { $('voteLeft').textContent = s; $('voteLeft').classList.toggle('hot', s <= 5); if (s > 0 && s <= 5 && !G.vote?.done) sfx.beep(false); } lastLeft = s;
+    return;
+  }
+  if ($('hud').hidden || !G.world) return;
+  const k = e[4] / e[5];
+  $('eggbar').firstChild.textContent = hatch ? HATCHLINGS[G.hatched || 'none'].icon : '🥚';
+  $('eggbar').querySelector('u').style.width = `${hatch ? 100 : Math.max(0, k * 100)}%`; $('eggbar').lastChild.textContent = hatch ? 'Hatched!' : Math.max(0, Math.ceil(e[4]));
+  $('eggbar').classList.toggle('low', !hatch && k <= 0.3); $('eggbar').classList.toggle('mirror', !hatch && e[7] === 1);
+  const bb = $('bossbar'); bb.hidden = !m.boss;
+  if (m.boss) { bb.firstChild.textContent = BOSSES[G.stage === LAST ? 'stormclaw' : 'baron'].name; bb.querySelector('u').style.width = `${m.boss * 100}%`; }
+  const text = m.phase !== 'play' ? RULES_FOR[G.type] ?? '' : e[6] === 't' ? '🚨 Stolen! Get the egg back!' : G.type === 'guard' ? (G.inNest === false ? 'Put the egg back in the nest!' : `Hold on: ${Math.max(0, Math.ceil(40 * (1 - m.prog)))} s`) : G.type === 'boss' ? (hatch ? 'All together now!' : 'Beat the boss, protect the egg') : G.type === 'danger' && !m.prog ? '💀 Beat the champion to open the nest' : `Nest: ${Math.max(0, G.world.platforms.length - 1 - nodeAt(G.world, e[1], e[3]))} islands to go`;
+  if ($('goal').textContent !== text) $('goal').textContent = text.replace('Nest: 0 islands to go', 'Into the nest!').replace(' 1 islands', ' 1 island');
+  $('goal').hidden = !text; $('seeds').textContent = `🌻 ${m.seeds}`;
+  const key = JSON.stringify([m.ps.map((p) => [p[0], p[5] & 32, p[6], p[7]]), e[0], G.roster.length, G.me]);
+  if (key === hudKey) return;
+  hudKey = key;
+  $('flock').replaceChildren(...[...m.ps].sort((a, b) => (b[0] === G.me) - (a[0] === G.me)).filter((p) => who(p[0])).map((p) => {
+    const w = who(p[0]), ghost = p[5] & 32, li = el('li', `${p[0] === G.me ? 'me' : ''} ${ghost ? 'ghost' : ''} ${e[0] === p[0] ? 'holds' : ''}`), hp = el('span', 'hp');
+    if (ghost) hp.textContent = `👻 ${Math.round(p[7] * 100)}%`;
+    else if (w.max > 7 || (p[0] !== G.me && (innerWidth < 620 || m.ps.length > 4))) hp.textContent = `❤️ ${Math.ceil(p[6])}/${w.max}`;
+    else { hp.textContent = '❤️'.repeat(Math.max(0, Math.ceil(p[6]))); hp.append(el('i', '', '❤️'.repeat(Math.max(0, w.max - Math.ceil(p[6]))))); }
+    li.append(dot(w.color), el('span', '', (w.online ? '' : '💤 ') + w.name + (e[0] === p[0] ? ' 🥚' : '')), hp);
+    return li;
+  }));
+}
+function drawSkill() { const r = ROLES[me()?.role]; if (!r) return; $('skill').firstChild.textContent = r.icon; $('skill').lastChild.textContent = r.skill; $('skill').setAttribute('aria-label', r.skill); }
+function drawButtons() {
+  const hold = holding(), btn = $('dash').classList, b = L.body, label = L.ghost ? 'BOO' : hold ? 'THROW' : 'DASH', waiting = !hold && b.ch < 0.999;
+  const t = $('dash').firstChild; if (t.textContent !== label) { t.textContent = label; $('dash').lastChild.textContent = hold ? 'Tap to throw' : 'Tap to dash'; if (hold) document.body.classList.remove('dashed'); }
+  btn.toggle('throw', hold); btn.toggle('hot', hold && L.hot > 0.35); $('dash').style.setProperty('--hot-p', Math.min(1, L.hot));
+  $('dash').style.setProperty('--p', hold ? 1 : Math.min(1, b.ch));
+  if (btn.contains('wait') && !waiting && G.phase === 'play' && !hold) { sfx.ready(); btn.remove('ready'); void $('dash').offsetWidth; btn.add('ready'); }
+  btn.toggle('wait', waiting);
+  const cd = ROLES[me()?.role]?.cd * 0.75 ** (me()?.perks.skill || 0) || 1;
+  $('skill').style.setProperty('--p', 1 - Math.min(1, L.cd / cd)); $('skill').classList.toggle('wait', L.cd > 0);
+  document.body.classList.toggle('ghosted', L.ghost && !!G.me);
+}
+
+// ------------------------------------------------------------------ events
+const flash = () => { $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on'); };
+let hurtSum = 0, hurtT = 0;
+function onEvent(e) {
+  const mine = !!G.me && e.id === G.me, byMe = !!G.me && e.by === G.me, loud = !!G.me || G.tv, b = view.birds.get(e.id), f = view.foes.get(e.id), name = (id) => (id === G.me ? 'You' : who(id)?.name ?? 'Someone');
+  const egg = view.egg.position, own = view.birds.get(G.me), near = (x, z, r = 16) => loud && (G.tv || !own || Math.hypot(x - own.x, z - own.z) < r);
+  switch (e.k) {
+    case 'say': if (loud && G.bird) say(e); break;
+    case 'dash': if (!mine && b) { view.dash(e.id, false); if (near(b.x, b.z, 12)) sfx.dash(0.2); } break;
+    case 'bounce': if (b) view.burst(b.x, 1, b.z, '#c9a6ff', 6, 4); view.squash(e.id, -6); break;
+    case 'pad': if (b) view.burst(b.x, 0.3, b.z, '#ffd45c', 10, 3, 6); view.squash(e.id, 5); break;
+    case 'throw': view.squash(e.id, 4); if (near(egg.x, egg.z)) sfx.throw(); if (mine) { buzz(18); document.body.classList.add('dashed'); } if (e.to === G.me && G.me) toast('Catch!', 900); break;
+    case 'catch':
+      view.squish = 0.78; view.squash(e.id, -6);
+      if (near(egg.x, egg.z)) sfx.catch(mine);
+      if (e.from && b) { float(b, mine ? 'Caught it!' : 'Catch!', 'good'); view.burst(b.x, 2, b.z, '#ffd02e', 10, 4, 4); }
+      if (mine) { buzz([20, 20, 30]); L.adopt = true; if (!G.knows) { G.knows = true; toast(G.type === 'guard' ? 'Take it to the nest in the middle' : 'You have the egg! Carry it, or throw it to a friend', 3500); } }
+      break;
+    case 'pop': view.squish = 0.8; break;
+    case 'land': view.squish = 0.72; view.burst(egg.x, 0.2, egg.z, '#ffffff', 8, 3, 2); break;
+    case 'boing': view.squish = 0.55; view.ringAt(e.x, e.z, '#ff8fd0', 2.2); if (near(e.x, e.z)) sfx.boing(); break;
+    case 'crack': {
+      view.squish = 0.85; view.burst(egg.x, egg.y + 1, egg.z, '#ffffff', 5, 4, 3);
+      const t = performance.now(); hurtSum = t - hurtT < 500 ? hurtSum + e.n : e.n; if (t - hurtT > 260) { float(egg, `−${hurtSum}`, 'bad'); hurtT = t; hurtSum = 0; }
+      $('eggbar').classList.remove('hit'); void $('eggbar').offsetWidth; $('eggbar').classList.add('hit');
+      if (loud) sfx.crack(e.n > 3); if (holding()) buzz(40); if (e.low && loud) toast('The egg is nearly broken!', 2400);
+      break;
+    }
+    case 'heal': if (loud && e.n >= 4) { sfx.heal(); float(egg, `+${e.n}`, 'good'); view.burst(egg.x, 1, egg.z, '#8fe36b', 14, 3, 5); } break;
+    case 'mirror': view.ringAt(egg.x, egg.z, '#d9e6ff', 2); float(egg, 'Blocked!'); if (loud) sfx.clink(); break;
+    case 'blocked': view.burst(e.x, 1, e.z, '#bff4ff', 6, 4); if (near(e.x, e.z)) sfx.clink(); break;
+    case 'cloud': if (loud) { sfx.fall(); toast(G.powers.bouncy ? 'Boing! The cloud brings it back' : 'A cloud saved the egg, but that hurt', 2600); } break;
+    case 'steal': view.thief = e.id; if (loud) { sfx.steal(); banner('Stop, thief!', 1300); buzz([30, 30, 30, 30, 30]); } break;
+    case 'hit': {
+      if (!f) break;
+      const col = e.n >= 4 ? '#ff8a1f' : '#ffe27a'; view.burst(f.x, f.y + 0.9, f.z, '#ffffff', byMe ? 8 : 4, 7, 5, 1.2); view.burst(f.x, f.y + 0.9, f.z, col, byMe ? 9 : 4, 6, 5, 1.2);
+      if (byMe && own) { view.impact(own, f, '#ffe27a', e.n >= 3); buzz(22); view.shake = Math.max(view.shake, 0.3); sfx.bonk(true); if (e.n >= 1) float({ x: f.x, y: f.y + f.tall * 0.4, z: f.z }, String(e.n), e.n >= 4 ? 'good huge' : ''); } else if (near(f.x, f.z, 12)) sfx.bonk(false);
+      break;
+    }
+    case 'thud': if (mine) L.adopt = true; break;
+    case 'clink': if (f && near(f.x, f.z)) sfx.clink(); if (e.by === G.me) { float(f, 'Spiky!', 'bad'); L.adopt = true; } break;
+    case 'spook': if (f) { view.burst(f.x, 1, f.z, '#cfe6ff', 8, 4); float(f, 'Boo!'); } break;
+    case 'ko': {
+      const big = !!BOSSES[e.type]; view.burst(e.x, 0.8, e.z, '#ffffff', big ? 50 : 14, big ? 9 : 5, 6, 1.6); view.burst(e.x, 0.8, e.z, '#ffd02e', big ? 40 : 6, 5, 7);
+      if (big) { view.shake = 1.2; if (loud) sfx.geyser(); } if (near(e.x, e.z)) sfx.ko(big); if (e.edge && e.by && loud) float({ x: e.x, z: e.z }, 'Whee!', 'good'); if (view.thief === e.id) view.thief = 0;
+      break;
+    }
+    case 'ouch': view.squash(e.id, -9); if (b) { view.burst(b.x, 1, b.z, '#ff6f7f', 12, 5, 5); if (mine) { L.adopt = true; view.shake = 0.9; flash(); buzz([40, 30, 70]); sfx.bonk(true); float(b, '−1 ❤️', 'bad'); } } break;
+    case 'hot': if (b) { view.burst(b.x, 1.5, b.z, '#ff6a3c', 16, 4, 6); float(b, 'Hot hot hot!', 'bad'); } if (mine) { flash(); buzz(90); toast('Too hot! Throw it to somebody', 2200); } break;
+    case 'down': if (b) view.burst(b.x, 1, b.z, '#dff1ff', 26, 4, 7, 1.6); if (loud) { sfx.down(); if (mine || !G.bird) toast(mine ? 'You are a ghost chick! Stay in the circle round the egg to come back' : `${name(e.id)} is a ghost chick: keep the egg near`, 4200); } if (mine) { buzz([80, 50, 160]); L.adopt = true; } break;
+    case 'revive': case 'phoenix': if (b) { view.ringAt(b.x, b.z, e.k === 'phoenix' ? '#ff8a1f' : '#8fe36b', 3); float(b, e.k === 'phoenix' ? 'Phoenix!' : 'Back!', 'good huge'); } if (loud) sfx.back(); if (mine) { $('toast').replaceChildren(); buzz([20, 30, 60]); L.adopt = true; } break;
+    case 'fall': if (mine) { sfx.fall(); buzz([20, 40, 90]); L.adopt = true; toast('Whoops!', 900); } break;
+    case 'back': if (mine) { L.adopt = true; G.youT = performance.now() + 1200; } break;
+    case 'skill': {
+      const r = ROLES[e.role]; view.ringAt(e.x, e.z, { guardian: '#bff4ff', mender: '#8fe36b', stomper: '#ff8a1f', scout: '#ffffff', catcher: '#ffd02e', singer: '#c9b3ff' }[e.role], e.role === 'stomper' ? 3.6 : 2.4);
+      if (e.role === 'stomper') view.shake = Math.max(view.shake, near(e.x, e.z, 8) ? 0.6 : 0); if (near(e.x, e.z, 20)) sfx[SKILL_SOUND[e.role]](); float(b, `${r.icon} ${r.skill}`, 'good'); if (mine) buzz(45);
+      break;
+    }
+    case 'zone': view.addZone(e); break;
+    case 'lob': view.lob(e); break;
+    case 'bolt': view.bolt(e.x, e.z); if (near(e.x, e.z, 20)) sfx.bolt(); break;
+    case 'zap': view.bolt(e.x, e.z, e.x2, e.z2); break;
+    case 'boom': view.boom(e.x, e.z, e.r); if (near(e.x, e.z, 20)) sfx.boom(); break;
+    case 'thump': view.ringAt(e.x, e.z, '#a8704a', 2); if (near(e.x, e.z)) { sfx.stomp(); view.shake = Math.max(view.shake, 0.35); } break;
+    case 'feather': view.burst(e.x, 0.3, e.z, '#ffffff', 8, 4, 4); break;
+    case 'gust': if (loud) { sfx.gust(); toast('Hold on, the wind is pushing!', 2200); } break;
+    case 'whistle': if (loud) sfx.squawk(); break;
+    case 'champion': if (loud) { banner('A champion!', 1700, 'Beat it to open the nest'); sfx.rumble(); } break;
+    case 'open': G.world.goalOpen = true; if (loud) { banner('The nest is open!', 1600); sfx.crown(); } break;
+    case 'nest': G.inNest = e.in; break;
+    case 'hatch': G.hatched = e.kind; view.setHatchling(e.kind); view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.shake = 1; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} ${HATCHLINGS[e.kind].name}!`, 2800, HATCHLINGS[e.kind].text); buzz([60, 40, 60, 40, 120]); } break;
+    case 'peck': view.ringAt(e.x, e.z, { ember: '#ff6a3c', frost: '#9fe6ff', thunder: '#ffe14d', bouncy: '#ff8fd0', golden: '#ffc928', mossy: '#8fd45f' }[e.kind] || '#ffffff', 2.4); if (e.kind === 'thunder') view.bolt(e.x, e.z); if (near(e.x, e.z)) sfx.ko(false); break;
+    case 'bloom': for (const q of view.birds.values()) view.burst(q.x, 1, q.z, '#8fe36b', 6, 2, 4); if (loud) sfx.heal(); break;
+    case 'c+': view.addLoot(e.c); break;
+    case 'c-': view.takeLoot(e.c, e.id); if (mine) { if (e.v) sfx.seed(); else { sfx.berry(); float(b, '+1 ❤️', 'good'); } buzz(8); } break;
+    case 'bought': if (loud) { sfx.crown(); } break;
+    case 'eggpower': if (loud) sfx.lucky(); break;
+    case 'quit': toast(`Give up? ${e.n} of ${e.of} say yes`, 3000); break;
+  }
+}
+
+// ------------------------------------------------------------------ loop
+const states = new Map(), foes = new Map(), orbits = new Map();
+/** Everything that is not our own bird: blend between the two snapshots around "now minus DELAY". */
+function sample(now) {
+  states.clear(); foes.clear(); orbits.clear();
+  const s = G.snaps;
+  if (!s.length) return null;
+  const t = now + G.off - DELAY, last = s.at(-1);
+  let i = s.length - 1;
+  while (i > 0 && s[i - 1].time > t) i--;
+  const b = s[i], a = s[i - 1] || b, k = a === b ? 1 : Math.max(0, Math.min(1, (t - a.time) / (b.time - a.time || 1)));
+  const mix = (A, B, o) => { const f = Math.hypot(A[o] - B[o], A[o + 2] - B[o + 2]) > 3.5 ? 1 : k; return { x: A[o] + (B[o] - A[o]) * f, y: A[o + 1] + (B[o + 1] - A[o + 1]) * f, z: A[o + 2] + (B[o + 2] - A[o + 2]) * f }; };
+  for (const q of last.ps) { const B = b.pm.get(q[0]) || q, A = a.pm.get(q[0]) || B; states.set(q[0], { ...mix(A, B, 1), h: B[4], flags: B[5], score: 0 }); const n = who(q[0])?.perks.orbit; if (n && !(B[5] & 33)) orbits.set(q[0], { n, a: A[8] + (B[8] - A[8]) * k }); }
+  for (const B of b.es) { const A = a.em.get(B[0]) || B; foes.set(B[0], { type: B[1], ...mix(A, B, 2), h: B[5], flags: B[6], hp: B[7], affix: B[8] || null }); }
+  const A = a.egg, B = b.egg, e = { ...mix(A, B, 1), holder: last.egg[0], hp: B[6] === 'h' ? B[7] : last.egg[4], max: B[5], state: B[6] };
+  return { egg: e, foes, orbits, hatched: B[6] === 'h', ghosts: last.ps.some((p) => p[5] & 32), reviveR: REVIVE_R + (G.powers.cosy || 0) * 1.5, goalOpen: G.phase === 'play' && G.world?.goalOpen && G.type !== 'guard', shields: last.bs, wind: last.wind || null };
+}
+let moved = 0;
+/** Our bird: run the same physics as the server, right now. */
+function predict(dt) {
+  const b = L.body;
+  L.acc = Math.min(L.acc + dt, 0.2);
+  while (L.acc >= STEP) {
+    L.acc -= STEP;
+    ctl.dashBuf = Math.max(0, ctl.dashBuf - STEP); L.skillBuf = Math.max(0, L.skillBuf - STEP);
+    const x = Math.round(ctl.x * 100) / 100, z = Math.round(ctl.z * 100) / 100, play = G.phase === 'play', hold = holding() || L.tune.carry;
+    const free = play && b.grounded && b.stunT <= 0 && b.launchT <= 0 && !b.dead, act = ctl.dashBuf > 0 && free && (hold || (b.ch >= 0.999 && b.dashT <= 0)), dash = act && !hold, use = L.skillBuf > 0 && L.cd <= 0.05 && play;
+    if (act) { ctl.dashBuf = 0; document.body.classList.add('dashed'); }
+    if (use) L.skillBuf = 0;
+    if (play && Math.hypot(x, z) > 0.5 && ++moved > 15) document.body.classList.add('moved');
+    net.send({ t: 'i', s: ++L.seq, x, z, ...(act && { d: 1 }), ...(use && { k: 1 }) });
+    Object.assign(L.prev, { x: b.x, y: b.y, z: b.z });
+    if (!play || !G.world) continue;
+    for (const h of stepBody(b, { x, z, dash }, STEP, G.world, L.tune)) {
+      if (h === 'dash') { sfx.dash(0.8); buzz([22, 12, 14]); view.dash(G.me, true); }
+      if (h === 'bounce') { sfx.bounce(); buzz(30); view.shake = 0.35; }
+      if (h === 'pad') { sfx.pad(); buzz(30); }
+      if (h === 'land') view.squash(G.me, -5);
+    }
+    if (b.dashT > 0 && !L.ghost) for (const q of foes.values()) { // stop on contact with the big ones now; the server confirms a moment later
+      const dx = q.x - b.x, dz = q.z - b.z, d = Math.hypot(dx, dz);
+      if (!(BOSSES[q.type] || q.affix === 'giant' || q.type === 'ram') || q.y > 1.9 || d > (BOSSES[q.type]?.r ?? ENEMIES[q.type].r * (q.affix === 'giant' ? 1.8 : 1)) + 1.07 || b.vx * dx + b.vz * dz < 0) continue;
+      b.dashT = 0; b.vx *= -0.33; b.vz *= -0.33; break;
+    }
+    L.hist.set(L.seq, { x: b.x, y: b.y, z: b.z, input: { x, z, dash } }); L.hist.delete(L.seq - 60);
+  }
+  const decay = Math.exp(-12 * dt); L.ex *= decay; L.ez *= decay;
+}
+/** An arrow at the edge of the screen towards the egg, or towards the nest when you are carrying it. */
+function pointTheWay(W, live) {
+  const c = $('chase'), hold = holding(), to = !live || !W || !G.me ? null : hold ? (G.type === 'trail' || G.type === 'danger' ? nextStop(W.egg) : G.type === 'guard' ? G.world.goal : null) : W.egg;
+  const p = to && view.project(to.x, 0.8, to.z), w = innerWidth, h = innerHeight;
+  c.hidden = !p || (p.x > 10 && p.x < w - 10 && p.y > 10 && p.y < h - 10);
+  if (c.hidden) return;
+  const dx = p.x - w / 2, dy = p.y - h / 2, s = Math.min((w / 2 - 44) / Math.abs(dx || 1), (h / 2 - 44) / Math.abs(dy || 1));
+  c.lastChild.textContent = hold ? '🪺' : '🥚'; c.style.transform = `translate(${w / 2 + dx * s}px, ${h / 2 + dy * s}px)`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
+}
+const nextStop = (e) => G.world.platforms[Math.min(G.world.platforms.length - 1, nodeAt(G.world, e.x, e.z) + 1)];
+const nextFrame = params.has('debug') ? (f) => setTimeout(() => f(performance.now()), 15) : (f) => requestAnimationFrame(f);
+let last = performance.now();
+function frame(ms) {
+  nextFrame(frame);
+  const dt = Math.min(0.1, Math.max(0.001, (ms - last) / 1000)); last = ms;
+  if (!ready || !G.world) return;
+  const play = G.phase === 'play', live = play || G.phase === 'intro', W = sample(performance.now() / 1000);
+  const picking = !G.me && !G.tv;
+  if (picking) { states.clear(); states.set(PREVIEW, { x: STAGE.x, y: 0, z: STAGE.z, h: 0, flags: 16, score: 0 }); }
+  if (G.me && live) predict(dt);
+  if (G.me && play && states.has(G.me)) {
+    const b = L.body, p = L.prev, k = L.acc / STEP, mix = (a, c) => a + (c - a) * k;
+    states.set(G.me, { x: mix(p.x, b.x) + L.ex, y: mix(p.y, b.y), z: mix(p.z, b.z) + L.ez, h: b.h, score: 0, flags: (b.dead ? 1 : 0) | (b.dashT > 0 ? 2 : 0) | (b.stunT > 0 ? 4 : 0) | (L.safe ? 8 : 0) | (b.grounded ? 16 : 0) | (L.ghost ? 32 : 0) });
+  }
+  if (W) { G.egg = W.egg; if (W.egg.state !== 't') view.thief = 0; }
+  const end = G.phase === 'over' && !G.ending && W && !picking ? (G.lastSpot ||= view.clearAround({ x: W.egg.x, z: W.egg.z })) : null;
+  if (!end) G.lastSpot = null;
+  else { // an arc behind the hatchling (or the fried egg)
+    const n = states.size; let i = 0;
+    for (const s of states.values()) { const a = Math.PI + (n > 1 ? (i++ / (n - 1) - 0.5) * 4 : 0.9); Object.assign(s, { x: end.x + Math.sin(a) * 2.7, y: 0, z: end.z + Math.cos(a) * 2.4, h: 0, flags: 16 }); }
+    if (W.hatched) W.egg.hp = 0; // look at the camera
+  }
+  for (const [id, b] of view.birds) b.holds = !!W && W.egg.holder === id && !W.hatched && !end;
+  view.now = W && !picking ? W : W && { ...W, foes: new Map(), goalOpen: false, ghosts: false };
+  view.frame(dt, states, G.me, { follow: !!G.me && live, tv: G.tv && !G.me && live, boss: G.type === 'boss', over: end, star: picking ? PREVIEW : 0, you: !!G.me && live && ms < G.youT, dance: picking ? new Set(ms - pickedAt < 1400 ? [PREVIEW] : []) : G.phase === 'clear' || (G.phase === 'over' && G.over?.won) ? new Set(states.keys()) : null });
+  if (G.me) drawButtons();
+  if (G.phase === 'over' && G.over?.won && Math.random() < dt * 1.5) view.confetti(G.egg);
+  pointTheWay(W, live);
+}
+view.load().then(() => { ready = true; if (pending) onMessage(pending); syncBirds(); }).catch((e) => { console.error(e); banner('Could not load the game', 1e6); });
+if (params.has('debug')) window.__egg = { G, L, view, ctl, net, skill };
+screens();
+nextFrame(frame);

@@ -227,10 +227,12 @@ export class View {
     b.bubble.visible = !!safe && !dead && !stun && this.playing;
     if (b.bubble.visible) { b.bubble.position.set(b.x, b.y + 0.75, b.z); b.bubble.scale.setScalar(1.1 + Math.sin(t * 9) * 0.04); }
     if (b.prop) b.prop.rotation.y += dt * (4 + b.sp * 4 + (grounded ? 0 : 30));
-    b.blob.visible = !dead && b.y > -0.2 && !!platformAt(this.arena, b.x, b.z, 0.1);
+    b.blob.visible = !dead && b.y > -0.2 && this.hasGround(b.x, b.z);
     b.blob.position.set(b.x, 0.035, b.z); b.blob.scale.setScalar(Math.max(0.35, 1 - b.y * 0.12));
     b.tag.visible = !dead && b.y > -3; b.tag.position.set(b.x, b.y + b.hop + 2.35, b.z);
   }
+
+  hasGround(x, z) { return !!platformAt(this.arena, x, z, 0.1); }
 
   // --- crystals and effects ---------------------------------------------------
   addCrystal([id, x, z, v], from) { this.crystals.set(id, { x, z, v, from, age: from ? 0 : 1, pop: 0 }); }
