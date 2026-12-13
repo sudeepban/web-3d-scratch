@@ -6,6 +6,7 @@ import { Dive } from './dive.js';
 import { loadNotes, writeNote, onNotes } from './notes.js';
 import { ROOT, serve, send, cleanName, ticker } from '../../server/web.js';
 
+const diverName = (s) => { const n = cleanName(s); return n === 'Birdie' ? 'Diver' : n; };
 const TICK = 1 / 30, DEEP = path.join(ROOT, 'deep');
 const dive = new Dive(), clients = new Set(), tokens = new Map(); // reconnect token -> diver
 const notes = () => { const all = loadNotes(); return JSON.stringify({ t: 'notes', news: all.filter((n) => n.read).length, list: all.slice(-12).reverse() }); };
@@ -33,18 +34,19 @@ function onMessage(c, m) {
   switch (m.t) {
     case 'join': {
       if (p) break;
-      const token = String(m.token || '').slice(0, 64), name = cleanName(m.name) === 'Birdie' ? 'Diver' : cleanName(m.name);
+      const token = String(m.token || '').slice(0, 64), name = diverName(m.name);
       let q = dive.players.get(tokens.get(token));
       if (q) {
         for (const o of clients) if (o !== c && o.player === q.id) { o.player = 0; o.ws.close(4001, 'replaced'); }
-        q.name = name; q.online = true; q.offT = 0; dive.emit('roster');
-      } else q = dive.add({ name, color: m.color });
+        q.online = true; q.offT = 0; dive.dress(q, { ...m, name });
+      } else q = dive.add({ ...m, name });
       if (!q) { send(c, { t: 'full-house' }); break; }
       if (tokens.size > 200) for (const [k, id] of tokens) if (!dive.players.has(id)) tokens.delete(k);
       if (token) tokens.set(token, q.id);
       c.player = q.id; send(c, { t: 'you', id: q.id }); send(c, dive.full());
       break;
     }
+    case 'look': if (p) dive.dress(p, { ...m, name: diverName(m.name) }); break;
     case 'i': if (p) dive.hear(p, m); break;
     case 'grab': if (p) dive.grab(p); break;
     case 'mark': if (p) dive.mark(p, m); break;

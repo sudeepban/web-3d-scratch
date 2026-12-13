@@ -36,14 +36,18 @@
     <h1>The Deep</h1>
     <label for="name">Your name</label>
     <input id="name" maxlength="12" placeholder="Diver" enterkeyhint="done" autocapitalize="words" spellcheck="false">
-    <div id="colors" role="radiogroup" aria-label="Colour of your suit"></div>
-    <button class="big" type="submit">Jump in</button>
+    <canvas id="me" width="320" height="200" aria-label="Your diver"></canvas>
+    <div id="colors" class="pick" role="radiogroup" aria-label="Colour of your suit"></div>
+    <div id="suits" class="pick" role="radiogroup" aria-label="Pattern of your suit"></div>
+    <div id="hats" class="pick" role="radiogroup" aria-label="Your hat"></div>
+    <button id="in" class="big" type="submit">Jump in</button>
     <a href="/?tv">Use this as the big screen</a>
   </form>
 </section>
 <section id="over" class="screen" hidden>
   <div class="card"><h2 id="end"></h2><p id="why"></p><p id="stats"></p><button id="again" class="big" type="button">Dive again</button></div>
 </section>
+<button id="lookBtn" type="button" aria-label="Change your diver" hidden>👕</button>
 <button id="noteBtn" type="button" aria-label="Write a note about the game">💬</button>
 <section id="note" class="screen" hidden>
   <form class="card" autocomplete="off">

@@ -81,10 +81,17 @@ let soonAt = 0; // when the game restarts for a new feature
 const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { if (!ok) { soonAt = 0; $('update').hidden = true; } $('net').hidden = ok; $('net').textContent = why; $('net').onclick = () => { if (why !== 'Reconnecting…') location.reload(); }; });
 let color = Number(keep.get('deepColor') ?? Math.floor(Math.random() * 8)) || 0;
 const paintColors = () => [...$('colors').children].forEach((b, i) => b.setAttribute('aria-checked', i === color));
-COLORS.forEach((c, i) => { const b = el('button'); b.type = 'button'; b.style.setProperty('--c', c); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', COLOR_NAMES[i].split(',')[0]); b.onclick = () => { color = i; paintColors(); }; $('colors').append(b); }); paintColors();
+COLORS.forEach((c, i) => { const b = el('button'); b.type = 'button'; b.style.setProperty('--c', c); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', COLOR_NAMES[i].split(',')[0]); b.onclick = () => { color = i; paintColors(); dressed(); }; $('colors').append(b); }); paintColors();
 $('name').value = keep.get('name') || '';
-const join = () => net.join({ name: $('name').value.trim() || 'Diver', color });
-$('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); $('name').blur(); join(); };
+// hats and patterns, with a picture of your diver
+let hat = Number(keep.get('deepHat')) || 0, suit = Number(keep.get('deepSuit')) || 0, editing = false;
+const picks = (id, list, get, set) => { const paint = () => [...$(id).children].forEach((b, i) => b.setAttribute('aria-checked', i === get())); list.forEach(([label, name], i) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', name); b.onclick = () => { set(i); paint(); dressed(); }; $(id).append(b); }); paint(); };
+const dressed = () => view.portrait({ color, hat, suit }, $('me'));
+picks('suits', [['Plain', 'Plain suit'], ['Stripes', 'Striped suit'], ['Orca', 'Suit like an orca'], ['Dots', 'Suit with dots'], ['Star', 'Suit with a star']], () => suit, (v) => { suit = v; });
+picks('hats', [['🚫', 'No hat'], ['👑', 'Crown'], ['🎩', 'Top hat'], ['🥳', 'Party hat'], ['🐰', 'Bunny ears'], ['🌼', 'Flower'], ['🪓', 'Viking helmet'], ['🚁', 'Propeller cap'], ['🏴‍☠️', 'Pirate hat'], ['🦈', 'Shark fin']], () => hat, (v) => { hat = v; }); dressed();
+const profile = () => ({ name: $('name').value.trim() || 'Diver', color, hat, suit }), join = () => net.join(profile());
+$('lookBtn').onclick = () => { editing = true; const d = G.full?.divers.find((o) => o.id === G.id); if (d) { color = d.color; paintColors(); dressed(); } $('in').textContent = 'Ready'; }; $('join').addEventListener('keydown', (e) => e.stopPropagation()); $('join').addEventListener('keyup', (e) => e.stopPropagation());
+$('join').querySelector('form').onsubmit = (e) => { e.preventDefault(); keep.set('name', $('name').value.trim()); keep.set('deepColor', color); keep.set('deepHat', hat); keep.set('deepSuit', suit); $('name').blur(); if (editing) { editing = false; net.profile = profile(); net.send({ t: 'look', ...net.profile }); } else join(); };
 if (!TV && keep.get('deepIn')) join(); // the page was closed for a moment
 $('start').onclick = $('again').onclick = () => net.send({ t: 'start' });
 // "We are in a game": a new version of the game waits until this is not ticked any more
@@ -119,6 +126,15 @@ addEventListener('keydown', (e) => { if (e.repeat || e.target.tagName === 'INPUT
 addEventListener('keyup', (e) => { if (e.code === 'KeyE') hold(false); }); addEventListener('blur', () => hold(false));
 
 // ---------------------------------------------------------------- stay awake: tap the bubbles
+/** A bubble cut like a gem, in the style of the rest of the sea. */
+function gemPicture(from, to) {
+  const at = (n, r, o = 0) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2 + o; return [50 + Math.cos(a) * r * (1 - (i % 3) * 0.025), 50 + Math.sin(a) * r * (1 - ((i + 1) % 3) * 0.025)]; }), out = at(10, 50), mid = at(5, 27, 0.3), c = [47, 46], tri = [];
+  for (let i = 0; i < 5; i++) { const j = (i + 1) % 5; tri.push([mid[i], out[2 * i], out[2 * i + 1]], [mid[i], out[2 * i + 1], mid[j]], [mid[j], out[2 * i + 1], out[(2 * i + 2) % 10]], [c, mid[i], mid[j]]); }
+  const mix = (k) => `rgb(${from.map((v, i) => Math.round(v + (to[i] - v) * k)).join()})`;
+  const paths = tri.map((t, i) => { const x = (t[0][0] + t[1][0] + t[2][0]) / 150 - 1, y = (t[0][1] + t[1][1] + t[2][1]) / 150 - 1, k = Math.min(1, Math.max(0, 0.36 - x * 0.45 - y * 0.6 + (i % 4) * 0.05)), f = mix(k); return `<path d="M${t.map((q) => q.map((v) => v.toFixed(1)).join(' ')).join('L')}Z" fill="${f}" stroke="${f}" stroke-width=".6"/>`; }).join('');
+  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>${paths}<path d='M27 30L36 22L39 31Z' fill='#fff' opacity='.75'/></svg>`)}")`;
+}
+$('awake').style.setProperty('--gem', gemPicture([9, 14, 46], [112, 138, 224])); $('awake').style.setProperty('--tough', gemPicture([44, 8, 46], [236, 130, 220]));
 $('awake').addEventListener('pointerdown', (e) => {
   e.preventDefault(); const b = e.target.closest('i'); if (!b || !awake) return;
   if (awake.tap(Number(b.dataset.id))) { b.classList.add('pop'); delete b.dataset.id; setTimeout(() => b.remove(), 170); }
@@ -174,10 +190,10 @@ function frame(now) {
   const age = Math.min(0.25, (now - G.at) / 1000), list = [];
   for (const o of others.values()) {
     const f = G.full?.divers.find((d) => d.id === o.i); if (!f) continue;
-    if (o.i === G.id) { o.sx = x; o.sy = y; list.push({ id: o.i, color: f.color, st, x, y, vx: me.vx, vy: me.vy, a: me.a, effort: st === 'swim' ? effort : 0, charge, asleep: st === 'out' }); continue; }
+    if (o.i === G.id) { o.sx = x; o.sy = y; list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, st, x, y, vx: me.vx, vy: me.vy, a: me.a, effort: st === 'swim' ? effort : 0, charge, asleep: st === 'out' }); continue; }
     const c = o.b && others.get(o.b), ca = c && (c.i === G.id ? me.a : c.a), gx = c ? c.sx - Math.cos(ca) * 1.35 : o.x + o.vx * age, gy = c ? c.sy - Math.sin(ca) * 1.35 - 0.15 : o.y + o.vy * age, q = 1 - Math.exp(-(c ? 10 : 13) * dt);
     o.sx += (gx - o.sx) * q; o.sy += (gy - o.sy) * q;
-    list.push({ id: o.i, color: f.color, st: o.s, x: o.sx, y: o.sy, vx: o.vx, vy: o.vy, a: o.a, effort: Math.min(1, Math.hypot(o.vx, o.vy) / 5), charge: o.q, asleep: o.s === 'out' });
+    list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, st: o.s, x: o.sx, y: o.sy, vx: o.vx, vy: o.vy, a: o.a, effort: Math.min(1, Math.hypot(o.vx, o.vy) / 5), charge: o.q, asleep: o.s === 'out' });
   }
   for (const d of list) { const g = d.id === G.id ? giving : others.get(d.id).g; d.giveTo = g ? list.find((o) => o.id === g) : null; }
   if (whale >= 0) list.forEach((d, i) => { const up = Math.min(1, Math.max(0, (whale - 5.4) / 4.2)); Object.assign(d, { st: whale < 3 ? 'sub' : 'swim', asleep: whale < 7.5, x: SEA.sub.x - 9 + i * 1.1 + (i > 2 ? 13.5 : 0), y: SEA.sub.y - (i > 2 ? 2.2 : 2.9) + up * up * 15, vx: 0, vy: 0, effort: 0 }); });
@@ -220,7 +236,7 @@ function frame(now) {
     if (low > 0 && now > beat) { beat = now + 1050 - 400 * low; sfx.heart(); }
     $('start').hidden = document.querySelector('.lobby').hidden = !(phase === 'free' && playing); $('over').hidden = !(phase === 'over' && (playing || TV)); $('again').hidden = !playing;
     if (phase === 'over' && !told && G.full) { told = true; $('end').textContent = G.full.won ? 'You did it! The baby whale is home' : 'The mama whale saved you all'; $('why').textContent = G.full.won ? 'You swam through all ten layers and brought it back to its mama.' : G.full.why ? `${G.full.why === G.id ? 'You' : who(G.full.why)} couldn't stay awake any longer.` : 'Nobody was left awake.'; $('stats').textContent = `${G.full.won ? 'What a dive!' : `You reached layer ${G.full.layer} of ${LAYERS}`}${G.full.saves ? ` ${G.full.won ? 'You' : 'and'} saved a friend ${G.full.saves === 1 ? 'once' : `${G.full.saves} times`}.` : G.full.won ? '' : '.'}`; } if (phase !== 'over') told = false;
-    $('join').hidden = playing || TV; $('qr').hidden = !(phase === 'free' && (TV || (playing && innerWidth > 1000)));
+    const calm = phase === 'free' || phase === 'over'; if (!calm) editing = false; $('lookBtn').hidden = !(playing && calm); $('join').hidden = (playing && !editing) || TV; if (editing) $('over').hidden = true; $('qr').hidden = !(phase === 'free' && (TV || (playing && innerWidth > 1000)));
 
     for (const g of tags.values()) g.seen = false; placed = [];
     if (whale < 0) {

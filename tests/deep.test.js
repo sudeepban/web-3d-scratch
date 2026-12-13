@@ -127,6 +127,11 @@ test('The Deep: ten layers, the reef first, never the same twice in a row, and t
   at(a, 67.5, -12); run(d, 2); assert.equal(d.phase, 'whale'); assert.equal(d.won, true); run(d, R.WHALE); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.won, false); assert.equal(d.kind, 'reef'); assert.equal(d.baby, null);
 });
 
+test('The Deep: hats and patterns, and changing them later', () => {
+  const [d, a, b] = team(2, false); assert.deepEqual([a.hat, a.suit], [0, 0]); d.dress(a, { name: 'Ada', color: 4, hat: 3, suit: 2 }); assert.deepEqual([a.name, a.color, a.hat, a.suit], ['Ada', 4, 3, 2]);
+  d.dress(b, { name: 'B', color: 5, hat: 99, suit: 'x' }); assert.deepEqual([b.hat, b.suit], [0, 0]); d.dress(b, { name: 'B', color: 4, hat: 1 }); assert.notEqual(b.color, 4, 'that colour is taken'); assert.equal(d.full().divers[0].hat, 3);
+});
+
 test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {
   const [d, a, b, c] = team(3);
   for (const m of [{}, { n: a.n, x: 'a', y: 1 }, { n: a.n, x: NaN, y: 0, vx: 0, vy: 0, a: 0 }, { n: a.n, x: 1e9, y: -1e9, vx: 1e9, vy: 0, a: 1e9, g: {}, h: 'x', w: 5 }, { n: -4, x: 1, y: 1, vx: 0, vy: 0, a: 0 }]) d.hear(a, m);

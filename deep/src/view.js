@@ -166,8 +166,43 @@ export class SeaView {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 8), new THREE.MeshBasicMaterial({ color: '#ffd02e', transparent: true, depthTest: false, side: THREE.DoubleSide })); this.ring.visible = false; this.ring.renderOrder = 8; this.scene.add(this.ring);
   }
 
+  /** What a diver can wear: 0 is nothing. Made around the top of the head, with y up. */
+  hat(n) {
+    const cyl = (a, b, h, k = 8) => new THREE.CylinderGeometry(a, b, h, k), gold = '#ffc933', P = [];
+    if (n === 1) { P.push([cyl(0.3, 0.27, 0.16).translate(0, 0.06, 0), gold]); for (let i = 0; i < 5; i++) { const a = i * 1.257; P.push([new THREE.ConeGeometry(0.09, 0.22, 4).translate(Math.cos(a) * 0.23, 0.24, Math.sin(a) * 0.23), gold], [gem(0.05, 0).translate(Math.cos(a) * 0.24, 0.37, Math.sin(a) * 0.24), '#ff5f7a']); } }
+    if (n === 2) P.push([cyl(0.44, 0.44, 0.06).translate(0, 0, 0), '#2a2d45'], [cyl(0.29, 0.26, 0.46).translate(0, 0.25, 0), '#2a2d45'], [cyl(0.285, 0.275, 0.1).translate(0, 0.1, 0), '#e5323f']);
+    if (n === 3) P.push([new THREE.ConeGeometry(0.26, 0.6, 7).translate(0, 0.28, 0), '#ff6fb0'], [cyl(0.17, 0.2, 0.07, 7).translate(0, 0.2, 0), '#ffffff'], [gem(0.12, 0).translate(0, 0.6, 0), gold]);
+    if (n === 4) for (const s of [-1, 1]) P.push([new THREE.CapsuleGeometry(0.1, 0.42, 1, 6).scale(0.6, 1, 1).rotateX(s * 0.25).translate(-0.02, 0.3, s * 0.17), '#ffffff'], [new THREE.CapsuleGeometry(0.055, 0.34, 1, 5).scale(0.6, 1, 1).rotateX(s * 0.25).translate(0.04, 0.3, s * 0.17), '#ff9bd2']);
+    if (n === 5) { for (let i = 0; i < 6; i++) { const a = i * 1.047; P.push([gem(0.15, 0).scale(1, 0.45, 1).translate(Math.cos(a) * 0.2, 0.1, Math.sin(a) * 0.2), '#ffffff']); } P.push([gem(0.13, 0).translate(0, 0.13, 0), gold]); }
+    if (n === 6) { P.push([new THREE.SphereGeometry(0.37, 8, 3, 0, 7, 0, 1.5).translate(0, -0.1, 0), '#aeb9cc'], [new THREE.TorusGeometry(0.36, 0.05, 4, 8).rotateX(Math.PI / 2).translate(0, -0.06, 0), gold]); for (const s of [-1, 1]) P.push([cyl(0.06, 0.11, 0.26, 5).rotateX(s * 1.15).translate(0, 0.04, s * 0.45), '#fff3dc'], [new THREE.ConeGeometry(0.065, 0.28, 5).rotateX(s * 0.25).translate(0, 0.24, s * 0.58), '#fff3dc']); }
+    if (n === 7) P.push([new THREE.SphereGeometry(0.36, 8, 3, 0, 3.14, 0, 1.5).translate(0, -0.1, 0), '#e5323f'], [new THREE.SphereGeometry(0.36, 8, 3, 3.14, 3.14, 0, 1.5).translate(0, -0.1, 0), '#3fa7ff'], [cyl(0.03, 0.03, 0.2, 5).translate(0, 0.34, 0), '#e6eef8'], [new THREE.BoxGeometry(0.12, 0.04, 0.8).rotateY(0.5).translate(0, 0.45, 0), gold]);
+    if (n === 8) P.push([gem(0.4).scale(0.75, 0.5, 1.15).translate(0, 0.06, 0), '#2a2d45'], [new THREE.CapsuleGeometry(0.05, 0.75, 1, 5).rotateX(Math.PI / 2).translate(0.27, 0.1, 0), '#ffffff'], [gem(0.12, 0).translate(0.3, 0.2, 0), '#ffffff']);
+    if (n === 9) P.push([new THREE.ConeGeometry(0.32, 0.62, 4).scale(1, 1, 0.28).rotateZ(0.45).translate(-0.1, 0.22, 0), '#6f86a8']);
+    for (const [g] of P) g.rotateZ(0.22).translate(0.4, 0.48, 0);
+    return P;
+  }
+  /** Patterns on the suit: 0 is plain. */
+  pattern(n, suit) {
+    const ring = (x, c, w = 0.05) => [new THREE.TorusGeometry(0.285, w, 4, 7).rotateY(Math.PI / 2).translate(x, 0, 0), c], light = suit === '#f4f6ff' ? '#3fa7ff' : '#ffffff', P = [];
+    if (n === 1) for (const x of [-0.42, -0.22, 0.14]) P.push(ring(x, light));
+    if (n === 2) P.push([gem(0.3).scale(1.5, 0.75, 0.9).translate(-0.06, -0.13, 0), light]); // a pale belly
+    if (n === 3) for (let i = 0; i < 9; i++) { const a = -0.5 - (i % 3) * 1.1; for (const s of [-1, 1]) P.push([gem(0.065, 0).translate(-0.4 + Math.floor(i / 3) * 0.22 + (i % 2) * 0.06, Math.sin(a) * 0.28, s * Math.abs(Math.cos(a)) * 0.28), light]); }
+    if (n === 4) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) P.push([new THREE.ConeGeometry(0.06, 0.2, 3).translate(0, 0.1, 0).rotateZ(i * 1.257).translate(-0.12, -0.02, s * 0.3), suit === '#ffd02e' ? '#ff6a4d' : '#ffd02e']);
+    return P;
+  }
+  /** A picture of a diver on a small canvas. */
+  portrait(look, canvas) {
+    const W = canvas.width * 2, H = canvas.height * 2, scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, W / H, 0.1, 30), o = this.diver(look), rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace });
+    this.scene.remove(o.man); o.man.rotation.y = -0.62; o.body.rotation.z = 0.12; o.lids.visible = false; scene.add(o.man, new THREE.HemisphereLight('#e6fbff', '#6a7fc0', 2.9)); const sun = new THREE.DirectionalLight('#fff3d6', 1.8); sun.position.set(3, 6, 8); scene.add(sun); cam.position.set(-0.05, 0.35, 4.6); cam.lookAt(-0.05, 0.1, 0);
+    const px = new Uint8Array(W * H * 4); this.r.setRenderTarget(rt); this.r.setClearColor(0, 0); this.r.clear(); this.r.render(scene, cam); this.r.readRenderTargetPixels(rt, 0, 0, W, H, px); this.r.setRenderTarget(null); this.r.setClearColor(0, 1); rt.dispose();
+    canvas.width = W / 2; canvas.height = H / 2; const g = canvas.getContext('2d'), big = new OffscreenCanvas(W, H), q = big.getContext('2d'), img = q.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = ((H - 1 - y) * W + x) * 4, b = (y * W + x) * 4; for (let k = 0; k < 4; k++) img.data[b + k] = px[a + k]; }
+    q.putImageData(img, 0, 0); g.clearRect(0, 0, W, H); g.drawImage(big, 0, 0, W / 2, H / 2);
+    o.man.traverse((m) => m.geometry?.dispose());
+  }
+
   /** A diver swims along +x, its back up. */
-  diver(color) {
+  diver({ color, hat = 0, suit: pat = 0 }) {
     const suit = COLORS[color] || COLORS[0], dark = '#' + C(suit).multiplyScalar(0.62).getHexString(), skin = '#ffd9b0', fin = color === 0 ? '#ff6a4d' : '#ffd02e', parts = [
       [new THREE.CapsuleGeometry(0.29, 0.42, 2, 7).rotateZ(Math.PI / 2).translate(-0.12, 0, 0), suit], [new THREE.TorusGeometry(0.28, 0.06, 4, 7).rotateY(Math.PI / 2).translate(-0.02, 0, 0), dark],
       [gem(0.35).translate(0.5, 0.1, 0), skin], [new THREE.SphereGeometry(0.4, 8, 4, 0, Math.PI * 2, 0, 1.5).rotateZ(0.65).translate(0.46, 0.12, 0), suit],
@@ -177,8 +212,8 @@ export class SeaView {
       eyes.push([gem(0.11).translate(0.74, 0.14, s * 0.15), '#ffffff'], [gem(0.06).translate(0.82, 0.14, s * 0.15), '#16304f']);
       lids.push([gem(0.115).translate(0.74, 0.13, s * 0.15), '#f0bd92'], [new THREE.BoxGeometry(0.05, 0.035, 0.17).translate(0.845, 0.1, s * 0.15), '#5a3a3a']);
     }
-    const man = new THREE.Group(), body = new THREE.Group(), o = { man, body, face: 0, flip: 0, rolled: 0, legs: 0, fast: 0, next: 0, color };
-    man.add(body); body.add(new THREE.Mesh(paint(parts), this.mat));
+    const man = new THREE.Group(), body = new THREE.Group(), o = { man, body, face: 0, flip: 0, rolled: 0, legs: 0, fast: 0, next: 0, color, key: `${color}|${hat}|${pat}` };
+    parts.push(...this.hat(hat), ...this.pattern(pat, suit)); man.add(body); body.add(new THREE.Mesh(paint(parts), this.mat));
     o.eyes = new THREE.Mesh(paint(eyes), this.mat); o.lids = new THREE.Mesh(paint(lids), this.mat); body.add(o.eyes, o.lids);
     const leg = paint([[new THREE.CapsuleGeometry(0.11, 0.36, 1, 5).rotateZ(Math.PI / 2).translate(-0.22, 0, 0), suit], [new THREE.CylinderGeometry(0.34, 0.12, 0.56, 4, 1).rotateY(Math.PI / 4).scale(0.35, 1, 1).rotateZ(Math.PI / 2).translate(-0.72, 0, 0), fin]]);
     o.leg = [-1, 1].map((s) => { const l = new THREE.Mesh(leg, this.mat); l.position.set(-0.5, -0.02, s * 0.14); body.add(l); return l; });
@@ -233,10 +268,10 @@ export class SeaView {
 
   /** `w`: { focus: {x, y, vx, vy}, divers: [...], pearls: [[id, x, y, state]], lamp: whether we light our own way, mark: {x, y, age}, whale: seconds or -1 } */
   draw(w, dt, t) {
-    for (const [id, o] of this.divers) { const s = w.divers.find((d) => d.id === id); if (!s || s.color !== o.color) { this.scene.remove(o.man); this.divers.delete(id); } }
+    for (const [id, o] of this.divers) { const s = w.divers.find((d) => d.id === id); if (!s || `${s.color}|${s.hat}|${s.suit}` !== o.key) { this.scene.remove(o.man); this.divers.delete(id); } }
     let drones = 0, beam = null; const f = w.focus;
     for (const s of w.divers) {
-      if (!this.divers.has(s.id)) this.divers.set(s.id, this.diver(s.color));
+      if (!this.divers.has(s.id)) this.divers.set(s.id, this.diver(s));
       const o = this.divers.get(s.id); o.man.visible = s.st !== 'sub';
       if (s.st === 'sub') {
         const d = (this.drones[drones] ||= this.scene.add(new THREE.Mesh(this.droneG, this.mat)).children.at(-1)); drones++;
