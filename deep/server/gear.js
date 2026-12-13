@@ -4,7 +4,7 @@ import { FIRE, USES, bagSize, enough, price } from '../shared/shop.js';
 import { settle } from '../shared/swim.js';
 
 /** METAL: pieces on every layer. MORE: pieces of the layer's own material (in sunken ships: more metal). */
-export const G = { METAL: 5, MORE: 6, NEAR: 1.5, DOCK: 1.5, SHOP_FAR: 4.5, BELL_FAR: 2.6, FILL: 2.6, AIR: [1.6, 3], TANK: 2, SLEEPY: 0.7 };
+export const G = { METAL: 5, MORE: 6, NEAR: 1.5, DOCK: 1.5, SHOP_FAR: 4.5, BELL_FAR: 2.6, FILL: 2.6, AIR: [1.6, 3], TANK: 2, SLEEPY: 0.3 }; // SLEEPY: how often a volcano falls asleep after it erupted, whether somebody caught its air or not
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), nook = () => ({ x: SEA.sub.x - 2.25, y: SEA.sub.y + 0.75, vx: 0, vy: 0, by: 0, in: true }); // where the bell hangs in the submarine
 const over = (f, p) => f.st === 2 && Math.abs(p.x - f.x) < FIRE.W && p.y > f.y && p.y < f.y + FIRE.H;
 const open = (x, y) => !inCave(x, y) && y - floorAt(x) < 1.5;
@@ -65,7 +65,7 @@ export class Gear {
     const d = this.d, all = d.here;
     this.fire.forEach((f, i) => { // the volcanoes
       if (f.st === 3) return; f.t += dt;
-      if (f.st === 0 && f.t > FIRE.QUIET) { f.st = 1; f.t = 0; d.emit('rumble', { i }); } else if (f.st === 1 && f.t > FIRE.RUMBLE) { f.st = 2; f.t = 0; d.emit('erupt', { i }); } else if (f.st === 2 && f.t > FIRE.ERUPT) { f.st = f.off ? 3 : 0; f.t = 0; if (f.off) d.emit('dormant', { i }); }
+      if (f.st === 0 && f.t > FIRE.QUIET) { f.st = 1; f.t = 0; d.emit('rumble', { i }); } else if (f.st === 1 && f.t > FIRE.RUMBLE) { f.st = 2; f.t = 0; f.off = d.rnd() < G.SLEEPY; d.emit('erupt', { i }); } else if (f.st === 2 && f.t > FIRE.ERUPT) { f.st = f.off ? 3 : 0; f.t = 0; if (f.off) d.emit('dormant', { i }); }
     });
     for (const o of [...this.bits]) {
       if (o.loose) { o.bump = 0; o.vx *= Math.exp(-0.9 * dt); o.vy += (-1.6 - o.vy) * (1 - Math.exp(-1.2 * dt)); o.x += o.vx * dt; o.y += o.vy * dt; settle(o, 0.45); if (Math.abs(o.vx) < 0.05 && space(o.x, o.y - 0.3) < 0.45) o.loose = false; }
@@ -79,7 +79,7 @@ export class Gear {
     const p = d.players.get(b.by); if (p && (p.st !== 'swim' || p.grip || p.hold || !p.online)) b.by = 0;
     if (b.by) { b.x = p.x; b.y = p.y + 1.25; } else if (!b.in) { b.vy = Math.max(-2.2, b.vy - 2 * dt); b.y += b.vy * dt; settle(b, 0.6); }
     const i = b.in ? -1 : this.fire.findIndex((f) => over(f, b));
-    if (i >= 0 && !b.full) { b.fill = Math.min(1, b.fill + dt / G.FILL); if (b.fill >= 1) { b.full = true; if (d.rnd() < G.SLEEPY) this.fire[i].off = true; d.emit('full', { id: b.by }); } }
+    if (i >= 0 && !b.full) { b.fill = Math.min(1, b.fill + dt / G.FILL); if (b.fill >= 1) { b.full = true; d.emit('full', { id: b.by }); } }
     if (!b.full || hull(b.x, b.y) >= 2.2) return;
     const had = d.sub, most = this.room(Math.max(1, all.length)) + 2; // no room? Then it keeps its air for later
     if (most - had < 0.5) { if (b.by && !b.told) { b.told = true; d.emit('no-room', { id: b.by }); } return; }

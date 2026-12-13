@@ -54,7 +54,7 @@ function onEvent(e) {
   if (e.k === 'horn') { for (const f of [220, 277, 330]) tone(f, f * 0.98, 0.9, 'sawtooth', 0.13); tone(110, 108, 1, 'sawtooth', 0.2); toast(`📣 ${mine ? 'You' : n} scared the octopus away!`, 'good'); }
   if (e.k === 'rumble') { hiss(2.6, 50, 130, 1.4); tone(48, 70, 2.6, 'sawtooth', 0.12); toast('🌋 A volcano rumbles…'); }
   if (e.k === 'erupt') { hiss(2.4, 120, 500, 1.6); tone(90, 40, 1.2, 'sawtooth', 0.2); toast('🌋 It erupts! Fresh air!', 'good'); }
-  if (e.k === 'dormant') toast('🌋 That volcano fell asleep.');
+  if (e.k === 'dormant') toast('🌋 A volcano fell asleep.');
   if (e.k === 'full') { sfx.pearl(); if (mine) banner('The bell is full!', 'Bring the air to the submarine', 3); else toast('The bell is full of air!', 'good'); }
   if (e.k === 'poured') { sfx.home(); hiss(1.2, 900, 300, 0.7); toast(`The submarine got ${e.n.toFixed(1)} tanks of air!`, 'good'); if (e.left) toast(`You can use the bell ${e.left === 1 ? 'one more time' : `${e.left} more times`}`); else { [2600, 3400, 2100, 4200].forEach((f, i) => tone(f, f * 0.6, 0.18, 'triangle', 0.14, 0.25 + i * 0.05)); toast('🔔 The bell broke! You can build a new one.', 'bad'); } }
   if (e.k === 'no-room' && mine) toast('The submarine is full. The bell keeps its air for later!');

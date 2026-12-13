@@ -303,3 +303,10 @@ test('The Deep: you only get air from the submarine when you ask for it', () => 
   say(true); at(a, SEA.sub.x + 14, SEA.sub.y); const left = d.sub; run(d, 0.5); assert.equal(d.sub, left, 'too far away'); at(a, SEA.sub.x + 6, SEA.sub.y); d.hatch(a); a.fill = false; const own = a.air, s = d.sub; run(d, 2); assert.equal(a.air, own, 'inside you breathe the air of the submarine'); assert.ok(d.sub < s);
   d.sub = 0; run(d, 1); assert.ok(a.air < own);
 });
+
+test('The Deep: a volcano falls asleep by chance, never because you caught its air', () => {
+  for (const [luck, st] of [[0.9, 0], [0.1, 3]]) for (const catching of [false, true]) {
+    const [d, a] = team(1), g = d.gear, f = g.fire[0], v = BUBBLERS[0]; g.bell = { x: 70, y: -8, fill: 0, full: false, uses: 3, in: false, by: catching ? a.id : 0 }; d.rnd = () => luck; d.octo = null; f.st = 1; f.t = FIRE.RUMBLE;
+    run(d, FIRE.ERUPT + 0.3, () => { a.air = 1; at(a, catching ? v.x : 70, catching ? v.y + 5 : -8); }); assert.equal(!!g.bell.full, catching); assert.equal(f.st, st, `luck ${luck}, catching ${catching}`);
+  }
+});
