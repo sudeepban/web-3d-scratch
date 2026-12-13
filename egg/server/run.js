@@ -607,7 +607,7 @@ export class Run {
   rangeOf(p) { return 9 * (1 + 0.25 * (p.perks.arm || 0)) * 0.92 ** this.ep('mossy') * (this.ep('homing') ? 1.3 : 1); }
   friendsOf(p) { return this.live.filter((q) => q !== p && q.body.grounded).map((q) => ({ x: q.body.x, z: q.body.z, id: q.id })); }
   throwEgg(p) {
-    const e = this.egg, b = p.body, to = aimThrow(this.world, b.x, b.z, b.h, throwFar(this.rangeOf(p), p.actPow), this.friendsOf(p), !!this.ep('homing'), this.lv.guard);
+    const e = this.egg, b = p.body, to = aimThrow(this.world, b.x, b.z, b.h, throwFar(this.rangeOf(p), p.actPow), this.friendsOf(p), !!this.ep('homing'), this.lv.guard || this.type === 'toss');
     const d = Math.hypot(to.x - b.x, to.z - b.z), T = throwTime(d);
     Object.assign(e, { holder: 0, air: true, airT: 0, x: b.x, y: 1.6, z: b.z, cast: { x: b.x, z: b.z }, from: p.id, to: to.id, hook: 0, T, vx: (to.x - b.x) / T, vz: (to.z - b.z) / T, vy: (B.GRAVITY * T) / 2 - 1.2 / T, bounces: 0 });
     b.h = Math.atan2(to.x - b.x, to.z - b.z); p.noCatch = 0.7; p.stats.throws++;
@@ -636,7 +636,7 @@ export class Run {
     this.emit('crack', { n: Math.max(1, Math.round(d)), low: was > 0.3 && e.hp / e.max <= 0.3 });
   }
   lostEgg() { // a friendly cloud carries it back to the last solid ground
-    const e = this.egg; ISLE[this.type].dropped?.(this);
+    const e = this.egg;
     if (!this.ep('bouncy') && !this.sup('winged')) this.hurtEgg(RULES.FALL_EGG, true);
     Object.assign(e, { holder: 0, thief: 0, air: true, airT: 0, from: 0, to: 0, x: e.safe.x, z: e.safe.z, y: 7, vx: 0, vz: 0, vy: 0, T: 0, bounces: 9 });
     this.emit('cloud', { x: r2(e.x), z: r2(e.z) });
@@ -697,7 +697,7 @@ export class Run {
     }
     Object.assign(e, offThings(this.world, e), { y: 0, vx: 0, vy: 0, vz: 0, air: false, to: 0, idle: 0 });
     if (this.world.platforms.some((k) => !k.gone && dist(k, e) < k.r - 0.5)) e.safe = { x: e.x, z: e.z };
-    ISLE[this.type].dropped?.(this); this.emit('land', {});
+    this.emit('land', {});
   }
   eggAura(dt) {
     const e = this.egg, hot = this.ep('ember'), cold = this.ep('frost'), hug = this.ep('cuddle'), loud = this.ep('loud'), every = (k, t) => { const s = this.supT; if ((s[k] = (s[k] ?? t) - dt) > 0) return false; s[k] = t; return true; };

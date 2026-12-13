@@ -120,7 +120,7 @@ export function dashPath(body, input, w, tune = TUNE, dt = 1 / 60) {
 }
 
 /** In Egg toss, a throw counts from this many metres. */
-export const TOSS_FAR = 3.5;
+export const TOSS_FAR = 2.5;
 /**
  * Where a throw from (x, z) facing `h` would land, `far` metres away. Helps out: a friend (or the nest) roughly
  * there becomes the target, and a throw that would just miss the ground is pulled onto it.

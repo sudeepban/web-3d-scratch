@@ -412,9 +412,10 @@ test('egg: trails often have one enormous piece of land, full of enemies', () =>
   assert.ok(lands > 25 && lands <= 60, `${lands} of 60`); assert.ok(crowds / lands > 2.5 * (rest / others) && crowds / lands > 6, `${crowds / lands} against ${rest / others}`);
 });
 
-test('egg: in Egg toss a drop and dawdling cost throws, but never more than half of the best', () => {
-  const { run, ps: [a] } = at('toss', 5, 2); run.need = 99; run.have = run.best = 8; give(run, a); a.heldT = 7.9; a.input = { x: 0.2, z: 0 }; steps(run, 0.3); assert.equal(run.have, 7);
-  for (let i = 0; i < 9; i++) { run.egg.holder = 0; run.lostEgg(); } assert.equal(run.have, 4);
+test('egg: in Egg toss dawdling costs throws, but never more than half of the best, and a drop costs nothing', () => {
+  const { run, ps: [a] } = at('toss', 5, 2); run.need = 99; run.have = run.best = 8; give(run, a); a.heldT = 9.9; a.input = { x: 0.2, z: 0 }; steps(run, 0.3); assert.equal(run.have, 7);
+  for (let i = 0; i < 9; i++) { run.egg.holder = 0; run.lostEgg(); } assert.equal(run.have, 7);
+  for (let i = 0; i < 9; i++) { give(run, a); a.heldT = 9.9; steps(run, 0.3); } assert.equal(run.have, 4);
 });
 
 test('egg: a falling island takes its bridges along, and the egg comes back on solid ground', () => {

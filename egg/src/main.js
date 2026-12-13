@@ -464,7 +464,7 @@ function onEvent(e) {
     case 'got': if (loud) { banner('🥚 You have the egg!', 2200, 'Now bring it home to the first island'); sfx.crown(); } break;
     case 'glow': view.ringAt(e.x, e.z, '#ffd02e', 2.2); view.burst(e.x, 0.6, e.z, '#ffe27a', 14, 3, 6); if (loud) sfx.pick(); break;
     case 'round': if (loud) { sfx.lucky(); banner(`✨ ${e.n} of ${e.of}`, 1400, 'They moved! Again!'); } break;
-    case 'lost': if (loud) { float(egg, e.slow ? 'Too slow!' : 'Dropped!', 'bad'); sfx.clink(); } break;
+    case 'lost': if (loud) { float(egg, 'Too slow!', 'bad'); sfx.clink(); } break;
     case 'short': float(egg, 'Too close!', 'bad'); break;
     case 'thud': if (mine) L.adopt = true; break;
     case 'clink': if (f && near(f.x, f.z)) sfx.clink(); if (e.by === G.me) { float(f, 'Spiky!', 'bad'); L.adopt = true; } break;
@@ -576,7 +576,7 @@ function drawBar(play) {
   if (!bar.hold) { const way = dashPath(b, { x: ctl.x, z: ctl.z, pow: p }, G.world, L.tune); if (way) view.aim = { ...way, dash: true, bad: way.fall }; return; }
   const h = Math.hypot(ctl.x, ctl.z) > 0.15 ? Math.atan2(ctl.x, ctl.z) : b.h;
   const friends = [...states].filter(([id, s]) => id !== G.me && s.flags & 16 && !(s.flags & 33)).map(([id, s]) => ({ x: s.x, z: s.z, id }));
-  view.aim = aimThrow(G.world, b.x, b.z, h, throwFar(L.range, p), friends, !!G.powers.homing, L.tune.guard);
+  view.aim = aimThrow(G.world, b.x, b.z, h, throwFar(L.range, p), friends, !!G.powers.homing, L.tune.guard || G.type === 'toss');
   Object.assign(view.aim, { from: { x: b.x, z: b.z }, bad: !groundAt(G.world, view.aim.x, view.aim.z), near: G.type === 'toss' && Math.hypot(view.aim.x - b.x, view.aim.z - b.z) < TOSS_FAR });
 }
 /** Our bird: run the same physics as the server, right now. */

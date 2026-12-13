@@ -226,7 +226,7 @@ Nobody chooses: you never know what comes next. Each can be small, middle-sized,
 | 🥾 **Trail** | Carry the egg to the nest at the far end. | A bird power | 1 |
 | 🪺 **Last stand** | Keep the egg in the nest while they come from everywhere. | An egg power and a bird power | 2 |
 | 🥊 **Bonk party** | Beat enough enemies before they get to the egg. | A bird power | 3 |
-| 🤾 **Egg toss** | Throw the egg from bird to bird, again and again. Hold it too long or drop it, and you lose one. | A bird power | 3 |
+| 🤾 **Egg toss** | Throw the egg from bird to bird, again and again. Do not hold it for too long, or you lose one. | A bird power | 3 |
 | 🐇 **Runaway nest** | The nest keeps jumping to another island. Bring the egg to it every time. | An egg power and a bird power | 3 |
 | 💀 **Danger trail** | A trail with a champion on it. Beat it to open the nest. | An egg power and a bird power, one of them rare | 5 |
 | 🏃 **Crumbling trail** | The islands fall down behind you. Run for the nest! | A bird power | 4 |

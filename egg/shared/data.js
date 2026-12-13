@@ -148,7 +148,7 @@ export const ISLANDS = {
   trail: { icon: '🥾', name: 'Trail', from: 1, goal: 'Carry the egg to the nest', text: 'Carry the egg to the nest at the far end.' },
   guard: { icon: '🪺', name: 'Last stand', from: 2, egg: true, goal: 'Keep the egg in the nest', text: 'Keep the egg in the nest while they come from everywhere.' },
   hunt: { icon: '🥊', name: 'Bonk party', from: 3, goal: 'Beat them all', text: 'Beat enough enemies before they get to the egg.' },
-  toss: { icon: '🤾', name: 'Egg toss', from: 3, goal: 'Throw the egg to each other', text: 'Throw the egg from bird to bird, again and again. Hold it too long or drop it, and you lose one.' },
+  toss: { icon: '🤾', name: 'Egg toss', from: 3, goal: 'Throw the egg to each other', text: 'Throw the egg from bird to bird, again and again. Do not hold it for too long, or you lose one.' },
   hop: { icon: '🐇', name: 'Runaway nest', from: 3, egg: true, goal: 'Follow the nest', text: 'The nest keeps jumping to another island. Bring the egg to it every time.' },
   danger: { icon: '💀', name: 'Danger trail', from: 5, egg: true, rare: true, goal: 'Beat the champion, then bring the egg home', text: 'A trail with a champion on it. Beat it to open the nest.' },
   crumble: { icon: '🏃', name: 'Crumbling trail', from: 4, goal: 'Run! The islands are falling', text: 'The islands fall down behind you. Run for the nest!' },

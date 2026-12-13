@@ -90,7 +90,7 @@ const travel = {
   start(run) { trailPacks(run, run.world.end); },
   step(run, dt) { packs(run); dawdle(run, dt); if (run.world.goalOpen && inNest(run)) run.clear(); },
 };
-export const TOSS_HOLD = 8;
+export const TOSS_HOLD = 10;
 export const ISLE = {
   trail: travel,
   danger: {
@@ -143,15 +143,14 @@ export const ISLE = {
     },
   },
   toss: {
-    start(run) { run.need = Math.round((6 + Math.min(5, run.crowd) * 1.5) * by(run.world.size, 0.85, 1, 1.15, 1.3)); },
+    start(run) { run.need = Math.round((4 + Math.min(5, run.crowd)) * by(run.world.size, 0.85, 1, 1.15, 1.3)); },
     caught(run, far) { if (far >= TOSS_FAR) { run.have++; run.best = Math.max(run.best || 0, run.have); run.emit('count', { n: run.have }); } else run.emit('short', {}); },
-    dropped(run) { if (run.have > run.best >> 1) { run.have = Math.max(run.best >> 1, run.have - 1); // half of the best so far is safe
-      run.emit('lost', { n: run.have }); } },
     step(run, dt) {
       if (run.have >= run.need) return run.clear();
       const p = run.players.get(run.egg.holder);
-      if (p && p.heldT > TOSS_HOLD) { p.heldT -= 3; if (run.have > run.best >> 1) { run.have--; run.emit('lost', { n: run.have, slow: p.id }); } }
-      waves(run, dt, 6, 0.16);
+      if (p && p.heldT > TOSS_HOLD) { // dropping it costs nothing, dawdling does; half of the best so far is safe
+        p.heldT -= 3; if (run.have > run.best >> 1) { run.have--; run.emit('lost', { n: run.have, slow: p.id }); } }
+      waves(run, dt, 8, 0.1);
     },
   },
   hop: {
