@@ -66,7 +66,8 @@ function onEvent(e) {
   if (e.k === 'shoo') toast(mine ? 'You scared the octopus away!' : `${n} scared the octopus away!`, 'good');
   if (e.k === 'sting') { tone(900, 200, 0.18, 'square', mine ? 0.18 : 0.05); if (mine) { toast('Ouch! A jellyfish.', 'bad'); buzz(90); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 9; me.vy = Math.sin(a) * 9; } }
   if (e.k === 'eel' && mine) { tone(1400, 2100, 0.1, 'square', 0.07); tone(1400, 2100, 0.1, 'square', 0.07, 0.14); buzz(40); if (!met.has('eel')) { met.add('eel'); toast('👀 Something looks out of that hole…', 'bad'); } }
-  if (e.k === 'bite') { hiss(0.16, 2400, 500, mine ? 1.6 : 0.3); tone(260, 90, 0.16, 'sawtooth', mine ? 0.3 : 0.06); if (mine) { toast('Snap! A moray eel bit you.', 'bad'); buzz([120, 40, 80]); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 10; me.vy = Math.sin(a) * 10; } else toast(`A moray eel bit ${n}!`); }
+  if (e.k === 'bite' && e.safe) { if (mine) { tone(180, 320, 0.2, 'triangle', 0.3); toast('🛡️ The eel can\'t bite through your suit!', 'good'); } }
+  else if (e.k === 'bite') { hiss(0.16, 2400, 500, mine ? 1.6 : 0.3); tone(260, 90, 0.16, 'sawtooth', mine ? 0.3 : 0.06); if (mine) { toast('Snap! A moray eel bit you.', 'bad'); buzz([120, 40, 80]); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 10; me.vy = Math.sin(a) * 10; } else toast(`A moray eel bit ${n}!`); }
   if (e.k === 'lure') { tone(880, 120, 0.4, 'sine', mine ? 0.25 : 0.06); tone(60, 45, 0.5, 'sawtooth', mine ? 0.3 : 0.05); if (mine) buzz(60); }
   if (e.k === 'chomp') { hiss(0.2, 1800, 300, mine ? 1.6 : 0.3); tone(190, 60, 0.22, 'sawtooth', mine ? 0.34 : 0.07); if (mine) { banner('CHOMP!', 'That was no pearl! It was an anglerfish', 2.6, true); buzz([150, 40, 100]); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 11; me.vy = Math.sin(a) * 11; } else toast(`An anglerfish bit ${n}!`, 'bad'); }
   if (e.k === 'pinch') { tone(1300, 700, 0.06, 'square', 0.14); tone(1500, 800, 0.06, 'square', 0.12, 0.09); if (mine) { toast('🦀 Ouch! The thief crab pinched you. WHOOSH into it!', 'bad'); buzz([50, 40, 50]); const a = Math.atan2(me.y - e.y, me.x - e.x); me.vx = Math.cos(a) * 7; me.vy = Math.abs(Math.sin(a)) * 7 + 2; } }
@@ -331,7 +332,7 @@ function frame(now) {
     const names = (v) => s.vo[1].filter((o) => o[1] === v).map((o) => who(o[0])), my = s.vo[1].find((o) => o[0] === G.id)?.[1], put = (id, v, txt) => { const b = $(id), key = txt + names(v); b.classList.toggle('my', my === v); if (b.dataset.k !== key) { b.dataset.k = key; b.replaceChildren(txt, el('small', '', names(v).join(', ') || '…')); } };
     $('vote').firstElementChild.textContent = `Go deeper? ${s.vo[0]}`; put('yes', true, '⬇ Deeper'); put('no', false, '🔍 Stay');
   }
-  $('hornBtn').hidden = !(s?.hn && diving && playing && st !== 'out' && oc && [1, 2].includes(oc[4]));
+  $('hornBtn').hidden = !(s?.hn && diving && playing && st !== 'out' && oc && [1, 2].includes(oc[4])); if (s?.hn) $('hornBtn').textContent = s.hn > 1 ? `📣 Blow the horn (${s.hn})` : '📣 Blow the horn';
 
   // asleep
   $('awake').hidden = !(awake && free); if (awake && free) { awake.step(dt); drawAwake(); }

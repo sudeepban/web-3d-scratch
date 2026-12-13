@@ -5,7 +5,7 @@ import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
 import { Gear, G } from '../deep/server/gear.js';
-import { BAG, FIRE, MATS, SHOP, price } from '../deep/shared/shop.js';
+import { BAG, FIRE, MATS, SHOP, bagSize, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
 import { Eels, E } from '../deep/server/eels.js';
 import { A, Beasts, C } from '../deep/server/beasts.js';
@@ -309,4 +309,13 @@ test('The Deep: a volcano falls asleep by chance, never because you caught its a
     const [d, a] = team(1), g = d.gear, f = g.fire[0], v = BUBBLERS[0]; g.bell = { x: 70, y: -8, fill: 0, full: false, uses: 3, in: false, by: catching ? a.id : 0 }; d.rnd = () => luck; d.octo = null; f.st = 1; f.t = FIRE.RUMBLE;
     run(d, FIRE.ERUPT + 0.3, () => { a.air = 1; at(a, catching ? v.x : 70, catching ? v.y + 5 : -8); }); assert.equal(!!g.bell.full, catching); assert.equal(f.st, st, `luck ${luck}, catching ${catching}`);
   }
+});
+
+test('The Deep: jelly builds the second level: a big pouch, a horn for two, suits no eel can bite', () => {
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const [d, a] = team(1), g = d.gear; d.rnd = rnd; d.layer = 5; d.order[4] = 'crystal'; d.next(); d.octo = null; g.store = { m: 50, k: 9, j: 99 };
+  for (const k of ['pouch', 'pouch', 'horn', 'horn', 'suit', 'suit']) g.buy(a, k); assert.equal(bagSize(g.up), 4); assert.equal(g.horn, 2); assert.equal(g.up.suit, 2); assert.equal(price('suit', g.up), null);
+  d.octo = { scare: () => true, step() {}, snap: () => null }; g.toot(a); assert.equal(g.horn, 1); g.toot(a); assert.equal(g.horn, 0); g.toot(a); assert.equal(g.horn, 0); d.octo = null;
+  d.hatch(a); const e = d.eels.list[0]; e.rest = 0; a.bag = ['m']; a.air = 1; let bite = null; for (let i = 0; i < 60 && !bite; i++) { run(d, 0.05, () => { a.air = 1; at(a, e.x + e.nx * 2, e.y + e.ny * 2); }); bite = d.ev.find((x) => x.k === 'bite'); }
+  assert.ok(bite?.safe); assert.deepEqual(a.bag, ['m'], 'you keep what you carry');
 });

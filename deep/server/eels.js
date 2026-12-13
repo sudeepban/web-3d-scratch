@@ -18,7 +18,7 @@ export class Eels {
       } else if (e.st === 2) {
         const k = Math.min(1, e.t / E.SNAP); e.hx = e.x + (e.tx - e.x) * k; e.hy = e.y + (e.ty - e.y) * k;
         const q = !e.bit && this.d.here.find((o) => o.st === 'swim' && !o.grip && Math.hypot(o.x - e.hx, o.y - e.hy) < E.BITE);
-        if (q) { e.bit = true; q.air = Math.max(0.01, q.air - E.AIR); this.d.gear.spill(q); this.d.emit('bite', { id: q.id, x: e.x, y: e.y }); }
+        if (q && this.d.gear.up.suit > 1) { e.bit = true; this.d.emit('bite', { id: q.id, x: e.x, y: e.y, safe: 1 }); } else if (q) { e.bit = true; q.air = Math.max(0.01, q.air - E.AIR); this.d.gear.spill(q); this.d.emit('bite', { id: q.id, x: e.x, y: e.y }); }
         if (k >= 1 && (e.bit || e.t > E.SNAP + 0.1)) { e.st = 3; e.t = 0; }
       } else if (e.st === 3) { const k = Math.max(0, 1 - e.t / E.BACK); e.hx = e.x + (e.tx - e.x) * k; e.hy = e.y + (e.ty - e.y) * k; if (!k) { e.st = 0; e.rest = E.REST; } }
     }

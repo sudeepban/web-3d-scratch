@@ -15,11 +15,11 @@ const PLACE = {
 };
 
 export class Gear {
-  constructor(dive) { Object.assign(this, { d: dive, store: {}, up: {}, bell: null, bits: [], fire: [], horn: false, med: 0 }); }
+  constructor(dive) { Object.assign(this, { d: dive, store: {}, up: {}, bell: null, bits: [], fire: [], horn: 0, med: 0 }); }
   /** A new layer: new materials, the volcanoes wake up, and the bell came along in the submarine, with the air that is still in it. `near`: can you swim there? */
   layer(kind, near, pearls) {
     this.bits = []; this.scatter('m', G.METAL, () => true, near, pearls); const own = PLACE[kind]; if (own) this.scatter(own[0], G.MORE, own[1], near, pearls);
-    this.fire = BUBBLERS.map((b, i) => ({ x: b.x, y: b.y, st: 0, t: -i * 14 - this.d.rnd() * 6, off: false })); if (this.bell) { this.away(); if (!this.bell.full) this.bell.fill = 0; } this.horn = !!this.up.horn;
+    this.fire = BUBBLERS.map((b, i) => ({ x: b.x, y: b.y, st: 0, t: -i * 14 - this.d.rnd() * 6, off: false })); if (this.bell) { this.away(); if (!this.bell.full) this.bell.fill = 0; } this.horn = this.up.horn || 0;
   }
   scatter(k, n, ok, near, pearls) {
     for (let i = 0, got = 0; i < 4000 && got < n; i++) {
@@ -41,7 +41,7 @@ export class Gear {
     if (!enough(cost, this.store) || !ok || this.d.phase !== 'dive') return;
     for (const m in cost) this.store[m] -= cost[m]; this.up[k] = (this.up[k] || 0) + 1;
     if (k === 'bell') { if (this.up.big) this.up.bell = 2; if (this.up.bell === 2) this.up.big = 1; this.bell ||= { ...nook(), fill: 0, full: false }; this.bell.uses = USES; }
-    if (k === 'air') this.d.sub += G.TANK; if (k === 'horn') this.horn = true; if (k === 'med') this.med++;
+    if (k === 'air') this.d.sub += G.TANK; if (k === 'horn') this.horn++; if (k === 'med') this.med++;
     this.d.emit('built', { id: p.id, what: k, n: this.up[k] }); if (k === 'med' && p.tired) this.cure(p);
   }
   /** Take the medicine: you are not dizzy any more. */
@@ -56,7 +56,7 @@ export class Gear {
     if (b.by === p.id) { if (door) this.away(); else b.by = 0; } else if (!b.by && (b.in ? door : far(b, p) < G.BELL_FAR)) { b.by = p.id; b.in = false; b.vx = b.vy = 0; }
   }
   /** The horn: the octopus lets go and swims away, wherever it is. */
-  toot(p) { if (!this.horn || !p.online || p.st === 'out' || this.d.phase !== 'dive' || !this.d.octo?.scare(p)) return; this.horn = false; this.d.emit('horn', { id: p.id }); }
+  toot(p) { if (!this.horn || !p.online || p.st === 'out' || this.d.phase !== 'dive' || !this.d.octo?.scare(p)) return; this.horn--; this.d.emit('horn', { id: p.id }); }
   /** What you carry sinks and drifts away from you, like a pearl. */
   spill(p) { for (const k of p.bag) this.bits.push({ x: p.x, y: p.y, k, vx: (this.d.rnd() - 0.5) * 9, vy: 1 + this.d.rnd(), loose: true, wait: 1.2 }); p.bag = []; }
   /** Put everything you carry into the submarine. */
@@ -88,6 +88,6 @@ export class Gear {
   }
   snap() {
     const r = (v) => Math.round(v * 100) / 100;
-    return { m: this.store, up: this.up, mt: this.bits.map((o) => [r(o.x), r(o.y), o.k]), f: this.fire.map((f) => f.st), ...(this.horn && { hn: 1 }), ...(this.med && { md: this.med }), ...(this.bell && { bl: [r(this.bell.x), r(this.bell.y), this.bell.by, r(this.bell.fill), this.bell.uses, this.bell.in ? 1 : 0] }) };
+    return { m: this.store, up: this.up, mt: this.bits.map((o) => [r(o.x), r(o.y), o.k]), f: this.fire.map((f) => f.st), ...(this.horn && { hn: this.horn }), ...(this.med && { md: this.med }), ...(this.bell && { bl: [r(this.bell.x), r(this.bell.y), this.bell.by, r(this.bell.fill), this.bell.uses, this.bell.in ? 1 : 0] }) };
   }
 }
