@@ -7,6 +7,7 @@ import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { Net, SEAT } from '../../src/net.js';
 import { SEA, BUBBLERS, KINDS, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
 import { FEEL, SWIM, diver, swim, settle } from '../shared/swim.js';
+import { mamaAt, pickTimes, seat } from '../shared/pick.js';
 import { SHOP, price } from '../shared/shop.js';
 import { Awake } from '../shared/awake.js';
 import { SeaView } from './view.js';
@@ -64,7 +65,7 @@ function onEvent(e) {
   if (e.k === 'baby') { sfx.saved(); sing(0.5); banner(mine ? 'You found the baby whale!' : `${n} found the baby whale!`, mine ? 'It follows you. Bring it to the submarine!' : 'Everybody back to the submarine!', 4); }
   if (e.k === 'mark') { mark = { x: e.x, y: e.y, t: performance.now() }; sfx.mark(); if (!mine) toast(`Captain ${n}: look here!`); }
   if (e.k === 'phase' && e.phase === 'down') { banner('Going down!', 'The pearls light up the engine', 3.6); sfx.rumble(); }
-  if (e.k === 'phase' && e.phase === 'whale') { if (G.full?.won) { sfx.saved(); banner('The baby is home!', 'Listen, somebody is coming…', 3.4); } else banner('Everything goes dark…', '', 2); sfx.song(); setTimeout(() => banner('The mama whale!', '', 3), 4200); }
+  if (e.k === 'phase' && e.phase === 'whale') { if (G.full?.won) { sfx.saved(); banner('The baby is home!', 'Listen, somebody is coming…', 3.4); } else if (G.full?.picks.length) banner('Listen…', 'Somebody heard you', 2.4); else banner('Everything goes dark…', '', 2); sfx.song(); if (!G.full?.picks.length) setTimeout(() => banner('The mama whale!', '', 3), 4200); }
 }
 
 // ---------------------------------------------------------------- the sea of this layer
@@ -190,12 +191,14 @@ function tag(key, { x, y, up = 0, text, ring = -1, help = false, always = false 
 }
 
 // ---------------------------------------------------------------- every picture
-const input = { x: 0, y: 0, kick: null }; let last = performance.now(), left = 0, held = 0, was = false, kick = null, px = me.x, py = me.y, sent = 0, beat = 0, told = false, showAt = 0, heartAt = 0;
+const input = { x: 0, y: 0, kick: null }; let last = performance.now(), left = 0, held = 0, was = false, kick = null, px = me.x, py = me.y, sent = 0, beat = 0, told = false, told2 = 0, showAt = 0, heartAt = 0;
 function frame(now) {
   const dt = Math.min(0.1, Math.max(0, now - last) / 1000), t = now / 1000; last = now;
-  const s = G.snap, mine = others.get(G.id), playing = !!mine, phase = s?.ph || 'free', whale = phase === 'whale' ? s.pt + (now - G.at) / 1000 : phase === 'over' ? 20 : -1;
-  const free = playing && whale < 0 && phase !== 'down', grip = !!mine?.k, swimming = free && st === 'swim' && !grip, diving = phase === 'dive'; controls.setEnabled(free && st !== 'out');
-  if (whale >= 0) awake = null;
+  const s = G.snap, mine = others.get(G.id), playing = !!mine, phase = s?.ph || 'free', ends = phase === 'whale' ? s.pt + (now - G.at) / 1000 : phase === 'over' ? 99 : -1;
+  // first the mama whale picks up everybody who passed out (`saving`: how far she is), then she comes for the submarine
+  const picks = (ends >= 0 && G.full?.picks) || [], plan = pickTimes(picks), saving = ends >= 0 && ends < plan.end ? ends : -1, whale = ends >= plan.end ? ends - plan.end : -1;
+  const free = playing && ends < 0 && phase !== 'down', grip = !!mine?.k, swimming = free && st === 'swim' && !grip, diving = phase === 'dive'; controls.setEnabled(free && st !== 'out');
+  if (ends >= 0) awake = null; else told2 = 0;
 
   // the button: hold and let go to whoosh; the Captain taps it to show a place
   if (controls.dropped) { controls.dropped = false; held = 0; was = false; }
@@ -226,14 +229,23 @@ function frame(now) {
     list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, st: o.s, x: o.sx, y: o.sy, vx: o.vx, vy: o.vy, a: o.a, effort: Math.min(1, Math.hypot(o.vx, o.vy) / 5), charge: o.q, asleep: o.s === 'out' });
   }
   for (const d of list) { const g = d.id === G.id ? giving : others.get(d.id).g; d.giveTo = g ? list.find((o) => o.id === g) : null; }
-  if (whale >= 0) list.forEach((d, i) => { const up = Math.min(1, Math.max(0, (whale - 5.4) / 4.2)); Object.assign(d, { st: whale < 3 ? 'sub' : 'swim', asleep: whale < 7.5, x: SEA.sub.x - 9 + i * 1.1 + (i > 2 ? 13.5 : 0), y: SEA.sub.y - (i > 2 ? 2.2 : 2.9) + up * up * 15, vx: 0, vy: 0, effort: 0 }); });
+  if (whale >= 0) list.forEach((d, i) => { const up = Math.min(1, Math.max(0, (whale - 5.4) / 4.2)); Object.assign(d, { st: whale < 3 ? 'sub' : 'swim', asleep: whale < 7.5, x: SEA.sub.x - 9 + i * 1.1 + (i > 2 ? 13.5 : 0), y: SEA.sub.y - (i > 2 ? 2.2 : 3.8) + up * up * 15, vx: 0, vy: 0, effort: 0 }); });
+  const mama = saving >= 0 ? mamaAt(picks, saving) : null;
+  if (mama || (whale >= 0 && whale < 5.2)) picks.forEach(([id], i) => { // on her back they ride along
+    const d = list.find((o) => o.id === id), k = mama ? Math.min(1, Math.max(0, (saving - plan.at[i]) / 0.5)) : 1; if (!d) return; const [mx, my, lean] = mama || [view.mama.position.x, view.mama.position.y, view.mama.rotation.z], [sx, sy] = seat(i), c = Math.cos(lean), n = Math.sin(lean);
+    if (mama && !k) return; const q = mama ? k : 1 - Math.min(1, Math.max(0, (whale - 4.2) / 0.7)); d.st = 'swim'; d.asleep = true; d.x += (mx + sx * c - sy * n - d.x) * q; d.y += (my + sx * n + sy * c - d.y) * q; d.z = mama ? 6.5 * k : 0;
+  });
+  if (saving >= 0 && told2 < picks.length && saving > plan.at[told2]) { const id = picks[told2][0]; banner(id === G.id ? 'The mama whale found you!' : `She found ${who(id)}!`, told2 ? '' : 'She never leaves anybody behind', told2 ? 1.5 : 2.2, true); sfx.saved(); if (id === G.id) buzz([60, 40, 60]); told2++; }
   const swimmers = list.filter((d) => d.st !== 'sub'), mean = (f) => swimmers.reduce((a, d) => a + f(d), 0) / swimmers.length;
   const focus = playing ? { x, y, vx: me.vx, vy: me.vy } : swimmers.length ? { x: mean((d) => d.x), y: mean((d) => d.y), vx: 0, vy: 0 } : { x: SEA.sub.x + 14 + Math.sin(t * 0.1) * 10, y: SEA.sub.y - 4, vx: 0, vy: 0 };
+  if (saving >= 0) { // look at the next diver, and then at her
+    const n = picks[Math.max(0, plan.at.findLastIndex((a) => saving > a - 1.4))], k = Math.min(1, saving / 2); focus.x += (n[1] - focus.x) * k; focus.y += (n[2] - focus.y) * k; focus.vx = focus.vy = 0;
+  }
   if (mark && now - mark.t > 7000) mark = null;
   const pearls = (s?.p || []).map((o) => { const c = o[3] === 1 && list.find((d) => others.get(d.id)?.p === o[0]); return c ? [o[0], c.x, c.y, 1] : o; });
   // the way up: in the dark moment before the whale lifts us, the deep changes into the sunny sea
   if (whale >= 5) showSea('reef', 0);
-  view.light = whale >= 5 || phase === 'free' ? 1 : lightAt(s?.l || 1); $('fade').style.opacity = whale < 0 || whale > 6.4 || s?.l === 1 ? 0 : Math.min(1, Math.max(0, whale < 5.1 ? (whale - 4.2) / 0.6 : (6.2 - whale) / 1));
+  view.light = whale >= 5 || phase === 'free' ? 1 : lightAt(s?.l || 1); $('fade').style.opacity = plan.end && Math.abs(ends - plan.end) < 0.9 ? Math.min(1, (0.9 - Math.abs(ends - plan.end)) / 0.55) : whale < 0 || whale > 6.4 || s?.l === 1 ? 0 : Math.min(1, Math.max(0, whale < 5.1 ? (whale - 4.2) / 0.6 : (6.2 - whale) / 1));
   const y0 = s?.y, baby = y0 ? (G.baby ||= { x: y0[0], y: y0[1] }) : (G.baby = null), leader = y0 && list.find((d) => d.id === y0[4]);
   if (baby) { const q = 1 - Math.exp(-10 * dt); baby.x += (y0[0] + y0[2] * age - baby.x) * q; baby.y += (y0[1] + y0[3] * age - baby.y) * q; baby.vx = y0[2]; baby.vy = y0[3]; }
   if (diving && baby && now > songAt) { songAt = now + 5200; sing(leader ? 0.12 : Math.max(0.08, 1 - Math.hypot(baby.x - x, baby.y - y) / 75)); }
@@ -244,11 +256,11 @@ function frame(now) {
   const oc = s?.o, octo = oc ? (G.octo ||= { x: oc[0], y: oc[1] }) : (G.octo = null);
   if (octo) { const q = 1 - Math.exp(-10 * dt), far = Math.hypot(oc[0] - octo.x, oc[1] - octo.y) > 9; octo.x += (oc[0] + oc[2] * age - octo.x) * (far ? 1 : q); octo.y += (oc[1] + oc[3] * age - octo.y) * (far ? 1 : q); octo.vx = oc[2]; octo.vy = oc[3]; octo.mode = MODES[oc[4]]; octo.prey = list.find((d) => d.id === oc[5]); }
   if (octo && swimming && diving && now > heartAt) { const d = Math.hypot(octo.x - x, octo.y - y), c = octo.prey?.id === G.id ? 1 : Math.max(0, 1 - d / 22); heartAt = now + 1300 - 800 * c; if (c > 0.05) { tone(58, 40, 0.15, 'sine', 0.25 + 0.4 * c); tone(54, 38, 0.15, 'sine', 0.2 + 0.3 * c, 0.2); } }
-  setMusic({ mood: whale >= 0 || phase === 'free' ? 'reef' : map.kind, chase: diving && !!octo && (octo.mode === 'hunt' || octo.mode === 'grip') && (TV || octo.prey?.id === G.id || Math.hypot(octo.x - focus.x, octo.y - focus.y) < 24), asleep: st === 'out' && free });
+  setMusic({ mood: ends >= 0 || phase === 'free' ? 'reef' : map.kind, chase: diving && !!octo && (octo.mode === 'hunt' || octo.mode === 'grip') && (TV || octo.prey?.id === G.id || Math.hypot(octo.x - focus.x, octo.y - focus.y) < 24), asleep: st === 'out' && free });
   // the bell hangs above whoever carries it
   const bl = s?.bl, holder = bl?.[2] ? list.find((d) => d.id === bl[2]) : null, bell = bl ? (G.bell ||= { x: bl[0], y: bl[1] }) : (G.bell = null); if (bell) { const gx = holder ? holder.x : bl[0], gy = holder ? holder.y + 1.25 : bl[1], q = 1 - Math.exp(-(holder ? 22 : 9) * dt); bell.x += (gx - bell.x) * q; bell.y += (gy - bell.y) * q; bell.fill = bl[3]; }
   view.lampK = 1 + 0.5 * (s?.up?.lamp || 0);
-  view.draw({ gear: s && phase !== 'free' ? { metal: s.mt, bell, fire: s.f } : null, focus, octo, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
+  view.draw({ gear: s && phase !== 'free' ? { metal: s.mt, bell, fire: s.f } : null, focus, octo, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, mama, saving, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
 
   // helping
   const can = swimming && diving, asleepNear = can && near((o) => o.s === 'out' && !o.b), friend = can && ((mine.h && others.get(mine.h)) || near((o) => o.s === 'out') || near((o) => o.s === 'swim' && o.o < 0.7));
@@ -266,7 +278,7 @@ function frame(now) {
 
   // numbers
   const cl = document.body.classList; cl.toggle('out', st === 'out' && free); cl.toggle('captain', st === 'sub'); cl.toggle('carrying', !!mine?.h);
-  $('hud').hidden = !(playing || TV) || whale >= 0; $('dash').style.setProperty('--p', st === 'sub' ? Math.min(1, Math.max(0, 1 - (showAt - now) / 5200)).toFixed(3) : charge.toFixed(3)); $('dash').firstElementChild.textContent = grip ? 'WRIGGLE' : st === 'sub' ? 'SHOW' : 'WHOOSH'; cl.toggle('grip', grip);
+  $('hud').hidden = !(playing || TV) || ends >= 0; $('dash').style.setProperty('--p', st === 'sub' ? Math.min(1, Math.max(0, 1 - (showAt - now) / 5200)).toFixed(3) : charge.toFixed(3)); $('dash').firstElementChild.textContent = grip ? 'WRIGGLE' : st === 'sub' ? 'SHOW' : 'WHOOSH'; cl.toggle('grip', grip);
   if (s) {
     const dive = diving || phase === 'down', n = Math.max(1, G.full?.divers.filter((d) => d.online).length || 1), home = s.p.filter((o) => o[3] === 2).length;
     $('row').style.visibility = dive ? '' : 'hidden'; $('air').style.visibility = dive && st !== 'sub' ? '' : 'hidden';
@@ -282,7 +294,7 @@ function frame(now) {
     const calm = phase === 'free' || phase === 'over'; if (!calm) editing = false; $('lookBtn').hidden = !(playing && calm); $('join').hidden = (playing && !editing) || TV; if (editing) $('over').hidden = true; $('qr').hidden = !(phase === 'free' && (TV || (playing && innerWidth > 1000)));
 
     for (const g of tags.values()) g.seen = false; placed = [];
-    if (whale < 0) {
+    if (ends < 0) {
       for (const o of others.values()) if (o.i !== G.id) { if (o.s === 'sub') tag(`d${o.i}`, { x: o.sx, y: o.sy, up: 30, text: `Captain ${who(o.i)}` }); else tag(`d${o.i}`, { x: o.sx, y: o.sy, up: 40, text: o.s === 'out' ? `${who(o.i)}: help!` : who(o.i), ring: o.s === 'out' ? Math.max(0.03, o.c) : diving ? o.o : -1, help: o.s === 'out', always: diving }); }
       if (playing && st !== 'out') tag('sub', { x: SEA.sub.x, y: SEA.sub.y, up: 90, text: 'Submarine', always: true });
       if (baby && !leader && songAt - now > 3000) tag('song', { x: baby.x, y: baby.y, up: 60, text: '♪ ♫', always: true });

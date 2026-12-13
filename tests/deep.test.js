@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
+import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
 import { Gear, G } from '../deep/server/gear.js';
 import { SHOP, FIRE, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
@@ -94,9 +95,17 @@ test('The Deep: carrying a friend home; being carried does not stop the bubbles'
   d.hear(b, { n: b.n, c: 0.6 }); assert.equal(b.cover, 0.6); assert.equal(d.phase, 'dive');
   at(a, SEA.sub.x + 6.2, SEA.sub.y); a.a = Math.PI; run(d, 1.2); assert.equal(b.st, 'sub'); assert.equal(a.hold, 0); assert.equal(d.phase, 'dive');
   asleep(d, c); at(a, c.x, c.y); d.grab(a); d.hear(c, { n: c.n, c: 1 }); run(d, 0.1); assert.equal(d.phase, 'whale', 'a covered screen ends it, carried or not'); assert.equal(d.why, c.id);
-  run(d, R.WHALE + 0.1); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.phase, 'dive'); assert.ok([a, b, c].every((p) => p.st === 'swim' && p.air === 1));
+  assert.deepEqual(d.full().picks.map((q) => q[0]), [c.id]); run(d, R.WHALE + 0.1); assert.equal(d.phase, 'whale', 'first she picks up who passed out'); run(d, pickTimes(d.picks).end); assert.equal(d.phase, 'over'); d.start(); assert.deepEqual(d.picks, []); assert.equal(d.phase, 'dive'); assert.ok([a, b, c].every((p) => p.st === 'swim' && p.air === 1));
 });
 
+test('The Deep: the mama whale passes under every diver who passed out', () => {
+  for (const n of [1, 2, 8]) {
+    const picks = Array.from({ length: n }, (_, i) => [i + 1, 20 + i * 16, -10 - (i % 3) * 14]), { at, end } = pickTimes(picks); assert.ok(end < 33, `${end}`);
+    picks.forEach(([, x, y], i) => { const m = mamaAt(picks, at[i]), [sx, sy] = seat(i); assert.ok(Math.hypot(m[0] + sx - x, m[1] + sy - y) < 0.1); });
+    for (let t = 0; t < end; t += 0.02) { const a = mamaAt(picks, t), b = mamaAt(picks, t + 0.02); assert.ok(a.every(Number.isFinite)); assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.6, 'she never jumps'); }
+  }
+  assert.equal(pickTimes([]).end, 0);
+});
 test('The Deep: the whale comes at once when nobody is left awake, but somebody alone may fight on', () => {
   let [d, a, b] = team(2); asleep(d, a); assert.equal(d.phase, 'dive'); b.air = 0.001; at(b, 90, -20); run(d, 0.2); assert.equal(d.phase, 'whale');
   [d, a] = team(1); asleep(d, a); run(d, 5); assert.equal(d.phase, 'dive'); d.hear(a, { n: a.n, c: 1 }); run(d, 0.1); assert.equal(d.phase, 'whale');

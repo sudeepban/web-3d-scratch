@@ -227,7 +227,7 @@ export class SeaView {
     o.face = turn(o.face, want, 1 - Math.exp(-(still || s.asleep ? 2.5 : 11) * dt));
     if (Math.abs(Math.cos(o.face)) > 0.2) o.flip = Math.cos(o.face) < 0 ? Math.PI : 0;
     o.rolled = damp(o.rolled, o.flip, 9, dt); o.legs += dt * (s.asleep ? 0.8 : 3 + 13 * s.effort + (o.fast ? 22 : 0));
-    o.man.position.set(s.x, s.y + Math.sin(t * 1.8 + o.color) * 0.07, 0); o.man.rotation.y = -0.5 * Math.cos(o.face);
+    o.man.position.set(s.x, s.y + Math.sin(t * 1.8 + o.color) * 0.07, s.z || 0); o.man.rotation.y = -0.5 * Math.cos(o.face);
     const long = 1 + (o.fast ? 0.22 : 0) - 0.16 * (s.charge || 0); o.body.rotation.set(o.rolled + Math.sin(o.legs * 0.5) * 0.06, 0, o.face, 'ZYX'); o.body.scale.set(1.12 * long, 1.12 / Math.sqrt(long), 1.12 / Math.sqrt(long));
     o.leg.forEach((l, i) => { l.rotation.z = s.asleep ? -0.25 - i * 0.2 : Math.sin(o.legs + i * Math.PI) * (0.16 + 0.4 * s.effort); });
     if ((o.next -= dt) < 0) { o.next = (s.asleep ? 1.8 : 0.9) + Math.random() * 1.2; for (let i = 0; i < (s.asleep ? 1 : 3); i++) this.blow(s.x + Math.cos(o.face) * 0.6, s.y + 0.2 + i * 0.12, s.vx * 0.3, 0.6, 0.06 + Math.random() * 0.08); }
@@ -348,6 +348,10 @@ export class SeaView {
       this.mama.position.set(x, y + lift, -0.5); this.mama.rotation.z = lerp(lerp(-0.55, 0.1, come), 0.12, up) + (up ? Math.sin(t * 2) * 0.03 : 0); this.mama.rotation.y = -0.22; this.fluke.rotation.z = Math.sin(t * (up ? 6 : 3)) * 0.4;
       this.boat.rotation.z = up * 0.08; if (Math.random() < dt * 30 && wt > 2) this.blow(x - 8 + Math.random() * 16, y + lift - 3, 0, 0, 0.15 + Math.random() * 0.2);
     }
+    if (w.mama) { // or she picks up everybody who passed out
+      const [x, y, lean] = w.mama; this.mama.visible = true; this.mama.position.set(x, y, 6); this.mama.rotation.set(0, -0.22, lean); this.fluke.rotation.z = Math.sin(t * 5) * 0.4; if (Math.random() < dt * 22) this.blow(x - 9 + Math.random() * 18, y - 2 + Math.random() * 3, 0, 0, 0.12 + Math.random() * 0.2);
+    }
+    if (wt >= 0 && this.was < 0) { this.at.x = bx - 2; this.at.y = by - 2; } this.was = wt;
     this.boat.position.y = by + lift;
     const b = w.baby; this.baby.visible = !!b; this.babyL.intensity = b ? 22 + 6 * Math.sin(t * 2) : 0;
     if (b) {
@@ -361,7 +365,7 @@ export class SeaView {
     const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : 3.4;
     this.at.x = damp(this.at.x, wt >= 0 ? bx - 2 : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
     this.at.y = damp(this.at.y, wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
-    this.back2 = damp(this.back2 || 0, wt >= 0 ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : 0, 1.6, dt); // further away, so all of the whale fits
+    this.back2 = damp(this.back2 || 0, wt >= 0 || w.mama ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : 0, 1.6, dt); // further away, so all of the whale fits
     const sh = this.shake; this.cam.position.set(this.at.x + Math.sin(t * 47) * sh, this.at.y + Math.sin(t * 61) * sh, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 3; this.scene.fog.far = this.cam.position.z + 46;
 
     // light: blue and bright above, dark in the caves, where your lamp comes on
@@ -395,7 +399,7 @@ export class SeaView {
       this.airs.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, b.z || 0), Q.identity(), S.setScalar(b.life > 0 ? b.size * Math.min(1, b.life * 3) : 0)));
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
-    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 ? w.octo : null, dt, t); this.jelly.visible = wt < 0;
+    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
     JELLIES.forEach((j, i) => { const [x, y] = jellyAt(j, w.time), q = Math.sin(t * 2.6 + i * 1.9); this.jelly.setMatrixAt(i, M4.compose(P.set(x, y, 0), Q.setFromEuler(E.set(0, t * 0.2 + i, Math.sin(t * 0.8 + i) * 0.16)), S.set(1 + q * 0.12, 1 - q * 0.14, 1 + q * 0.12))); }); this.jelly.instanceMatrix.needsUpdate = true;
     this.r.render(this.scene, this.cam);
   }
