@@ -59,6 +59,7 @@ function onEvent(e) {
   if (e.k === 'poured') { sfx.home(); hiss(1.2, 900, 300, 0.7); toast(`The submarine got ${e.n.toFixed(1)} tanks of air!`, 'good'); if (e.left) toast(`You can use the bell ${e.left === 1 ? 'one more time' : `${e.left} more times`}`); else { [2600, 3400, 2100, 4200].forEach((f, i) => tone(f, f * 0.6, 0.18, 'triangle', 0.14, 0.25 + i * 0.05)); toast('🔔 The bell broke! You can build a new one.', 'bad'); } }
   if (e.k === 'no-room' && mine) toast('The submarine is full. The bell keeps its air for later!');
   if (e.k === 'hunt') { sfx.growl(); if (mine) { banner('The octopus!', 'Swim! It is too big for narrow caves, and afraid of the submarine', 3); buzz([60, 60, 60, 60, 200]); } else toast(`The octopus is after ${n}!`, 'bad'); }
+  if (e.k === 'aim') { tone(70, 210, 0.55, 'sawtooth', mine ? 0.26 : 0.08); if (mine) { buzz(90); if (!met.has('aim')) { met.add('aim'); toast('It is going to jump. WHOOSH away!', 'bad'); } } }
   if (e.k === 'grip') { sfx.grab(); if (mine) { banner('It has you!', 'Tap WRIGGLE, again and again!', 2.2, true); buzz(400); } else { banner(`The octopus has ${n}!`, 'WHOOSH right into it!', 2.4, true); buzz(150); } }
   if (e.k === 'free') { sfx.saved(); $('banner').classList.remove('on'); toast(mine ? (e.by ? `${who(e.by)} saved you!` : 'You got away!') : e.by === G.id ? `You saved ${n} from the octopus!` : e.by ? `${who(e.by)} saved ${n}!` : `${n} got away!`, 'good'); }
   if (e.k === 'zoom') { hiss(0.9, 1800, 120, mine ? 1.6 : 0.5); tone(150, 36, 1.1, 'sawtooth', mine ? 0.3 : 0.1); if (mine) { buzz([60, 30, 200]); setTimeout(() => banner('What was THAT?', 'Something big shot down into the deep…', 2.6, true), 1100); } else toast(`Something big shot past ${n}…`); }
@@ -74,7 +75,9 @@ function onEvent(e) {
   if (e.k === 'dizzy' && mine) { buzz([80, 60, 80]); sfx.alarm(); toast('You feel dizzy! Go inside, or take medicine.', 'bad'); }
   if (e.k === 'cured') { sfx.saved(); toast(mine ? '💊 You feel fine again!' : `💊 ${n} feels fine again!`, 'good'); }
   if (e.k === 'faint' && mine) banner('No air left in here', 'You have to wait for your friends', 3);
-  if (e.k === 'grab') toast(mine ? `You are carrying ${who(e.to)}. Swim to the submarine!` : e.to === G.id ? `${n} is carrying you. Keep tapping!` : `${n} is carrying ${who(e.to)}`);
+  if (e.k === 'snap') { tone(900, 140, 0.09, 'square', 0.22); tone(1500, 300, 0.07, 'square', 0.14, 0.04); hiss(0.14, 3000, 600, 0.9); const o = others.get(e.id); if (o) view.snap(o.sx, o.sy); if (mine) { banner('🪢 SNAP!', 'The rope broke. You can build a new one', 2.6); buzz([30, 40, 90]); } else toast('🪢 SNAP! The rescue rope broke', 'bad'); }
+  if (e.k === 'grab' && e.rope) { hiss(0.25, 700, 2600, 0.8); tone(240, 620, 0.2, 'triangle', 0.16); }
+  if (e.k === 'grab') toast(mine ? `${e.rope ? 'Caught! ' : ''}You are carrying ${who(e.to)}. Swim to the submarine!` : e.to === G.id ? `${n} is carrying you. Keep tapping!` : `${n} is carrying ${who(e.to)}`);
   if (e.k === 'pearl') { if (e.home) sfx.home(); else sfx.pearl(); toast(e.home ? 'Pearl on board!' : mine ? 'You found a pearl! Bring it to the submarine.' : `${n} found a pearl!`, e.home ? 'good' : ''); }
   if (e.k === 'empty') { sfx.alarm(); toast('The submarine is out of air!', 'bad'); buzz([80, 60, 80]); }
   if (e.k === 'layer') { mark = null; const k = KINDS[G.full?.map[0]] || KINDS.reef; banner(k.name, `Layer ${e.n} of ${LAYERS}. ${k.hint}`, 4.2); sfx.home(); }
@@ -103,7 +106,7 @@ function onMessage(m) {
     for (const d of m.d) {
       const o = others.get(d.i); if (!o) { others.set(d.i, { ...d, sx: d.x, sy: d.y }); continue; }
       const { sx, sy } = o; if (d.w !== o.w && d.i !== G.id) { view.whoosh(d.i, { x: sx, y: sy, a: d.a }, 0.6); if (Math.hypot(sx - me.x, sy - me.y) < 18) sfx.whoosh(0.5, 0.35); }
-      Object.assign(o, d, Math.hypot(d.x - sx, d.y - sy) > 9 ? { sx: d.x, sy: d.y } : { sx, sy });
+      Object.assign(o, { rp: 0 }, d, Math.hypot(d.x - sx, d.y - sy) > 9 ? { sx: d.x, sy: d.y } : { sx, sy });
     }
     for (const id of others.keys()) if (!m.d.some((d) => d.i === id)) others.delete(id);
     const d = others.get(G.id);
@@ -238,7 +241,7 @@ function frame(now) {
   if (controls.held && swimming && !mine.h) held += dt; else if (was) { was = false; if (!controls.held) kick = Math.min(1, held / SWIM.CHARGE); held = 0; }
   if (mine?.h || !swimming) kick = null;
 
-  const feel = { ...FEEL, speed: FEEL.speed * FINS[s?.up?.fins || 0] * (mine?.h ? (s.up.rope ? 1.1 : 0.72) : s?.bl?.[2] === G.id && G.id ? 0.88 : 1) * (mine && mine.o < 0.12 && diving ? 0.82 : 1) };
+  const feel = { ...FEEL, speed: FEEL.speed * FINS[s?.up?.fins || 0] * (mine?.h ? (mine.rp ? 1.1 : 0.72) : s?.bl?.[2] === G.id && G.id ? 0.88 : 1) * (mine && mine.o < 0.12 && diving ? 0.82 : 1) };
   input.x = controls.x; input.y = -controls.z; left += dt;
   while (left >= SWIM.STEP) {
     left -= SWIM.STEP; px = me.x; py = me.y;
@@ -293,20 +296,20 @@ function frame(now) {
   }
   // the octopus glides between what the server tells us; the nearer it is, the faster your heart beats
   const oc = s?.o, octo = oc ? (G.octo ||= { x: oc[0], y: oc[1] }) : (G.octo = null);
-  if (octo) { const q = 1 - Math.exp(-10 * dt), far = Math.hypot(oc[0] - octo.x, oc[1] - octo.y) > 9; octo.x += (oc[0] + oc[2] * age - octo.x) * (far ? 1 : q); octo.y += (oc[1] + oc[3] * age - octo.y) * (far ? 1 : q); octo.vx = oc[2]; octo.vy = oc[3]; octo.mode = MODES[oc[4]]; octo.prey = list.find((d) => d.id === oc[5]); }
+  if (octo) { const q = 1 - Math.exp(-10 * dt), far = Math.hypot(oc[0] - octo.x, oc[1] - octo.y) > 9; octo.x += (oc[0] + oc[2] * age - octo.x) * (far ? 1 : q); octo.y += (oc[1] + oc[3] * age - octo.y) * (far ? 1 : q); octo.vx = oc[2]; octo.vy = oc[3]; octo.mode = MODES[oc[4]]; octo.leap = oc[6] || 0; octo.prey = list.find((d) => d.id === oc[5]); }
   if (octo && swimming && diving && now > heartAt) { const d = Math.hypot(octo.x - x, octo.y - y), c = octo.prey?.id === G.id ? 1 : Math.max(0, 1 - d / 22); heartAt = now + 1300 - 800 * c; if (c > 0.05) { tone(58, 40, 0.15, 'sine', 0.25 + 0.4 * c); tone(54, 38, 0.15, 'sine', 0.2 + 0.3 * c, 0.2); } }
   setMusic({ mood: ends >= 0 || phase === 'free' ? 'reef' : map.kind, chase: diving && !!octo && (octo.mode === 'hunt' || octo.mode === 'grip') && (TV || octo.prey?.id === G.id || Math.hypot(octo.x - focus.x, octo.y - focus.y) < 24), asleep: st === 'out' && free });
   // the bell hangs above whoever carries it
   const bl = s?.bl, holder = bl?.[2] ? list.find((d) => d.id === bl[2]) : null, bell = bl ? (G.bell ||= { x: bl[0], y: bl[1] }) : (G.bell = null); if (bell) { const gx = holder ? holder.x : bl[0], gy = holder ? holder.y + 1.25 : bl[1], q = 1 - Math.exp(-(holder ? 22 : 9) * dt); bell.x += (gx - bell.x) * q; bell.y += (gy - bell.y) * q; bell.fill = bl[3]; bell.uses = bl[4]; bell.in = !!bl[5]; if (bell.in) { bell.x = bl[0]; bell.y = bl[1]; } }
   view.lampK = 1 + 0.5 * (s?.up?.lamp || 0);
   const bits = [...(s?.mt || [])]; for (const d of list) { const o = others.get(d.id); if (o?.bg && d.st === 'swim' && diving) [...o.bg].forEach((k, i) => bits.push([d.x - Math.cos(d.a) * (1.35 + i * 0.5), d.y - Math.sin(d.a) * (1.35 + i * 0.5) - 0.2, k, 0.6])); } // what you carry floats behind you
-  view.draw({ gear: s && phase !== 'free' ? { bits, rope: s.up.rope ? list.filter((d) => others.get(d.id)?.h).map((d) => [d, list.find((o) => o.id === others.get(d.id).h)]).filter((o) => o[1] && Math.hypot(o[0].x - o[1].x, o[0].y - o[1].y) > 1.5) : [], bell, fire: diving ? s.f : null } : null, down: phase === 'down', inside: st === 'in' && free, air: s ? s.sub / (2 * Math.max(1, list.length)) : 0, focus, octo, eels: diving && s.e, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, mama, saving, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
+  view.draw({ gear: s && phase !== 'free' ? { bits, rope: s ? list.filter((d) => others.get(d.id)?.rp).map((d) => [d, list.find((o) => o.id === others.get(d.id).h)]).filter((o) => o[1] && Math.hypot(o[0].x - o[1].x, o[0].y - o[1].y) > 1.5) : [], bell, fire: diving ? s.f : null } : null, down: phase === 'down', inside: st === 'in' && free, air: s ? s.sub / (2 * Math.max(1, list.length)) : 0, focus, octo, eels: diving && s.e, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, mama, saving, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
 
   // helping
   const can = swimming && diving, asleepNear = can && near((o) => o.s === 'out' && !o.b, GRAB[s.up.rope ? 1 : 0]), friend = can && ((mine.h && others.get(mine.h)) || near((o) => o.s === 'out') || near((o) => o.s === 'swim' && o.o < 0.7));
   $('give').hidden = !friend; if (friend) { const txt = `Give ${who(friend.i)} air`; if ($('give').dataset.t !== txt) { $('give').dataset.t = txt; $('give').replaceChildren(txt, el('small', '', 'Hold')); } }
   giving = holding && friend && mine.o > 0.05 ? friend.i : 0; if (giving && Math.random() < dt * 14) sfx.air(); if (!friend && holding) hold(false);
-  $('grab').hidden = !(can && (mine.h || asleepNear)); if (!$('grab').hidden) { const txt = mine.h ? 'Let go' : `Carry ${who(asleepNear.i)}`; if ($('grab').textContent !== txt) $('grab').textContent = txt; }
+  $('grab').hidden = !(can && (mine.h || asleepNear)); if (!$('grab').hidden) { const txt = mine.h ? 'Let go' : Math.hypot(asleepNear.sx - x, asleepNear.sy - y) < GRAB[0] ? `Carry ${who(asleepNear.i)}` : `🪢 Rope to ${who(asleepNear.i)}`; if ($('grab').textContent !== txt) $('grab').textContent = txt; }
 
   const door = can && Math.max(Math.abs(x - SEA.sub.x) - SEA.sub.half, 0) + Math.abs(y - SEA.sub.y) < 6.2 || ((st === 'sub' || st === 'in') && diving), mineBell = holder?.id === G.id, offer = door && Object.keys(SHOP).some((k) => enough(price(k, s.up), s.m));
   $('shopBtn').hidden = !door || st === 'sub'; $('stick').lastElementChild.textContent = st === 'in' ? 'Slide to walk' : 'Slide to swim'; $('shopBtn').classList.toggle('new', !!offer); if (!door) $('shop').hidden = true; if (!$('shop').hidden) drawShop(s);

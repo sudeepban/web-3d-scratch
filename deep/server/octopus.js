@@ -1,10 +1,13 @@
-// The octopus. It wanders about until it sees a diver or hears a whoosh, and then it comes. It is a little slower than a
-// diver, too big for narrow tunnels, and stays away from the light of the submarine. Whoever it catches loses their pearl
-// and a lot of air, until a friend whooshes into it, or they wriggle free.
+// The octopus. It wanders about until it sees a diver or hears a whoosh, and then it comes. At first it is a
+// little slower than a diver, deeper down it is faster. It also pounces: it pulls back for a moment, and shoots straight
+// at where you were (LATE: so long before it jumps it makes up its mind). It is too big for narrow tunnels, and stays away
+// from the light of the submarine. Whoever it catches loses their pearl and a lot of air, until a friend whooshes into it,
+// or they wriggle free.
 import { SEA, clear, hull, room, space } from '../shared/sea.js';
 import { settle } from '../shared/swim.js';
+import { FINS } from '../shared/shop.js';
 
-export const O = { R: 1.5, SEE: 12, HEAR: 22, REACH: 2.1, SAFE: 8, ROAM: 2.4, HUNT: 5.1, FLEE: 8, HUNT_TIME: 13, LOST: 2.5, GRIP: 6, WRIGGLE: 0.45, BUMP: 4, REST: 7, HUNTS: 4, ZOOM: 17, WAIT: [16, 55], PASS: 2 }; // HUNTS: the first layer where it hunts. Before that it is nowhere to be seen, and shoots past you into the deep (PASS times, after WAIT seconds)
+export const O = { R: 1.5, SEE: 15, HEAR: 22, REACH: 2.1, SAFE: 8, ROAM: 2.4, HUNT: 6, DEEPER: 0.22, FINS: 0.6, FLEE: 8, HUNT_TIME: 18, LOST: 2.5, GRIP: 6, WRIGGLE: 0.36, BUMP: 4, REST: 4.5, LEAP: { NEAR: 10, AIM: 0.6, LATE: 0.4, V: 20, TIME: 0.57, DAZED: 0.75, WAIT: 2.2 }, HUNTS: 4, ZOOM: 17, WAIT: [16, 55], PASS: 2 }; // HUNTS: the first layer where it hunts. Before that it is nowhere to be seen, and shoots past you into the deep (PASS times, after WAIT seconds)
 export const MODES = ['roam', 'hunt', 'grip', 'flee', 'zoom', 'gone'];
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -16,7 +19,7 @@ export class Octopus {
     if (dive.layer < O.HUNTS) { this.mode = 'gone'; this.rest = O.WAIT[0] * (0.7 + dive.rnd() * 0.8); this.passed = 0; }
   }
   any() { return this.homes[Math.floor(this.d.rnd() * this.homes.length)]; }
-  set(mode) { this.mode = mode; this.t = 0; this.lost = 0; }
+  set(mode) { this.mode = mode; this.t = 0; this.lost = 0; this.leap = null; this.wait = 0.4; this.dazed = 0; }
   can(p) { return p && p.online && p.st === 'swim' && !p.grip && hull(p.x, p.y) > O.SAFE; }
   /** Somebody whooshed. Right into it: it lets go and swims away. */
   rammed(p) {
@@ -52,8 +55,12 @@ export class Octopus {
     if (this.mode === 'hunt') {
       this.lost = this.can(p) && clear(this.x, this.y, p.x, p.y) ? 0 : this.lost + dt;
       if (!this.can(p) || this.lost > O.LOST || this.t > O.HUNT_TIME) { this.set('roam'); this.rest = O.REST; this.to = this.any(); this.d.emit('lost', { id: this.prey }); } else {
-        gx = p.x; gy = p.y; v = O.HUNT + Math.min(0.9, (this.d.layer - 4) * 0.15);
-        if (far(p, this) < O.REACH) { this.d.letGo(p); this.d.drop(p); p.give = 0; p.grip = 1; p.n++; this.set('grip'); this.d.emit('grip', { id: p.id }); }
+        gx = p.x; gy = p.y; v = (O.HUNT + (this.d.layer - O.HUNTS) * O.DEEPER) * (1 + (FINS[this.d.gear.up.fins || 0] - 1) * O.FINS); const l = this.leap;
+        if (l) { // pull back, aim, and go
+          l.t += dt; if (!l.go) { v = 1; gx = this.x * 2 - p.x; gy = this.y * 2 - p.y; if (!l.to && l.t > O.LEAP.AIM - O.LEAP.LATE) { const n = far(p, this) || 1; l.to = [(p.x - this.x) / n, (p.y - this.y) / n]; } if (l.t > O.LEAP.AIM) { l.go = true; l.t = 0; } } else if (l.t > O.LEAP.TIME) { this.leap = null; this.wait = O.LEAP.WAIT; this.dazed = O.LEAP.DAZED; }
+        } else if (this.dazed > 0) { this.dazed -= dt; v = 0.6; // it missed: your chance
+        } else if ((this.wait -= dt) < 0 && !this.lost && far(p, this) < O.LEAP.NEAR) { this.leap = { t: 0, go: false }; this.d.emit('aim', { id: p.id }); }
+        if (far(p, this) < O.REACH && !(this.dazed > 0)) { this.d.letGo(p); this.d.drop(p); p.give = 0; p.grip = 1; p.n++; this.set('grip'); this.d.emit('grip', { id: p.id }); }
       }
     }
     if (this.mode === 'grip') {
@@ -66,9 +73,10 @@ export class Octopus {
     }
     const d = Math.hypot(gx - this.x, gy - this.y) || 1, k = 1 - Math.exp(-(this.mode === 'hunt' ? 2.6 : 2) * dt); // it needs a moment to turn
     this.vx += (((gx - this.x) / d) * v - this.vx) * k; this.vy += (((gy - this.y) / d) * v - this.vy) * k;
+    if (this.leap?.go) { [this.vx, this.vy] = this.leap.to.map((v) => v * O.LEAP.V); }
     const bx = this.x, by = this.y; this.x += this.vx * dt; this.y = Math.min(-2, this.y + this.vy * dt); settle(this, O.R);
     if (this.mode === 'roam' && Math.hypot(this.x - bx, this.y - by) < v * dt * 0.25) { this.stuck = (this.stuck || 0) + dt; if (this.stuck > 1.5) { this.stuck = 0; this.to = this.any(); } } else this.stuck = 0;
     if (room(this.x, this.y) < 0.4) { const h = this.any(); this.x = h.x; this.y = h.y; } // never inside stone
   }
-  snap() { const r = (v) => Math.round(v * 100) / 100; return [r(this.x), r(this.y), r(this.vx), r(this.vy), MODES.indexOf(this.mode), this.mode === 'hunt' || this.mode === 'grip' ? this.prey : 0]; }
+  snap() { const r = (v) => Math.round(v * 100) / 100; return [r(this.x), r(this.y), r(this.vx), r(this.vy), MODES.indexOf(this.mode), this.mode === 'hunt' || this.mode === 'grip' ? this.prey : 0, this.leap ? (this.leap.go ? 2 : 1) : 0]; }
 }

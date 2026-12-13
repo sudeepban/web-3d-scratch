@@ -166,9 +166,9 @@ test('The Deep: on layer 3 the octopus only shoots past, down into the deep', ()
   assert.ok(zooms >= 10, `${zooms} of 20`);
 });
 test('The Deep: you can outswim the octopus, wriggle free, and the submarine and narrow tunnels are safe', () => {
-  let [d, a] = team(1); d.layer = 4; d.octo = new Octopus(d, [[90, -20]]); let o = d.octo; o.rest = 0; o.x = 96; o.y = -14; at(a, 88, -14); run(d, 1, () => { a.air = 1; }); assert.equal(o.mode, 'hunt');
-  run(d, 3.4, () => { a.air = 1; a.x -= (FEEL.speed * 0.95) / 30; }); assert.equal(a.grip, 0); assert.ok(hull(a.x, a.y) < O.SAFE); run(d, 0.1); assert.equal(o.mode, 'roam', 'it gives up at the submarine');
-  at(a, 84, -15); o.x = 85; o.y = -15; o.rest = 0; run(d, 1, () => { a.air = 1; }); assert.equal(a.grip, 1); for (let i = 0; i < 14; i++) d.hear(a, { n: a.n, w: 1 }); run(d, 0.1); assert.equal(a.grip, 0, 'wriggled free');
+  let [d, a] = team(1); d.layer = 4; d.octo = new Octopus(d, [[90, -20]]); let o = d.octo; o.rest = 0; o.x = 96; o.y = -14; at(a, 88, -14); run(d, 0.3, () => { a.air = 1; }); assert.equal(o.mode, 'hunt');
+  run(d, 3.4, () => { a.air = 1; a.x -= (FEEL.speed * (o.leap?.go ? 2.4 : 0.95)) / 30; }); assert.equal(a.grip, 0, 'swim away, and whoosh when it jumps'); assert.ok(hull(a.x, a.y) < O.SAFE); run(d, 0.1); assert.equal(o.mode, 'roam', 'it gives up at the submarine');
+  at(a, 84, -15); o.x = 85; o.y = -15; o.rest = 0; run(d, 1, () => { a.air = 1; }); assert.equal(a.grip, 1); for (let i = 0; i < 18; i++) d.hear(a, { n: a.n, w: 1 }); run(d, 0.1); assert.equal(a.grip, 0, 'wriggled free');
   o.x = 102; o.y = -9; o.vx = o.vy = 0; o.set('hunt'); o.prey = a.id; run(d, 12, () => { at(a, 107, -36.5); a.air = 1; }); assert.equal(a.grip, 0, 'too big for the tunnel');
 });
 
@@ -213,7 +213,8 @@ test('The Deep: the workshop, and air from a volcano with the bell', () => {
 });
 
 test('The Deep: rope, nozzle, horn and sting-proof suits do what they say', () => {
-  const [d, a, b] = team(2), g = d.gear; at(a, 96, -14); at(b, 90, -14); asleep(d, b); at(b, 90, -14); d.grab(a); assert.equal(a.hold, 0, 'too far'); g.up.rope = 1; d.grab(a); assert.equal(a.hold, b.id); d.grab(a);
+  const [d, a, b] = team(2), g = d.gear; at(a, 96, -14); at(b, 90, -14); asleep(d, b); at(b, 90, -14); d.grab(a); assert.equal(a.hold, 0, 'too far'); g.up.rope = 1; d.grab(a); assert.equal(a.hold, b.id); assert.ok(a.rope); d.ev.length = 0; d.grab(a); assert.ok(!a.rope && d.ev.some((e) => e.k === 'snap' && e.id === a.id), 'it breaks'); assert.equal(g.up.rope, 0); assert.deepEqual(price('rope', g.up), { k: 3 }, 'build another one');
+  g.up.rope = 1; at(b, 94.5, -14); d.grab(a); assert.equal(a.hold, b.id); assert.ok(!a.rope && g.up.rope, 'close by you do not need it'); d.grab(a); g.up.rope = 0;
   const w = BUBBLERS[0]; g.fire[0].t = -99; g.up.nozzle = 1; a.air = 0.2; run(d, 5, () => { at(a, w.x, w.y + 2); }); assert.ok(a.air > 0.95, 'full to the top');
   const c = team(1), e = c[0], p = c[1]; e.layer = 5; const o = (e.octo = new Octopus(e, [[90, -20]])); e.gear.up.horn = 1; e.gear.horn = true; e.gear.toot(p); assert.ok(e.gear.horn, 'nothing to scare: you keep it');
   o.rest = 0; o.x = 92; o.y = -14; at(p, 89.5, -14); run(e, 1, () => { p.air = 1; }); assert.equal(p.grip, 1); e.gear.toot(p); assert.equal(p.grip, 0); assert.equal(o.mode, 'flee'); assert.ok(!e.gear.horn); o.set('hunt'); e.gear.toot(p); assert.equal(o.mode, 'hunt', 'once on every layer');
@@ -261,4 +262,14 @@ test('The Deep: a moray eel warns you, snaps once, and has to rest', () => {
   at(a, x, y); a.air = 1; run(d, E.REST); a.air = 1; a.bag = ['m']; e.st = 0; e.rest = 0; run(d, 0.3, () => at(a, x, y)); assert.equal(e.st, 1); assert.ok(a.air > 0.95, 'only a warning');
   run(d, 0.8, () => at(a, x, y)); assert.ok(a.air < 0.93); assert.equal(a.bag.length, 0); assert.ok(d.ev.some((q) => q.k === 'bite')); d.ev.length = 0; run(d, 3, () => at(a, x, y)); assert.ok(!d.ev.some((q) => q.k === 'bite'), 'it rests');
   e.st = 0; e.rest = 0; run(d, 0.3, () => at(a, x, y)); at(a, 69, -12); run(d, 1); assert.ok(!d.ev.some((q) => q.k === 'bite'), 'quick enough'); d.layer = 2; assert.equal(new Eels(d).list.length, 0);
+});
+
+test('The Deep: the octopus gets faster deeper down, and pounces', () => {
+  const chase = (layer, fins) => {
+    const [d, a] = team(1); d.layer = layer; d.gear.up.fins = fins; const o = (d.octo = new Octopus(d, [[100, -16]])); o.rest = 0; o.x = 96; o.y = -14; let top = 0; at(a, 88, -14);
+    run(d, 4, () => { a.air = 1; if (!a.grip) at(a, 88, -14); if (o.mode === 'hunt' && !o.leap) top = Math.max(top, Math.hypot(o.vx, o.vy)); }); return { top, got: d.ev.some((e) => e.k === 'grip') };
+  };
+  const slow = chase(4, 0), deep = chase(9, 0), fins = chase(9, 3); assert.ok(slow.top < FEEL.speed, `${slow.top}`); assert.ok(deep.top > slow.top + 0.5 && fins.top > deep.top + 0.5, `${slow.top} ${deep.top} ${fins.top}`); assert.ok(slow.got);
+  const [d, a] = team(1); d.layer = 6; const o = (d.octo = new Octopus(d, [[100, -16]])); o.rest = 0; o.x = 96; o.y = -14; let went = false, hit = false;
+  run(d, 6, () => { a.air = 1; const l = o.leap; if (l?.go) went = true; if (went && !l) return; at(a, l?.go ? o.x - 4 : o.x - 7, l?.go ? o.y + 3.4 : o.y); if (a.grip) hit = true; }); assert.ok(went, 'it pounced'); assert.ok(d.ev.some((e) => e.k === 'aim'), 'and warned first'); assert.ok(!hit);
 });

@@ -80,9 +80,13 @@ export class Dive {
     if (p.st !== 'swim' || p.grip || !p.online || this.phase !== 'dive') return;
     if (p.hold) return this.letGo(p);
     const f = this.here.filter((o) => o.st === 'out' && !o.by && far(o, p) < GRAB[this.gear.up.rope ? 1 : 0]).sort((a, b) => far(a, p) - far(b, p))[0];
-    if (f) { p.hold = f.id; f.by = p.id; this.emit('grab', { id: p.id, to: f.id }); }
+    if (!f) return; p.hold = f.id; f.by = p.id; p.rope = far(f, p) >= GRAB[0]; if (p.rope) this.gear.up.rope = 0; // only when you can't reach them without it
+    this.emit('grab', { id: p.id, to: f.id, rope: p.rope });
   }
-  letGo(p) { const f = this.players.get(p.hold); if (f) f.by = 0; p.hold = 0; const c = this.players.get(p.by); if (c) c.hold = 0; p.by = 0; }
+  letGo(p) {
+    const f = this.players.get(p.hold); if (f) f.by = 0; p.hold = 0; const c = this.players.get(p.by); if (c) c.hold = 0; p.by = 0;
+    for (const q of [p, c]) if (q?.rope) { q.rope = false; this.emit('snap', { id: q.id }); } // the rope only holds for one rescue
+  }
   /** A dropped pearl drifts away from you and sinks, and so does all you carry. */
   drop(p) { this.gear.spill(p); const o = this.pearls.find((q) => q.id === p.pearl); p.pearl = 0; if (o) Object.assign(o, { st: 0, x: p.x, y: p.y, vx: (this.rnd() < 0.5 ? -1 : 1) * (3 + this.rnd() * 2.5), vy: 1.5, loose: true }); }
   /** The Captain shows everybody a place. */
@@ -218,7 +222,7 @@ export class Dive {
   snap() {
     const r = (v, k = 100) => Math.round(v * k) / k;
     return { t: 's', ph: this.phase, pt: r(this.phaseT), l: this.layer, sub: r(this.sub), tank: this.tank,
-      d: [...this.players.values()].filter((p) => p.st !== 'away').map((p) => ({ i: p.id, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), a: r(p.a), o: r(p.air, 1000), s: p.st, p: p.pearl, bg: p.bag.join(''), h: p.hold, b: p.by, g: p.give, c: r(p.cover), w: p.w, n: p.n, t: p.tired && this.here.length > 1 ? (p.st === 'swim' ? Math.max(1, Math.ceil(p.dizzy)) : 99) : 0, k: p.grip, q: r(p.charge) })),
+      d: [...this.players.values()].filter((p) => p.st !== 'away').map((p) => ({ i: p.id, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), a: r(p.a), o: r(p.air, 1000), s: p.st, p: p.pearl, bg: p.bag.join(''), h: p.hold, ...(p.rope && { rp: 1 }), b: p.by, g: p.give, c: r(p.cover), w: p.w, n: p.n, t: p.tired && this.here.length > 1 ? (p.st === 'swim' ? Math.max(1, Math.ceil(p.dizzy)) : 99) : 0, k: p.grip, q: r(p.charge) })),
       p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.vote && { vo: [Math.ceil(this.vote.t), [...this.vote.by]] }), ...(this.going && { go: 1 }), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && this.octo.mode !== 'gone' && { o: this.octo.snap() }), ...(this.eels?.list.length && { e: this.eels.snap() }), ...this.gear.snap() };
   }
 }

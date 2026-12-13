@@ -262,7 +262,7 @@ export class SeaView {
       c: bit(mergeGeometries([spike(2.3, 0.26, 0, 0), spike(1.8, 0.19, 0.26, -0.5), spike(1.7, 0.18, -0.26, 0.5)]).scale(1.35, 1.35, 1.35), '#d9f4ff', '#4fb0ff', 0.8),
       j: bit(mergeGeometries([gem(0.4, 1), gem(0.18, 0).translate(0.42, 0.3, 0), gem(0.13, 0).translate(-0.36, 0.36, 0)]), '#d8ff9a', '#4fd61e', 0.9, { transparent: true, opacity: 0.85 }),
     };
-    this.rope = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.1, 0.1), new THREE.MeshLambertMaterial({ color: '#d8ef7a', emissive: '#5f7a12', emissiveIntensity: 0.5 }), 8); this.rope.frustumCulled = false; this.rope.count = 0; this.scene.add(this.rope);
+    this.rope = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.1, 0.1), new THREE.MeshLambertMaterial({ color: '#d8ef7a', emissive: '#5f7a12', emissiveIntensity: 0.5 }), 24); this.rope.frustumCulled = false; this.rope.count = 0; this.scene.add(this.rope);
     // the bell: glass with a brass rim, and the air inside it
     const brass = '#e0a03c'; this.bell = new THREE.Group(); this.bell.add(new THREE.Mesh(paint([[new THREE.TorusGeometry(0.78, 0.12, 4, 9).rotateX(Math.PI / 2).translate(0, -0.35, 0), brass], [new THREE.TorusGeometry(0.6, 0.06, 4, 9).rotateX(Math.PI / 2).translate(0, 0.25, 0), brass], [gem(0.17, 0).translate(0, 0.72, 0), brass], [new THREE.TorusGeometry(0.17, 0.05, 4, 7).translate(0, 0.95, 0), brass]]), this.mat));
     this.airIn = new THREE.Mesh(gem(0.62, 1), new THREE.MeshLambertMaterial({ color: '#d8fbff', emissive: '#5fe3ff', emissiveIntensity: 0.9, flatShading: true })); this.bell.add(this.airIn, new THREE.Mesh(new THREE.SphereGeometry(0.76, 9, 5, 0, Math.PI * 2, 0, 1.75), new THREE.MeshLambertMaterial({ color: '#a8ecff', emissive: '#2f86a8', emissiveIntensity: 0.4, flatShading: true, transparent: true, opacity: 0.42, depthWrite: false })));
@@ -270,11 +270,13 @@ export class SeaView {
     this.cracks = [crack(0.25, [[-0.2, 0.42], [0.02, 0.22], [-0.1, 0.05], [0.16, -0.14]]), crack(-0.45, [[0.15, 0.4], [-0.08, 0.24], [0.1, 0.02], [-0.14, -0.1], [0.02, -0.28]])].map((c) => { const m = new THREE.Mesh(c, new THREE.MeshBasicMaterial({ vertexColors: true })); this.bell.add(m); return m; });
     this.bell.visible = false; this.scene.add(this.bell); this.fireL = new THREE.PointLight('#ff8a3c', 0, 22, 1.2); this.scene.add(this.fireL); this.shake = 0; this.lampK = 1;
   }
+  /** The rescue rope breaks: pieces of it fly away. */
+  snap(x, y) { this.ends = { x, y, t: 0 }; }
   /** Materials, the rope, the bell and the volcanoes. `g`: bits [[x, y, which, size]], rope [[who pulls, who is pulled]], bell {x, y, fill, uses, in: hangs in the submarine}, fire [0 quiet, 1 rumbles, 2 erupts, 3 asleep] */
   gear(g, dt, t) {
     const n = {}; for (const [x, y, k, size = 1] of g.bits || []) { const m = this.bits[k], i = (n[k] = (n[k] || 0) + 1) - 1; if (m && i < 48) m.setMatrixAt(i, M4.compose(P.set(x, y + 0.1 + Math.sin(t * 2 + x * 3) * 0.06, size < 1 ? 0.5 : 0.2), Q.setFromEuler(E.set(k === 'm' ? 0.5 : 0.2, t * 0.9 + x, 0.2)), S.setScalar(size))); }
     for (const k in this.bits) { this.bits[k].count = Math.min(48, n[k] || 0); this.bits[k].instanceMatrix.needsUpdate = true; }
-    const ropes = (g.rope || []).slice(0, 8); ropes.forEach(([a, b], i) => this.rope.setMatrixAt(i, M4.compose(P.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0.4), Q.setFromEuler(E.set(0, 0, Math.atan2(b.y - a.y, b.x - a.x))), S.set(Math.hypot(b.x - a.x, b.y - a.y), 1, 1)))); this.rope.count = ropes.length; this.rope.instanceMatrix.needsUpdate = true;
+    const ropes = (g.rope || []).slice(0, 8); ropes.forEach(([a, b], i) => this.rope.setMatrixAt(i, M4.compose(P.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0.4), Q.setFromEuler(E.set(0, 0, Math.atan2(b.y - a.y, b.x - a.x))), S.set(Math.hypot(b.x - a.x, b.y - a.y), 1, 1)))); let k = ropes.length; if (this.ends) { const o = this.ends; o.t += dt; for (let i = 0; i < 7 && k < 24; i++) this.rope.setMatrixAt(k++, M4.compose(P.set(o.x + Math.cos(i * 0.9) * (0.5 + o.t * 2.4), o.y + Math.sin(i * 0.9) * (0.4 + o.t * 1.6) - o.t * o.t * 1.5, 0.9), Q.setFromEuler(E.set(0, 0, i * 1.7 + o.t * 5)), S.setScalar(Math.max(0.01, 0.6 - o.t * 0.3)).setY(Math.max(0.1, 1.6 - o.t)))); if (o.t > 1.6) this.ends = null; } this.rope.count = k; this.rope.instanceMatrix.needsUpdate = true;
     this.bell.visible = !!g.bell; if (g.bell) { const b = g.bell; this.bell.position.set(b.x, b.y, b.in ? -0.2 : 0.1); this.bell.scale.setScalar(b.in ? 0.62 : 1); this.cracks.forEach((c, i) => { c.visible = b.uses <= 2 - i; }); this.bell.rotation.z = Math.sin(t * 1.7) * (b.in ? 0.04 : 0.08); this.airIn.visible = b.fill > 0.02; this.airIn.scale.set(1, 0.9, 1).multiplyScalar(Math.cbrt(b.fill) * (1 + Math.sin(t * 5) * 0.03)); this.airIn.rotation.y = t; }
     let best = 0, shake = 0;
     BUBBLERS.forEach((b, i) => {
@@ -325,8 +327,8 @@ export class SeaView {
   octopus(o, dt, t) {
     this.octo.visible = this.arms.visible = !!o; this.eyeL.intensity = o ? (o.mode === 'roam' ? 6 : 22) : 0; if (!o && this.zoomed) for (let i = 0; i < 9; i++) this.ink(this.zoomed[0] + (Math.random() - 0.5) * 3, this.zoomed[1] - Math.random() * 2); this.zoomed = o?.mode === 'zoom' ? [o.x, o.y] : null; if (!o) return;
     const c = this.oc, v = Math.hypot(o.vx, o.vy), flee = o.mode === 'flee', hunt = o.mode === 'hunt', grip = o.mode === 'grip', zoom = o.mode === 'zoom', near = o.prey && Math.hypot(o.prey.x - o.x, o.prey.y - o.y) < 5;
-    c.lean = damp(c.lean, clamp(o.vx * (flee ? -0.16 : 0.07), -0.9, 0.9), 4, dt); c.grab = damp(c.grab, grip ? 1 : hunt && near ? 0.7 : hunt ? 0.35 : 0, 4, dt); c.wave += dt * (grip ? 5 : 1.6 + v * 0.75);
-    const breathe = 1 + Math.sin(c.wave) * 0.05, y = o.y + (zoom ? -0.9 : 0.9); this.octo.position.set(o.x, y, -0.2); this.octo.rotation.set(0.1, clamp(o.vx * 0.12, -0.6, 0.6), zoom ? Math.PI : -c.lean); this.octo.scale.set(1.25 * breathe * (zoom ? 0.85 : 1), (1.25 / breathe) * (zoom ? 1.3 : 1), 1.25 * breathe); /* it zooms head first, with its arms behind it */ this.eyeL.position.set(o.x, o.y + 1, 4); this.eyesM.emissiveIntensity = hunt || grip ? 1.6 + Math.sin(t * 12) * 0.4 : 1;
+    c.lean = damp(c.lean, clamp(o.vx * (flee ? -0.16 : 0.07), -0.9, 0.9), 4, dt); c.puff = damp(c.puff || 0, o.leap === 1 ? 1 : o.leap === 2 ? -1 : 0, 14, dt); c.grab = damp(c.grab, grip || o.leap === 2 ? 1 : o.leap === 1 ? 0 : hunt && near ? 0.7 : hunt ? 0.35 : 0, 4, dt); c.wave += dt * (grip ? 5 : 1.6 + v * 0.75);
+    const breathe = 1 + Math.sin(c.wave) * 0.05, y = o.y + (zoom ? -0.9 : 0.9); this.octo.position.set(o.x, y, -0.2); this.octo.rotation.set(0.1, clamp(o.vx * 0.12, -0.6, 0.6), zoom ? Math.PI : -c.lean); this.octo.scale.set(1.25 * breathe * (zoom ? 0.85 : 1), (1.25 / breathe) * (zoom ? 1.3 : 1), 1.25 * breathe); this.octo.scale.multiplyScalar(1 + c.puff * 0.16); if (o.leap === 1) this.octo.position.x += Math.sin(t * 55) * 0.07; /* it zooms head first, with its arms behind it */ this.eyeL.position.set(o.x, o.y + 1, 4); this.eyesM.emissiveIntensity = o.leap ? 3 : hunt || grip ? 1.6 + Math.sin(t * 12) * 0.4 : 1;
     const aim = o.prey ? Math.atan2(o.prey.y - o.y + 0.6, o.prey.x - o.x) : -Math.PI / 2; let n = 0;
     for (let i = 0; i < 8; i++) {
       const s = (i - 3.5) / 3.5; let x = o.x + s * 0.95, yy = o.y + 0.15, z = (i % 2 ? 0.75 : -0.75), a = -Math.PI / 2 + s * 1.15 - c.lean * 0.8; a = zoom ? Math.PI / 2 - s * 0.4 : turn(a, aim + s * 0.5, c.grab * (grip ? 0.25 : 0.75));
@@ -335,7 +337,7 @@ export class SeaView {
         this.arms.setMatrixAt(n++, M4.compose(P.set(x, yy, z), Q.setFromEuler(E.set(0, 0, a - Math.PI / 2)), S.set(size, 0.62, size))); x += Math.cos(a) * 0.6; yy += Math.sin(a) * 0.6; z += grip ? (0.4 - z) * 0.12 : 0;
       }
     }
-    this.arms.instanceMatrix.needsUpdate = true; if (flee && Math.random() < dt * 40) this.ink(o.x, o.y); if (zoom) for (let i = 0; i < 3; i++) this.blow(o.x + Math.random() * 2 - 1, o.y + 2 + Math.random() * 3, 0, 1, 0.1 + Math.random() * 0.2, 1);
+    this.arms.instanceMatrix.needsUpdate = true; if (flee && Math.random() < dt * 40) this.ink(o.x, o.y); if (zoom || o.leap === 2) for (let i = 0; i < 3; i++) this.blow(o.x + Math.random() * 2 - 1, o.y + 2 + Math.random() * 3, 0, 1, 0.1 + Math.random() * 0.2, 1);
   }
   /** A dark cloud behind it when it swims away. */
   ink(x, y) { const b = this.inks.find((o) => o.life <= 0); if (b) Object.assign(b, { x: x + Math.random() - 0.5, y: y + Math.random() - 0.5, life: 2.2, size: 0.5 + Math.random() * 0.6 }); }
