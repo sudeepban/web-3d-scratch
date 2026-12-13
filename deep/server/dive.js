@@ -9,7 +9,7 @@ import { SWIM, settle } from '../shared/swim.js';
 export const R = {
   TANK: 38, TANK_LESS: 2, TANK_MIN: 26, // seconds of air: on the first layer, less on each deeper one, and never under
   WHOOSH: 0.025, REFILL: 0.45, GIVE: 0.16, GIVE_FAR: 3, GIVE_KEEP: 0.04, WAKE: 0.25, // parts of a tank (a second)
-  GRAB_FAR: 3, DOCK: 1.5, HOME: 5, PER_DIVER: 1.5, // refills in the submarine for each diver, at the start and on every layer
+  GRAB_FAR: 3, DOCK: 1.5, HOME: 5, PER_DIVER: 1.5, MORE: 1, ALONE: [2.5, 2], // refills in the submarine for each diver: at the start, and how many come back on every new layer. ALONE: the least of both
   SPRING: 0.085, SPRING_MAX: 0.5, HOT: 0.3, PEARLS: 3, SHOW: 5, SINK: 1.7, DOWN, WHALE: 11, AWAY: 90,
   BABY_FAR: 2.4, BABY_SPEED: 6.2, // how near you must be for the baby whale to follow you, and how fast it swims
   STING: 0.12, OCTO_FROM: 3, // what a jellyfish costs, and the first layer with the octopus
@@ -44,7 +44,7 @@ export class Dive {
     Object.assign(this, { layer: 1, sub: 0, why: 0, saves: 0, seen: [], won: false, picks: [] }); this.gear = new Gear(this); this.next();
   }
   next() {
-    const n = Math.max(1, this.here.length); this.sub = Math.min(this.sub + Math.max(2.5, R.PER_DIVER * n), 4 * n); // a little extra for somebody alone
+    const n = Math.max(1, this.here.length), first = this.layer === 1; this.sub = Math.min(this.sub + Math.max(R.ALONE[first ? 0 : 1], (first ? R.PER_DIVER : R.MORE) * n), 4 * n); // a little extra for somebody alone
     for (const p of this.players.values()) this.place(p);
     const spots = this.newSea(), places = [...spots], pick = []; this.baby = null;
     this.octo = this.layer >= R.OCTO_FROM ? new Octopus(this, spots) : null;

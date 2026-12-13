@@ -124,7 +124,7 @@ test('The Deep: three pearls and everybody home takes you down, with the air you
   for (const o of d.pearls) { at(a, o.x, o.y); run(d, 0.1); assert.equal(a.pearl, o.id); at(a, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); assert.equal(o.st, 2); }
   at(b, 100, -10); run(d, 0.2); assert.equal(d.phase, 'dive', 'not without your friend');
   at(b, SEA.sub.x + 9, SEA.sub.y); run(d, 0.2); assert.equal(d.phase, 'down'); const s = d.sub; run(d, R.DOWN + 0.1);
-  assert.equal(d.layer, 2); assert.equal(d.phase, 'dive'); assert.ok(d.sub > s + 2); assert.ok(d.tank < R.TANK);
+  assert.equal(d.layer, 2); assert.equal(d.phase, 'dive'); assert.ok(Math.abs(d.sub - s - 2 * R.MORE) < 0.1, 'one refill each comes back'); assert.ok(d.tank < R.TANK);
 });
 
 test('The Deep: ten layers, the reef first, never the same twice in a row, and the baby whale wins it', () => {
