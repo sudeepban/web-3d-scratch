@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, space, hull } from '../deep/shared/sea.js';
+import { SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
+import { Octopus, O } from '../deep/server/octopus.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
 
 const go = (s, input, secs) => { for (let t = 0; t < secs; t += SWIM.STEP) swim(s, input, SWIM.STEP); return s; };
@@ -130,6 +131,28 @@ test('The Deep: ten layers, the reef first, never the same twice in a row, and t
 test('The Deep: hats and patterns, and changing them later', () => {
   const [d, a, b] = team(2, false); assert.deepEqual([a.hat, a.suit], [0, 0]); d.dress(a, { name: 'Ada', color: 4, hat: 3, suit: 2 }); assert.deepEqual([a.name, a.color, a.hat, a.suit], ['Ada', 4, 3, 2]);
   d.dress(b, { name: 'B', color: 5, hat: 99, suit: 'x' }); assert.deepEqual([b.hat, b.suit], [0, 0]); d.dress(b, { name: 'B', color: 4, hat: 1 }); assert.notEqual(b.color, 4, 'that colour is taken'); assert.equal(d.full().divers[0].hat, 3);
+});
+
+test('The Deep: the octopus hunts, grabs, and lets go when a friend whooshes into it', () => {
+  const [d, a, b] = team(2); d.octo = new Octopus(d, [[90, -20], [100, -16]]); const o = d.octo, far = (p) => Math.hypot(p.x - o.x, p.y - o.y); o.rest = 0; o.x = 92; o.y = -16; at(b, 70, -10);
+  a.pearl = d.pearls[0].id; d.pearls[0].st = 1; run(d, 8, () => { if (!a.grip) at(a, 82, -15); a.air = 0.8; b.air = 1; if (a.grip) o.t = 0; }); assert.equal(a.grip, 1, 'it got Ada'); assert.equal(a.pearl, 0); assert.ok(far(a) < 2.2);
+  const n = a.n, x = a.x; d.hear(a, { n, x: 70, y: -10, vx: 0, vy: 0, a: 0 }); assert.equal(a.x, x, 'held tight'); const air = a.air; run(d, 1); assert.ok(a.air < air - 2.5 / d.tank, 'air goes fast');
+  const y0 = o.y; o.x = 124; o.y = -46; run(d, 0.2); o.x = 88; o.y = y0; o.t = 0; a.air = 0.8; run(d, 0.3); // it bumped into rock
+  at(b, o.x + 2, o.y); d.hear(b, { n: b.n, x: o.x + 2, y: o.y, vx: 0, vy: 0, a: 0, w: 1 }); assert.equal(a.grip, 0); assert.ok(a.n > n); assert.equal(o.mode, 'flee'); assert.ok(d.ev.some((e) => e.k === 'free' && e.by === b.id));
+  run(d, 2, () => { a.air = b.air = 1; }); assert.ok(far(a) > 6, 'it swims away');
+});
+
+test('The Deep: you can outswim the octopus, wriggle free, and the submarine and narrow tunnels are safe', () => {
+  let [d, a] = team(1); d.octo = new Octopus(d, [[90, -20]]); let o = d.octo; o.rest = 0; o.x = 96; o.y = -14; at(a, 88, -14); run(d, 1, () => { a.air = 1; }); assert.equal(o.mode, 'hunt');
+  run(d, 3.4, () => { a.air = 1; a.x -= (FEEL.speed * 0.95) / 30; }); assert.equal(a.grip, 0); assert.ok(hull(a.x, a.y) < O.SAFE); run(d, 0.1); assert.equal(o.mode, 'roam', 'it gives up at the submarine');
+  at(a, 84, -15); o.x = 85; o.y = -15; o.rest = 0; run(d, 1, () => { a.air = 1; }); assert.equal(a.grip, 1); for (let i = 0; i < 14; i++) d.hear(a, { n: a.n, w: 1 }); run(d, 0.1); assert.equal(a.grip, 0, 'wriggled free');
+  o.x = 102; o.y = -9; o.vx = o.vy = 0; o.set('hunt'); o.prey = a.id; run(d, 12, () => { at(a, 107, -36.5); a.air = 1; }); assert.equal(a.grip, 0, 'too big for the tunnel');
+});
+
+test('The Deep: jellyfish sting a little, and monsters never break the sea', () => {
+  const [d, a] = team(1); goodSea('kelp', d.rnd); assert.ok(JELLIES.length >= 3); for (const j of JELLIES) for (let t = 0; t < 60; t += 3) assert.ok(space(...jellyAt(j, t)) > 0.2, 'in the water');
+  at(a, ...jellyAt(JELLIES[0], d.phaseT)); const air = a.air; run(d, 0.2); assert.ok(a.air < air - R.STING + 0.001 && a.air > air - R.STING - 0.02); assert.ok(d.ev.some((e) => e.k === 'sting'));
+  for (const kind of ['wreck', 'vents', 'crystal', 'dark', 'den']) { const g = goodSea(kind, d.rnd), o = (d.octo = new Octopus(d, g.pearls)); let went = 0, px = o.x, py = o.y; run(d, 40, () => { at(a, 62, -17); a.air = 1; d.phase = 'dive'; assert.ok(space(o.x, o.y) > 0.5, `${kind} ${o.x} ${o.y}`); went += Math.hypot(o.x - px, o.y - py); px = o.x; py = o.y; }); assert.ok(went > 20, `${kind}: it moves about (${went.toFixed(1)})`); }
 });
 
 test('The Deep: rubbish messages, leaving and bad Wi-Fi do no harm', () => {

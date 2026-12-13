@@ -58,10 +58,12 @@ function onMessage(c, m) {
     case 'leave': if (p) { c.player = 0; dive.remove(p.id); } break;
   }
 }
+/** One mistake must not end a dive: write it down and go on. */
+let slips = 0; const careful = (f) => { try { f(); } catch (e) { if (slips++ < 20) console.error(e); } };
 function onConnection(ws) {
   const c = { ws, player: 0, alive: true, heard: Date.now() };
   clients.add(c);
-  ws.on('message', (raw) => { let m; try { m = JSON.parse(raw); } catch { return; } if (m && typeof m === 'object') onMessage(c, m); });
+  ws.on('message', (raw) => { let m; try { m = JSON.parse(raw); } catch { return; } if (m && typeof m === 'object') careful(() => onMessage(c, m)); });
   ws.on('pong', () => { c.alive = true; });
   ws.on('error', () => {});
   ws.on('close', () => { clients.delete(c); const p = dive.players.get(c.player); if (p) { p.online = false; p.offT = 0; dive.emit('roster'); } });
@@ -71,7 +73,7 @@ function onConnection(ws) {
 setInterval(() => { for (const c of clients) { const p = dive.players.get(c.player); if (p?.online && Date.now() - c.heard > 6000) { p.online = false; p.offT = 0; dive.emit('roster'); } } }, 1000);
 
 ticker(TICK, (n) => {
-  dive.step(TICK);
+  careful(() => dive.step(TICK));
   const ev = dive.ev.splice(0);
   if (ev.some((e) => ['roster', 'phase', 'layer'].includes(e.k))) { const f = JSON.stringify(dive.full()); for (const c of clients) send(c, f); }
   const evs = ev.filter((e) => e.k !== 'roster');

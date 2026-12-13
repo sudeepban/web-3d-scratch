@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, GLOWS, BUBBLERS, map, room, space, cliff, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, GLOWS, BUBBLERS, JELLIES, jellyAt, map, room, space, cliff, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, damp = THREE.MathUtils.damp;
@@ -45,7 +45,7 @@ export class SeaView {
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
-    this.water(); this.sub(); this.pearls(); this.bubbles(); this.whale(); this.build();
+    this.water(); this.sub(); this.pearls(); this.bubbles(); this.whale(); this.monsters(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -62,7 +62,7 @@ export class SeaView {
     this.world = new THREE.Group(); this.scene.add(this.world); const k = (this.look = LOOK[map.kind]);
     this.TOP = C(k.top); this.DEEP = C(k.deep); this.back.material.uniforms.a.value = this.TOP; this.back.material.uniforms.b.value = this.DEEP;
     this.glowM.color.set(k.glow); this.glowM.emissive.set(k.glow).multiplyScalar(0.75); for (const l of this.lights) { l.color.set(k.glow); l.userData.k = -1; l.intensity = 0; }
-    this.rock(); this.plants(); this.fish();
+    this.rock(); this.plants(); this.fish(); this.jelly.count = JELLIES.length; this.jelly.material.emissive.set(k.glow);
   }
 
   rock() {
@@ -249,6 +249,39 @@ export class SeaView {
     const halo = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), this.haloM.clone()); halo.material.uniforms = this.haloM.uniforms; halo.material.fragmentShader = halo.material.fragmentShader.replace('1.,.72,.9', '.35,.7,1.'); halo.position.z = -6; this.baby.add(halo);
   }
 
+  monsters() {
+    // jellyfish: a bell with a frill, and four thin arms
+    const bell = [[new THREE.SphereGeometry(0.75, 9, 4, 0, Math.PI * 2, 0, 1.7), '#ffffff'], [new THREE.CylinderGeometry(0.72, 0.5, 0.16, 9).translate(0, -0.12, 0), '#ffb8ea']];
+    for (let i = 0; i < 5; i++) { const a = i * 1.257; bell.push([new THREE.ConeGeometry(0.07, 1.5 + (i % 2) * 0.5, 4).rotateX(Math.PI).translate(Math.cos(a) * 0.36, -0.95, Math.sin(a) * 0.36), '#ff9be0']); }
+    this.jelly = new THREE.InstancedMesh(paint(bell), new THREE.MeshLambertMaterial({ ...FLAT, color: '#ffd6f2', emissive: '#ff8fe6', emissiveIntensity: 0.6, transparent: true, opacity: 0.86 }), 12); this.jelly.frustumCulled = false; this.jelly.count = 0; this.scene.add(this.jelly);
+    // the octopus: a great head with eyes that glow, and eight arms of many pieces
+    const skin = '#c23a55', dark = '#7e2148', head = gem(1.35, 2), p = head.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setXYZ(i, p.getX(i) * (y > 0 ? 1.05 : 0.8), y * (y > 0 ? 1.35 : 0.85), p.getZ(i) * (y > 0 ? 1 : 0.85)); }
+    const bits = [[head, skin]]; for (let i = 0; i < 7; i++) bits.push([gem(0.16 + (i % 3) * 0.06, 0).translate(Math.sin(i * 2.4) * 0.85, 0.5 + (i % 4) * 0.35, 0.75 + Math.cos(i * 2.4) * 0.25), dark]);
+    for (const s of [-1, 1]) bits.push([new THREE.BoxGeometry(0.85, 0.2, 0.3).rotateZ(s * -0.42).translate(s * 0.55, 0.52, 1.16), dark]); // angry eyebrows
+    this.octo = new THREE.Group(); this.octo.add(new THREE.Mesh(paint(bits), this.mat)); this.eyesM = new THREE.MeshLambertMaterial({ color: '#ffe36a', emissive: '#ffcf3a', emissiveIntensity: 1, flatShading: true });
+    this.octo.add(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => gem(0.34).scale(1, 0.85, 0.6).translate(s * 0.52, 0.2, 1.08))), this.eyesM), new THREE.Mesh(paint([-1, 1].map((s) => [new THREE.BoxGeometry(0.42, 0.1, 0.1).translate(s * 0.52, 0.2, 1.3), '#1a0d1c'])), this.mat));
+    this.octo.visible = false; this.octo.scale.setScalar(1.25); this.scene.add(this.octo); this.arms = new THREE.InstancedMesh(paint([[new THREE.CylinderGeometry(0.8, 1, 1.25, 6).translate(0, 0.5, 0), skin], [gem(0.42, 0).scale(1, 0.8, 1).translate(0.2, 0.45, 0.72), '#ffb3b8']]), this.mat, 8 * 8); this.arms.frustumCulled = false; this.arms.visible = false; this.scene.add(this.arms);
+    this.eyeL = new THREE.PointLight('#ff7a4a', 0, 12, 1.3); this.scene.add(this.eyeL); this.oc = { lean: 0, grab: 0, wave: 0 };
+  }
+  /** `o`: x, y, vx, vy, mode, and where its prey is. */
+  octopus(o, dt, t) {
+    this.octo.visible = this.arms.visible = !!o; this.eyeL.intensity = o ? (o.mode === 'roam' ? 6 : 22) : 0; if (!o) return;
+    const c = this.oc, v = Math.hypot(o.vx, o.vy), flee = o.mode === 'flee', hunt = o.mode === 'hunt', grip = o.mode === 'grip', near = o.prey && Math.hypot(o.prey.x - o.x, o.prey.y - o.y) < 5;
+    c.lean = damp(c.lean, clamp(o.vx * (flee ? -0.16 : 0.07), -0.9, 0.9), 4, dt); c.grab = damp(c.grab, grip ? 1 : hunt && near ? 0.7 : hunt ? 0.35 : 0, 4, dt); c.wave += dt * (grip ? 5 : 1.6 + v * 0.75);
+    const breathe = 1 + Math.sin(c.wave) * 0.05, y = o.y + 0.9; this.octo.position.set(o.x, y, -0.2); this.octo.rotation.set(0.1, clamp(o.vx * 0.12, -0.6, 0.6), -c.lean); this.octo.scale.set(1.25 * breathe, 1.25 / breathe, 1.25 * breathe); this.eyeL.position.set(o.x, o.y + 1, 4); this.eyesM.emissiveIntensity = hunt || grip ? 1.6 + Math.sin(t * 12) * 0.4 : 1;
+    const aim = o.prey ? Math.atan2(o.prey.y - o.y + 0.6, o.prey.x - o.x) : -Math.PI / 2; let n = 0;
+    for (let i = 0; i < 8; i++) {
+      const s = (i - 3.5) / 3.5; let x = o.x + s * 0.95, yy = o.y + 0.15, z = (i % 2 ? 0.75 : -0.75), a = -Math.PI / 2 + s * 1.15 - c.lean * 0.8; a = turn(a, aim + s * 0.5, c.grab * (grip ? 0.25 : 0.75));
+      for (let k = 0; k < 8; k++) {
+        const size = 0.42 * (1 - k / 9.5); a += (Math.sin(c.wave * 1.1 - k * 0.75 + i * 1.3) * 0.26 + s * (grip ? -0.42 : 0.1)) * (flee ? 0.3 : 1);
+        this.arms.setMatrixAt(n++, M4.compose(P.set(x, yy, z), Q.setFromEuler(E.set(0, 0, a - Math.PI / 2)), S.set(size, 0.62, size))); x += Math.cos(a) * 0.6; yy += Math.sin(a) * 0.6; z += grip ? (0.4 - z) * 0.12 : 0;
+      }
+    }
+    this.arms.instanceMatrix.needsUpdate = true; if (flee && Math.random() < dt * 40) this.ink(o.x, o.y);
+  }
+  /** A dark cloud behind it when it swims away. */
+  ink(x, y) { const b = this.inks.find((o) => o.life <= 0); if (b) Object.assign(b, { x: x + Math.random() - 0.5, y: y + Math.random() - 0.5, life: 2.2, size: 0.5 + Math.random() * 0.6 }); }
+
   fish() {
     const g = paint([[new THREE.OctahedronGeometry(0.36).scale(1.25, 0.8, 0.5), '#ffffff'], [new THREE.ConeGeometry(0.24, 0.36, 4).scale(1, 1, 0.35).rotateZ(-Math.PI / 2).translate(-0.5, 0, 0), '#ffffff'], [gem(0.055, 0).translate(0.2, 0.06, 0.09), '#16304f']]);
     const pick = (i) => { for (let k = 0; k < 60; k++) { const v = Math.abs(Math.sin((i + 1) * 91.7 + k * 13.3 + map.seed % 997)), x = 10 + v * (SEA.w - 20), y = -7 - Math.abs(Math.sin(k * 7.1 + i * 3.7)) * 38; if (room(x, y) > 4) return [x, y]; } return [SEA.sub.x + 20, -14]; };
@@ -262,6 +295,7 @@ export class SeaView {
   bubbles() {
     this.air = Array.from({ length: 170 }, () => ({ life: 0 })); this.puff = 0;
     this.airs = new THREE.InstancedMesh(gem(1.1, 0), new THREE.MeshLambertMaterial({ color: '#e8fdff', emissive: '#5fa8c0', flatShading: true, transparent: true, opacity: 0.6, depthWrite: false }), 170); this.airs.frustumCulled = false; this.airs.renderOrder = 6; this.scene.add(this.airs);
+    this.inks = Array.from({ length: 40 }, () => ({ life: 0 })); this.inkM = new THREE.InstancedMesh(gem(1, 1), new THREE.MeshLambertMaterial({ color: '#1a1030', flatShading: true, transparent: true, opacity: 0.75, depthWrite: false }), 40); this.inkM.frustumCulled = false; this.inkM.renderOrder = 6; this.scene.add(this.inkM);
   }
   blow(x, y, vx, vy, size, life = 1.6 + Math.random()) { const b = this.air.find((o) => o.life <= 0); if (b) Object.assign(b, { x, y, z: Math.random() - 0.3, vx, vy, size, life }); }
   whoosh(id, s, pow) { const o = this.divers.get(id); if (o) o.fast = 0.35; const c = Math.cos(s.a), n = Math.sin(s.a); for (let i = 0; i < 8 + pow * 14; i++) { const v = -2 - Math.random() * 5, o = (Math.random() - 0.5) * 3; this.blow(s.x - c * 0.7, s.y - n * 0.7, c * v - n * o, n * v + c * o, 0.06 + Math.random() * 0.13); } }
@@ -340,6 +374,9 @@ export class SeaView {
       if (b.life > 0) { b.life -= dt; b.vx *= Math.exp(-3 * dt); b.vy = damp(b.vy, 2.1, 3, dt); b.x += b.vx * dt + Math.sin(t * 6 + i) * 0.006; b.y += b.vy * dt; if (b.y > 0) b.life = 0; }
       this.airs.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, b.z || 0), Q.identity(), S.setScalar(b.life > 0 ? b.size * Math.min(1, b.life * 3) : 0)));
     }); this.airs.instanceMatrix.needsUpdate = true;
+    this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
+    this.octopus(wt < 0 ? w.octo : null, dt, t); this.jelly.visible = wt < 0;
+    JELLIES.forEach((j, i) => { const [x, y] = jellyAt(j, w.time), q = Math.sin(t * 2.6 + i * 1.9); this.jelly.setMatrixAt(i, M4.compose(P.set(x, y, 0), Q.setFromEuler(E.set(0, t * 0.2 + i, Math.sin(t * 0.8 + i) * 0.16)), S.set(1 + q * 0.12, 1 - q * 0.14, 1 + q * 0.12))); }); this.jelly.instanceMatrix.needsUpdate = true;
     this.r.render(this.scene, this.cam);
   }
   /** Where a place in the sea is on the screen, in pixels. */

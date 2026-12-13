@@ -95,6 +95,9 @@ export let map = { kind: 'reef', seed: 0, roof: false };
 export let GLOWS = [];
 /** Little springs of air bubbles on the sea floor, for anybody who can't make it home. */
 export let BUBBLERS = [];
+/** Jellyfish: place, how far they go up and down, and when. */
+export let JELLIES = [];
+const JELLY = { reef: 5, kelp: 7, crystal: 5, dark: 8, wreck: 3 };
 /** Where pearls can lie. Three are hidden on every layer, never two close together. */
 export let PEARLS = [];
 
@@ -124,7 +127,16 @@ export function setSea(kind, seed = 0) {
   BUBBLERS = M.springs.map(([x, y]) => ({ x, y: y ?? floorAt(x), h: 8, r: 1.5 }));
   PEARLS = M.pearls.map(([x, y]) => { if (y === null) { y = -44; while (y < -14 && space(x, y) < 1) y += 0.5; while (space(x, y - 0.2) > 1) y -= 0.2; } return [x, y]; });
   GLOWS = M.glows;
+  JELLIES = []; const n = JELLY[kind] && seed ? JELLY[kind] : 0;
+  for (let i = 0, k = seed % 9973; i < 400 && JELLIES.length < n; i++) { // in open water, and not at the door of the submarine
+    k = (k * 7919 + 31) % 99991; const x = 6 + ((k % 1000) / 1000) * (SEA.w - 12), y = -5 - (((k >> 3) % 400) / 400) * 38;
+    if (hull(x, y) > 12 && room(x, y) > 3.2 && JELLIES.every((o) => Math.hypot(o.x - x, o.y - y) > 8)) JELLIES.push({ x, y, up: Math.min(3, room(x, y) - 1.4), t: i });
+  }
 }
+/** Where a jellyfish is after `t` seconds on this layer: the same on every device. */
+export const jellyAt = (j, t) => [j.x + Math.sin(t * 0.23 + j.t) * 1.2, j.y + Math.sin(t * 0.45 + j.t * 1.7) * j.up];
+/** Nothing but water between two places. */
+export const clear = (ax, ay, bx, by) => { const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 1.2); for (let i = 1; i < n; i++) if (room(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n) < 0.15) return false; return true; };
 setSea('reef');
 
 /** Which pearls and springs a diver can swim to from the submarine. */
