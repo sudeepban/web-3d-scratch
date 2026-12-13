@@ -88,7 +88,7 @@ export class Dive {
     if (this.phase === 'down' && this.phaseT > R.DOWN) { this.layer++; this.best = Math.max(this.best, this.layer); this.next(); }
     if (this.phase === 'whale' && this.phaseT > R.WHALE) this.go('over');
     this.empty = this.here.length ? 0 : (this.empty || 0) + dt;
-    if (this.empty > 20 && this.phase !== 'free') { this.pearls = []; this.go('free'); } // everybody went home
+    if (this.empty > 20 && this.phase !== 'free') { this.pearls = []; this.octo = this.baby = null; this.layer = 1; this.kind = 'reef'; this.seed = 0; setSea('reef'); this.go('free'); } // everybody went home
     if (this.phase === 'free') return;
     if (this.phase === 'dive') this.breathe(dt);
     this.sink(dt);

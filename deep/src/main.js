@@ -1,7 +1,8 @@
 // The Deep in the browser: join, swim (our own diver moves at once, on this device), and show what the server says
 // about everybody's air, the pearls, who is asleep and the end.
 import { Controls } from '../../src/controls.js';
-import { unlock, tone, hiss, arp, buzz } from '../../src/audio.js';
+import { unlock, tone, hiss, arp, buzz, toggleMute, isMuted, audio } from '../../src/audio.js';
+import { setMusic } from './music.js';
 import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { Net, SEAT } from '../../src/net.js';
 import { SEA, KINDS, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
@@ -112,6 +113,7 @@ function showHold(m) {
   document.querySelector('.holdSay').textContent = m.on ? `Ticked by ${m.by}. ${m.ready ? 'A new feature is waiting: take the tick away to get it!' : 'New features will wait until you take the tick away.'}` : 'Not ticked: the game restarts when a new feature is ready.';
   soonAt = m.soon ? performance.now() + m.soon : 0; countdown();
 }
+const sound = () => { $('mute').textContent = isMuted() ? '🔇 Sound is off' : '🔊 Sound is on'; }; $('mute').onclick = () => { toggleMute(); sound(); }; sound();
 // a note about the game, for whoever is building it
 let seen = Number(keep.get('deepRead')) || 0, readNow = 0;
 function showNotes(list, news) {
@@ -221,6 +223,7 @@ function frame(now) {
   const oc = s?.o, octo = oc ? (G.octo ||= { x: oc[0], y: oc[1] }) : (G.octo = null);
   if (octo) { const q = 1 - Math.exp(-10 * dt), far = Math.hypot(oc[0] - octo.x, oc[1] - octo.y) > 9; octo.x += (oc[0] + oc[2] * age - octo.x) * (far ? 1 : q); octo.y += (oc[1] + oc[3] * age - octo.y) * (far ? 1 : q); octo.vx = oc[2]; octo.vy = oc[3]; octo.mode = MODES[oc[4]]; octo.prey = list.find((d) => d.id === oc[5]); }
   if (octo && swimming && diving && now > heartAt) { const d = Math.hypot(octo.x - x, octo.y - y), c = octo.prey?.id === G.id ? 1 : Math.max(0, 1 - d / 22); heartAt = now + 1300 - 800 * c; if (c > 0.05) { tone(58, 40, 0.15, 'sine', 0.25 + 0.4 * c); tone(54, 38, 0.15, 'sine', 0.2 + 0.3 * c, 0.2); } }
+  setMusic({ mood: whale >= 0 || phase === 'free' ? 'reef' : map.kind, chase: diving && !!octo && (octo.mode === 'hunt' || octo.mode === 'grip') && (TV || octo.prey?.id === G.id || Math.hypot(octo.x - focus.x, octo.y - focus.y) < 24), asleep: st === 'out' && free });
   view.draw({ focus, octo, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
 
   // helping
@@ -267,4 +270,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-if (import.meta.env.DEV) window.deep = { map: () => map, G, view, controls, others, net, get me() { return me; }, get st() { return st; }, get awake() { return awake; } };
+if (import.meta.env.DEV) window.deep = { audio, setMusic, map: () => map, G, view, controls, others, net, get me() { return me; }, get st() { return st; }, get awake() { return awake; } };

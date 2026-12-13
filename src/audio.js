@@ -16,6 +16,8 @@ export function unlock() {
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
+/** For music that a game makes itself: the clock, and where its sound goes in. */
+export const audio = () => (ctx ? { ctx, out: music } : null);
 export function toggleMute() {
   muted = !muted;
   localStorage.setItem('muted', muted ? '1' : '0');
