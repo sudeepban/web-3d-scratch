@@ -222,14 +222,14 @@ export class SeaView {
   pose(o, s, dt, t) {
     const speed = Math.hypot(s.vx, s.vy), still = s.effort < 0.05 && speed < 1.2, left = Math.cos(s.a) < -0.05;
     o.fast = Math.max(0, o.fast - dt); o.eyes.visible = !s.asleep; o.lids.visible = !!s.asleep;
-    const towed = s.tow !== undefined; // held by the octopus: upright, wriggling, with an arm of it around you. Carried by a friend: on your back, with your hands in theirs
+    const towed = s.tow !== undefined; // held by the octopus: upright, wriggling, with an arm of it around you. Carried by a friend (`hug`: that is the friend): on your back, in their arms
     const want = s.held ? Math.PI / 2 + Math.sin(t * 8) * 0.2 : towed ? s.tow + Math.sin(t * 1.6) * 0.1 : s.asleep ? (left ? Math.PI + 0.55 : -0.55) + Math.sin(t * 0.9) * 0.12 : still ? (left ? Math.PI - 0.12 : 0.12) : s.a;
     o.face = turn(o.face, want, 1 - Math.exp(-(still || s.asleep ? 2.5 : 11) * dt));
     if (s.held) o.flip = 0; else if (Math.abs(Math.cos(o.face)) > 0.2) o.flip = (Math.cos(o.face) < 0 ? Math.PI : 0) + (towed ? Math.PI : 0);
     o.rolled = damp(o.rolled, o.flip, 9, dt); o.legs += dt * (s.asleep ? 0.8 : 3 + 13 * s.effort + (o.fast ? 22 : 0));
     o.man.position.set(s.x, s.y + Math.sin(t * 1.8 + o.color) * 0.07, s.held ? 2.1 : s.z || 0); o.man.rotation.y = s.held ? -1.15 + Math.sin(t * 5) * 0.25 : -0.5 * Math.cos(o.face);
     const long = 1 + (o.fast ? 0.22 : 0) - 0.16 * (s.charge || 0); o.body.rotation.set(o.rolled + Math.sin(o.legs * 0.5) * 0.06, 0, o.face, 'ZYX'); o.body.scale.set(1.12 * long, 1.12 / Math.sqrt(long), 1.12 / Math.sqrt(long));
-    o.arm.forEach((a, i) => { a.rotation.z = damp(a.rotation.z, s.held ? 1.5 + Math.sin(t * 13 + i * 2.2) * 0.75 : towed ? 1.15 : s.asleep ? -0.5 + Math.sin(t * 0.9 + i) * 0.15 : 0, 14, dt); }); o.eyes.scale.setScalar(s.held ? 1.18 : 1);
+    o.arm.forEach((a, i) => { a.rotation.z = damp(a.rotation.z, s.held ? 1.5 + Math.sin(t * 13 + i * 2.2) * 0.75 : towed ? 0.9 + Math.sin(t * 1.6) * 0.08 : s.hug ? -1.25 + Math.sin(t * 2 + i) * 0.06 : s.asleep ? -0.5 + Math.sin(t * 0.9 + i) * 0.15 : 0, 14, dt); const k = s.hug ? 1.75 : 1; a.scale.x = damp(a.scale.x, k, 10, dt); a.position.z = damp(a.position.z, (i ? 1 : -1) * (s.hug ? 0.4 : 0.3), 10, dt); }); o.eyes.scale.setScalar(s.held ? 1.18 : 1);
     if (s.held) { if (this.coil.parent !== o.body) o.body.add(this.coil); this.coil.visible = true; this.coil.scale.setScalar(1 + Math.sin(t * 6) * 0.05); } else if (this.coil.parent === o.body) this.coil.removeFromParent();
     o.leg.forEach((l, i) => { l.rotation.z = s.held ? Math.sin(t * 15 + i * Math.PI) * 0.6 : s.asleep ? -0.25 - i * 0.2 : Math.sin(o.legs + i * Math.PI) * (0.16 + 0.4 * s.effort); });
     if ((o.next -= dt) < 0) { o.next = (s.asleep ? 1.8 : 0.9) + Math.random() * 1.2; for (let i = 0; i < (s.asleep ? 1 : 3); i++) this.blow(s.x + Math.cos(o.face) * 0.6, s.y + 0.2 + i * 0.12, s.vx * 0.3, 0.6, 0.06 + Math.random() * 0.08); }
@@ -266,14 +266,16 @@ export class SeaView {
     // the bell: glass with a brass rim, and the air inside it
     const brass = '#e0a03c'; this.bell = new THREE.Group(); this.bell.add(new THREE.Mesh(paint([[new THREE.TorusGeometry(0.78, 0.12, 4, 9).rotateX(Math.PI / 2).translate(0, -0.35, 0), brass], [new THREE.TorusGeometry(0.6, 0.06, 4, 9).rotateX(Math.PI / 2).translate(0, 0.25, 0), brass], [gem(0.17, 0).translate(0, 0.72, 0), brass], [new THREE.TorusGeometry(0.17, 0.05, 4, 7).translate(0, 0.95, 0), brass]]), this.mat));
     this.airIn = new THREE.Mesh(gem(0.62, 1), new THREE.MeshLambertMaterial({ color: '#d8fbff', emissive: '#5fe3ff', emissiveIntensity: 0.9, flatShading: true })); this.bell.add(this.airIn, new THREE.Mesh(new THREE.SphereGeometry(0.76, 9, 5, 0, Math.PI * 2, 0, 1.75), new THREE.MeshLambertMaterial({ color: '#a8ecff', emissive: '#2f86a8', emissiveIntensity: 0.4, flatShading: true, transparent: true, opacity: 0.42, depthWrite: false })));
+    const crack = (a, pts) => paint(pts.slice(1).map(([x, y], i) => { const [u, v] = pts[i]; return [new THREE.BoxGeometry(Math.hypot(x - u, y - v) + 0.03, 0.045, 0.03).rotateZ(Math.atan2(y - v, x - u)).translate((x + u) / 2, (y + v) / 2, 0.77).rotateY(a), '#ffffff']; }));
+    this.cracks = [crack(0.25, [[-0.2, 0.42], [0.02, 0.22], [-0.1, 0.05], [0.16, -0.14]]), crack(-0.45, [[0.15, 0.4], [-0.08, 0.24], [0.1, 0.02], [-0.14, -0.1], [0.02, -0.28]])].map((c) => { const m = new THREE.Mesh(c, new THREE.MeshBasicMaterial({ vertexColors: true })); this.bell.add(m); return m; });
     this.bell.visible = false; this.scene.add(this.bell); this.fireL = new THREE.PointLight('#ff8a3c', 0, 22, 1.2); this.scene.add(this.fireL); this.shake = 0; this.lampK = 1;
   }
-  /** Materials, the rope, the bell and the volcanoes. `g`: bits [[x, y, which, size]], rope [[who pulls, who is pulled]], bell {x, y, fill}, fire [0 quiet, 1 rumbles, 2 erupts, 3 asleep] */
+  /** Materials, the rope, the bell and the volcanoes. `g`: bits [[x, y, which, size]], rope [[who pulls, who is pulled]], bell {x, y, fill, uses, in: hangs in the submarine}, fire [0 quiet, 1 rumbles, 2 erupts, 3 asleep] */
   gear(g, dt, t) {
     const n = {}; for (const [x, y, k, size = 1] of g.bits || []) { const m = this.bits[k], i = (n[k] = (n[k] || 0) + 1) - 1; if (m && i < 48) m.setMatrixAt(i, M4.compose(P.set(x, y + 0.1 + Math.sin(t * 2 + x * 3) * 0.06, size < 1 ? 0.5 : 0.2), Q.setFromEuler(E.set(k === 'm' ? 0.5 : 0.2, t * 0.9 + x, 0.2)), S.setScalar(size))); }
     for (const k in this.bits) { this.bits[k].count = Math.min(48, n[k] || 0); this.bits[k].instanceMatrix.needsUpdate = true; }
     const ropes = (g.rope || []).slice(0, 8); ropes.forEach(([a, b], i) => this.rope.setMatrixAt(i, M4.compose(P.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0.4), Q.setFromEuler(E.set(0, 0, Math.atan2(b.y - a.y, b.x - a.x))), S.set(Math.hypot(b.x - a.x, b.y - a.y), 1, 1)))); this.rope.count = ropes.length; this.rope.instanceMatrix.needsUpdate = true;
-    this.bell.visible = !!g.bell; if (g.bell) { const b = g.bell; this.bell.position.set(b.x, b.y, 0.1); this.bell.rotation.z = Math.sin(t * 1.7) * 0.08; this.airIn.visible = b.fill > 0.02; this.airIn.scale.set(1, 0.9, 1).multiplyScalar(Math.cbrt(b.fill) * (1 + Math.sin(t * 5) * 0.03)); this.airIn.rotation.y = t; }
+    this.bell.visible = !!g.bell; if (g.bell) { const b = g.bell; this.bell.position.set(b.x, b.y, b.in ? -0.2 : 0.1); this.bell.scale.setScalar(b.in ? 0.62 : 1); this.cracks.forEach((c, i) => { c.visible = b.uses <= 2 - i; }); this.bell.rotation.z = Math.sin(t * 1.7) * (b.in ? 0.04 : 0.08); this.airIn.visible = b.fill > 0.02; this.airIn.scale.set(1, 0.9, 1).multiplyScalar(Math.cbrt(b.fill) * (1 + Math.sin(t * 5) * 0.03)); this.airIn.rotation.y = t; }
     let best = 0, shake = 0;
     BUBBLERS.forEach((b, i) => {
       const st = g.fire?.[i]; if (st !== 1 && st !== 2) return; const d = Math.hypot(b.x - this.at.x, b.y + 5 - this.at.y), close = clamp(1 - d / 34, 0, 1); shake = Math.max(shake, close * (st === 2 ? 0.16 : 0.1));

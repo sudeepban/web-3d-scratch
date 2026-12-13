@@ -1,11 +1,11 @@
 // Materials, the workshop, the bell and the volcanoes: how a team earns more air and better things.
 import { BUBBLERS, JELLIES, SEA, floorAt, hull, inCave, space } from '../shared/sea.js';
-import { BAG, FIRE, enough, price } from '../shared/shop.js';
+import { FIRE, USES, bagSize, enough, price } from '../shared/shop.js';
 import { settle } from '../shared/swim.js';
 
 /** METAL: pieces on every layer. MORE: pieces of the layer's own material (in sunken ships: more metal). */
 export const G = { METAL: 5, MORE: 6, NEAR: 1.5, DOCK: 1.5, SHOP_FAR: 4.5, BELL_FAR: 2.6, FILL: 2.6, AIR: [1.6, 3], TANK: 2, SLEEPY: 0.7 };
-const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), home = () => ({ x: SEA.sub.x + 7.6, y: SEA.sub.y - 1.6, vx: 0, vy: 0 });
+const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), nook = () => ({ x: SEA.sub.x - 2.25, y: SEA.sub.y + 0.75, vx: 0, vy: 0, by: 0, in: true }); // where the bell hangs in the submarine
 const over = (f, p) => f.st === 2 && Math.abs(p.x - f.x) < FIRE.W && p.y > f.y && p.y < f.y + FIRE.H;
 const open = (x, y) => !inCave(x, y) && y - floorAt(x) < 1.5;
 /** Where the material of a layer lies. Jelly floats near the jellyfish; everything else sinks to the ground first. */
@@ -16,10 +16,10 @@ const PLACE = {
 
 export class Gear {
   constructor(dive) { Object.assign(this, { d: dive, store: {}, up: {}, bell: null, bits: [], fire: [], horn: false, med: 0 }); }
-  /** A new layer: new materials, the volcanoes wake up, and the bell waits at the submarine. `near`: can you swim there? */
+  /** A new layer: new materials, the volcanoes wake up, and the bell came along in the submarine, with the air that is still in it. `near`: can you swim there? */
   layer(kind, near, pearls) {
     this.bits = []; this.scatter('m', G.METAL, () => true, near, pearls); const own = PLACE[kind]; if (own) this.scatter(own[0], G.MORE, own[1], near, pearls);
-    this.fire = BUBBLERS.map((b, i) => ({ x: b.x, y: b.y, st: 0, t: -i * 14 - this.d.rnd() * 6, off: false })); if (this.bell) Object.assign(this.bell, home(), { by: 0, fill: 0, full: false }); this.horn = !!this.up.horn;
+    this.fire = BUBBLERS.map((b, i) => ({ x: b.x, y: b.y, st: 0, t: -i * 14 - this.d.rnd() * 6, off: false })); if (this.bell) { this.away(); if (!this.bell.full) this.bell.fill = 0; } this.horn = !!this.up.horn;
   }
   scatter(k, n, ok, near, pearls) {
     for (let i = 0, got = 0; i < 4000 && got < n; i++) {
@@ -40,16 +40,20 @@ export class Gear {
     const cost = price(k, this.up), ok = p.online && (p.st === 'sub' || p.st === 'in' || (p.st === 'swim' && !p.grip && hull(p.x, p.y) < G.SHOP_FAR));
     if (!enough(cost, this.store) || !ok || this.d.phase !== 'dive') return;
     for (const m in cost) this.store[m] -= cost[m]; this.up[k] = (this.up[k] || 0) + 1;
-    if (k === 'bell' && !this.bell) this.bell = { ...home(), by: 0, fill: 0, full: false };
+    if (k === 'bell') { if (this.up.big) this.up.bell = 2; if (this.up.bell === 2) this.up.big = 1; this.bell ||= { ...nook(), fill: 0, full: false }; this.bell.uses = USES; }
     if (k === 'air') this.d.sub += G.TANK; if (k === 'horn') this.horn = true; if (k === 'med') this.med++;
     this.d.emit('built', { id: p.id, what: k, n: this.up[k] }); if (k === 'med' && p.tired) this.cure(p);
   }
   /** Take the medicine: you are not dizzy any more. */
   cure(p) { if (!this.med || !p.tired || p.st === 'out' || p.grip || hull(p.x, p.y) > G.SHOP_FAR && p.st === 'swim') return; this.med--; p.tired = false; p.dizzy = 0; this.d.emit('cured', { id: p.id }); }
-  /** Pick the bell up, or put it down. */
+  /** Hang the bell up in the submarine. */
+  away() { Object.assign(this.bell, nook()); }
+  /** Pick the bell up, or put it down; near the submarine it goes inside. From inside you swim out with it. */
   take(p) {
-    const b = this.bell; if (!b || p.st !== 'swim' || p.grip || p.hold || !p.online || this.d.phase !== 'dive') return;
-    if (b.by === p.id) b.by = 0; else if (!b.by && far(b, p) < G.BELL_FAR) { b.by = p.id; b.vx = b.vy = 0; }
+    const b = this.bell; if (b?.in && p.st === 'in') this.d.hatch(p);
+    if (!b || p.st !== 'swim' || p.grip || p.hold || !p.online || this.d.phase !== 'dive') return;
+    const door = hull(p.x, p.y) < G.SHOP_FAR;
+    if (b.by === p.id) { if (door) this.away(); else b.by = 0; } else if (!b.by && (b.in ? door : far(b, p) < G.BELL_FAR)) { b.by = p.id; b.in = false; b.vx = b.vy = 0; }
   }
   /** The horn: the octopus lets go and swims away, wherever it is. */
   toot(p) { if (!this.horn || !p.online || p.st === 'out' || this.d.phase !== 'dive' || !this.d.octo?.scare(p)) return; this.horn = false; this.d.emit('horn', { id: p.id }); }
@@ -67,19 +71,23 @@ export class Gear {
       if (o.loose) { o.bump = 0; o.vx *= Math.exp(-0.9 * dt); o.vy += (-1.6 - o.vy) * (1 - Math.exp(-1.2 * dt)); o.x += o.vx * dt; o.y += o.vy * dt; settle(o, 0.45); if (Math.abs(o.vx) < 0.05 && space(o.x, o.y - 0.3) < 0.45) o.loose = false; }
       if (o.wait > 0) { o.wait -= dt; continue; } // you can't catch it at once
       const p = all.find((q) => q.st === 'swim' && !q.grip && far(q, o) < G.NEAR); if (!p) continue;
-      if (p.bag.length >= BAG) { if (!(d.now - p.full < 5)) { p.full = d.now; d.emit('full-bag', { id: p.id }); } continue; }
+      if (p.bag.length >= bagSize(this.up)) { if (!(d.now - p.full < 5)) { p.full = d.now; d.emit('full-bag', { id: p.id }); } continue; }
       this.bits.splice(this.bits.indexOf(o), 1); p.bag.push(o.k); d.emit('bit', { id: p.id, m: o.k });
     }
     for (const p of all) if (p.bag.length && p.st === 'swim' && hull(p.x, p.y) < G.DOCK) this.bank(p);
     const b = this.bell; if (!b) return;
     const p = d.players.get(b.by); if (p && (p.st !== 'swim' || p.grip || p.hold || !p.online)) b.by = 0;
-    if (b.by) { b.x = p.x; b.y = p.y + 1.25; } else { b.vy = Math.max(-2.2, b.vy - 2 * dt); b.y += b.vy * dt; settle(b, 0.6); }
-    const i = this.fire.findIndex((f) => over(f, b));
+    if (b.by) { b.x = p.x; b.y = p.y + 1.25; } else if (!b.in) { b.vy = Math.max(-2.2, b.vy - 2 * dt); b.y += b.vy * dt; settle(b, 0.6); }
+    const i = b.in ? -1 : this.fire.findIndex((f) => over(f, b));
     if (i >= 0 && !b.full) { b.fill = Math.min(1, b.fill + dt / G.FILL); if (b.fill >= 1) { b.full = true; if (d.rnd() < G.SLEEPY) this.fire[i].off = true; d.emit('full', { id: b.by }); } }
-    if (b.full && hull(b.x, b.y) < 2.2) { const had = d.sub; d.sub = Math.max(had, Math.min(had + G.AIR[(this.up.bell || 1) - 1], this.room(Math.max(1, all.length)) + 2)); b.full = false; b.fill = 0; d.emit('poured', { id: b.by, n: Math.round((d.sub - had) * 10) / 10 }); }
+    if (!b.full || hull(b.x, b.y) >= 2.2) return;
+    const had = d.sub, most = this.room(Math.max(1, all.length)) + 2; // no room? Then it keeps its air for later
+    if (most - had < 0.5) { if (b.by && !b.told) { b.told = true; d.emit('no-room', { id: b.by }); } return; }
+    d.sub = Math.min(had + G.AIR[(this.up.bell || 1) - 1], most); b.full = b.told = false; b.fill = 0; b.uses--; d.emit('poured', { id: b.by, n: Math.round((d.sub - had) * 10) / 10, left: b.uses });
+    if (!b.uses) { this.bell = null; this.up.bell = 0; }
   }
   snap() {
     const r = (v) => Math.round(v * 100) / 100;
-    return { m: this.store, up: this.up, mt: this.bits.map((o) => [r(o.x), r(o.y), o.k]), f: this.fire.map((f) => f.st), ...(this.horn && { hn: 1 }), ...(this.med && { md: this.med }), ...(this.bell && { bl: [r(this.bell.x), r(this.bell.y), this.bell.by, r(this.bell.fill)] }) };
+    return { m: this.store, up: this.up, mt: this.bits.map((o) => [r(o.x), r(o.y), o.k]), f: this.fire.map((f) => f.st), ...(this.horn && { hn: 1 }), ...(this.med && { md: this.med }), ...(this.bell && { bl: [r(this.bell.x), r(this.bell.y), this.bell.by, r(this.bell.fill), this.bell.uses, this.bell.in ? 1 : 0] }) };
   }
 }

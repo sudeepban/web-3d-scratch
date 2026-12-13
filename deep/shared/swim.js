@@ -6,8 +6,8 @@ import { space } from './sea.js';
 export const FEEL = { speed: 6.4, accel: 13, glide: 0.8, turn: 2 };
 export const SWIM = { R: 0.62, WHOOSH: 17, WHOOSH_TIME: 0.16, REST: 0.45, CHARGE: 0.7, TOP: -0.7, STEP: 1 / 60 };
 
-/** How far behind you a friend floats while you carry them. */
-export const TOW = 1.75;
+/** Where somebody who passed out hangs in the arms of the friend `c` who carries them: under their belly, a bit behind. */
+export const arms = (x, y, a) => { const c = Math.cos(a), s = Math.sin(a), k = c >= 0 ? 0.8 : -0.8; return [x - c * 0.3 + s * k, y - s * 0.3 - c * k]; };
 
 export const diver = (x, y) => ({ x, y, vx: 0, vy: 0, a: 0, boostT: 0, rest: 0, bump: 0 });
 

@@ -7,7 +7,7 @@ import { Gear } from './gear.js';
 import { GRAB } from '../shared/shop.js';
 import { Octopus } from './octopus.js';
 import { Eels } from './eels.js';
-import { SWIM, TOW, settle } from '../shared/swim.js';
+import { SWIM, arms, settle } from '../shared/swim.js';
 
 export const R = {
   TANK: 38, TANK_LESS: 2, TANK_MIN: 26, // seconds of air: on the first layer, less on each deeper one, and never under
@@ -137,7 +137,7 @@ export class Dive {
   hatch(p) {
     if (this.phase !== 'dive' || !p.online) return;
     if (p.st === 'swim' && !p.grip && !p.hold && hull(p.x, p.y) < R.HATCH) {
-      if (p.pearl) this.stow(p); this.gear.bank(p); if (this.gear.bell?.by === p.id) this.gear.bell.by = 0; this.inside(p); this.emit('in', { id: p.id });
+      if (p.pearl) this.stow(p); this.gear.bank(p); if (this.gear.bell?.by === p.id) this.gear.away(); this.inside(p); this.emit('in', { id: p.id });
     } else if ((p.st === 'in' || p.st === 'sub') && p.air > 0.05) { p.st = 'swim'; p.n++; p.x = SEA.sub.x + 0.4 + ((p.id % 4) - 1.5) * 0.5; p.y = SEA.sub.y + 4.3; p.vx = 0; p.vy = 3; p.a = Math.PI / 2; /* out of the hatch on top */ p.dizzy = R.DIZZY; this.emit('go', { id: p.id }); }
   }
   inside(p) { p.x = clamp(p.x, SEA.sub.x + CABIN[0], SEA.sub.x + CABIN[1]); p.y = SEA.sub.y; p.st = 'in'; p.give = 0; p.vx = p.vy = 0; p.n++; }
@@ -161,7 +161,7 @@ export class Dive {
   sink(dt) {
     for (const p of this.here) if (p.st === 'out') {
       const c = this.players.get(p.by);
-      if (c) { const k = 1 - Math.exp(-(far(p, c) > 2.5 ? 4 : 9) * dt); p.x += (c.x - Math.cos(c.a) * TOW - p.x) * k; p.y += (c.y - Math.sin(c.a) * TOW - 0.15 - p.y) * k; p.vx = c.vx; p.vy = c.vy; continue; }
+      if (c) { const k = 1 - Math.exp(-(far(p, c) > 2.5 ? 4 : 9) * dt), [ax, ay] = arms(c.x, c.y, c.a); p.x += (ax - p.x) * k; p.y += (ay - p.y) * k; p.vx = c.vx; p.vy = c.vy; continue; }
       p.vx *= Math.exp(-1.2 * dt); p.vy += (-R.SINK - p.vy) * (1 - Math.exp(-1.6 * dt)); p.x += p.vx * dt; p.y += p.vy * dt; settle(p);
     }
   }
