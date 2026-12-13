@@ -5,6 +5,7 @@ import { pickTimes } from '../shared/pick.js';
 import { Gear } from './gear.js';
 import { GRAB } from '../shared/shop.js';
 import { Octopus } from './octopus.js';
+import { Eels } from './eels.js';
 import { SWIM, TOW, settle } from '../shared/swim.js';
 
 export const R = {
@@ -54,7 +55,7 @@ export class Dive {
       const [x, y] = spots.sort((a, b) => hull(b[0], b[1]) - hull(a[0], a[1]))[Math.floor(this.rnd() * 3)]; this.baby = { x, y, vx: 0, vy: 0, by: 0, home: false };
     } else while (pick.length < R.PEARLS && spots.length) { const s = spots.splice(Math.floor(this.rnd() * spots.length), 1)[0]; if (pick.every((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) > 18)) pick.push(s); }
     this.pearls = pick.map(([x, y], i) => ({ id: i + 1, x, y, vx: 0, vy: 0, st: 0, loose: false })); this.gear.layer(this.kind, this.near, this.pearls); // st: 0 in the sea, 1 carried, 2 on board
-    this.go('dive'); this.emit('layer', { n: this.layer });
+    this.eels = new Eels(this); this.go('dive'); this.emit('layer', { n: this.layer });
   }
   /** The sea of this layer. Returns where pearls can lie. */
   newSea() {
@@ -92,11 +93,11 @@ export class Dive {
     if (this.phase === 'down' && this.phaseT > R.DOWN) { this.layer++; this.best = Math.max(this.best, this.layer); this.next(); }
     if (this.phase === 'whale' && this.phaseT > R.WHALE + pickTimes(this.picks).end) this.go('over');
     this.empty = this.here.length ? 0 : (this.empty || 0) + dt;
-    if (this.empty > 20 && this.phase !== 'free') { this.pearls = []; this.octo = this.baby = null; this.layer = 1; this.kind = 'reef'; this.seed = 0; setSea('reef'); this.go('free'); } // everybody went home
+    if (this.empty > 20 && this.phase !== 'free') { this.pearls = []; this.octo = this.baby = this.eels = null; this.layer = 1; this.kind = 'reef'; this.seed = 0; setSea('reef'); this.go('free'); } // everybody went home
     if (this.phase === 'free') return;
     if (this.phase === 'dive') this.breathe(dt);
     if (this.phase !== 'whale') this.sink(dt);
-    if (this.phase === 'dive') { this.carryPearls(dt); if (this.baby) this.follow(dt); this.octo?.step(dt); this.sting(dt); this.gear.step(dt); this.voting(dt); this.ending(); }
+    if (this.phase === 'dive') { this.carryPearls(dt); if (this.baby) this.follow(dt); this.octo?.step(dt); this.sting(dt); this.eels.step(dt); this.gear.step(dt); this.voting(dt); this.ending(); }
   }
 
   breathe(dt) {
@@ -217,6 +218,6 @@ export class Dive {
     const r = (v, k = 100) => Math.round(v * k) / k;
     return { t: 's', ph: this.phase, pt: r(this.phaseT), l: this.layer, sub: r(this.sub), tank: this.tank,
       d: [...this.players.values()].filter((p) => p.st !== 'away').map((p) => ({ i: p.id, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), a: r(p.a), o: r(p.air, 1000), s: p.st, p: p.pearl, bg: p.bag.join(''), h: p.hold, b: p.by, g: p.give, c: r(p.cover), w: p.w, n: p.n, t: p.tired && this.here.length > 1 ? (p.st === 'swim' ? Math.max(1, Math.ceil(p.dizzy)) : 99) : 0, k: p.grip, q: r(p.charge) })),
-      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.vote && { vo: [Math.ceil(this.vote.t), [...this.vote.by]] }), ...(this.going && { go: 1 }), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && { o: this.octo.snap() }), ...this.gear.snap() };
+      p: this.pearls.map((o) => [o.id, r(o.x), r(o.y), o.st]), ...(this.vote && { vo: [Math.ceil(this.vote.t), [...this.vote.by]] }), ...(this.going && { go: 1 }), ...(this.baby && { y: [r(this.baby.x), r(this.baby.y), r(this.baby.vx), r(this.baby.vy), this.baby.by] }), ...(this.octo && { o: this.octo.snap() }), ...(this.eels?.list.length && { e: this.eels.snap() }), ...this.gear.snap() };
   }
 }

@@ -26,7 +26,7 @@ export class Gear {
       const x = 4 + this.d.rnd() * (SEA.w - 8), o = { x, y: -4 - this.d.rnd() * (SEA.h - 8), k, vx: 0, vy: 0, loose: false }, gap = i < 1500 ? 7 : 3;
       if (space(x, o.y) < 0.9 || !near(x, o.y)) continue;
       if (k !== 'j') while (space(o.x, o.y) > 0.5 && o.y > -SEA.h) o.y -= 0.1;
-      if (hull(x, o.y) < 14 || !ok(x, o.y) || this.bits.some((b) => far(b, o) < gap) || pearls.some((p) => far(p, o) < 3)) continue;
+      if (hull(x, o.y) < 14 || !near(x, o.y) || space(x, o.y) <= 0.3 || !ok(x, o.y) || this.bits.some((b) => far(b, o) < gap) || pearls.some((p) => far(p, o) < 3)) continue;
       this.bits.push(o); got++;
     }
   }
@@ -54,7 +54,7 @@ export class Gear {
   /** The horn: the octopus lets go and swims away, wherever it is. */
   toot(p) { if (!this.horn || !p.online || p.st === 'out' || this.d.phase !== 'dive' || !this.d.octo?.scare(p)) return; this.horn = false; this.d.emit('horn', { id: p.id }); }
   /** What you carry sinks and drifts away from you, like a pearl. */
-  spill(p) { for (const k of p.bag) this.bits.push({ x: p.x, y: p.y, k, vx: (this.d.rnd() - 0.5) * 9, vy: 1 + this.d.rnd(), loose: true }); p.bag = []; }
+  spill(p) { for (const k of p.bag) this.bits.push({ x: p.x, y: p.y, k, vx: (this.d.rnd() - 0.5) * 9, vy: 1 + this.d.rnd(), loose: true, wait: 1.2 }); p.bag = []; }
   /** Put everything you carry into the submarine. */
   bank(p) { if (!p.bag.length) return; for (const k of p.bag) this.store[k] = (this.store[k] || 0) + 1; this.d.emit('stored', { id: p.id, bag: p.bag.join('') }); p.bag = []; }
   step(dt) {
@@ -65,6 +65,7 @@ export class Gear {
     });
     for (const o of [...this.bits]) {
       if (o.loose) { o.bump = 0; o.vx *= Math.exp(-0.9 * dt); o.vy += (-1.6 - o.vy) * (1 - Math.exp(-1.2 * dt)); o.x += o.vx * dt; o.y += o.vy * dt; settle(o, 0.45); if (Math.abs(o.vx) < 0.05 && space(o.x, o.y - 0.3) < 0.45) o.loose = false; }
+      if (o.wait > 0) { o.wait -= dt; continue; } // you can't catch it at once
       const p = all.find((q) => q.st === 'swim' && !q.grip && far(q, o) < G.NEAR); if (!p) continue;
       if (p.bag.length >= BAG) { if (!(d.now - p.full < 5)) { p.full = d.now; d.emit('full-bag', { id: p.id }); } continue; }
       this.bits.splice(this.bits.indexOf(o), 1); p.bag.push(o.k); d.emit('bit', { id: p.id, m: o.k });

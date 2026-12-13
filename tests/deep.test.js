@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CABIN, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, space, hull } from '../deep/shared/sea.js';
+import { CABIN, EELS, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
 import { Gear, G } from '../deep/server/gear.js';
 import { BAG, FIRE, MATS, SHOP, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
+import { Eels, E } from '../deep/server/eels.js';
 import { FEEL, SWIM, diver, swim } from '../deep/shared/swim.js';
 
 const go = (s, input, secs) => { for (let t = 0; t < secs; t += SWIM.STEP) swim(s, input, SWIM.STEP); return s; };
@@ -238,4 +239,14 @@ test('The Deep: anybody inside can steer the buoy, but there is only one; and yo
   d.helm(a); d.helm(b); assert.deepEqual([a.st, b.st], ['sub', 'in']); d.helm(a); assert.equal(a.st, 'in'); d.helm(b); assert.equal(b.st, 'sub');
   d.sub = 0.5; a.air = b.air = 1; run(d, 10); assert.ok(d.sub < 0.4 && a.air > 0.95); assert.equal(d.phase, 'dive'); d.sub = 0; run(d, 2 * R.TANK + 12, () => { if (d.phase === 'dive') d.sub = 0; }); assert.ok(['whale', 'over'].includes(d.phase), 'no air left for anybody');
   const [e, p] = team(1); p.air = 0.5; at(p, SEA.sub.x + 6, SEA.sub.y); e.hatch(p); run(e, 3); assert.equal(e.phase, 'dive', 'somebody alone can go in too'); assert.equal(p.st, 'in'); e.hatch(p); assert.equal(p.st, 'swim');
+});
+
+test('The Deep: a moray eel warns you, snaps once, and has to rest', () => {
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; let holes = 0;
+  for (const kind of ['crystal', 'wreck', 'dark', 'vents', 'den']) for (let i = 0; i < 5; i++) { goodSea(kind, rnd); holes += EELS.length; for (const e of EELS) { assert.ok(hull(e.x, e.y) > 14); assert.ok(space(e.x + e.nx * 0.9, e.y + e.ny * 0.9) > 0.3, `${kind}: it looks into the water`); } }
+  assert.ok(holes > 45, `${holes}`);
+  const [d, a] = team(1); d.rnd = rnd; d.layer = 5; d.order[4] = 'crystal'; d.next(); d.octo = null; d.hatch(a); const e = d.eels.list[0], x = e.x + e.nx * 2, y = e.y + e.ny * 2; assert.ok(e);
+  at(a, x, y); a.air = 1; run(d, E.REST); a.air = 1; a.bag = ['m']; e.st = 0; e.rest = 0; run(d, 0.3, () => at(a, x, y)); assert.equal(e.st, 1); assert.ok(a.air > 0.95, 'only a warning');
+  run(d, 0.8, () => at(a, x, y)); assert.ok(a.air < 0.93); assert.equal(a.bag.length, 0); assert.ok(d.ev.some((q) => q.k === 'bite')); d.ev.length = 0; run(d, 3, () => at(a, x, y)); assert.ok(!d.ev.some((q) => q.k === 'bite'), 'it rests');
+  e.st = 0; e.rest = 0; run(d, 0.3, () => at(a, x, y)); at(a, 69, -12); run(d, 1); assert.ok(!d.ev.some((q) => q.k === 'bite'), 'quick enough'); d.layer = 2; assert.equal(new Eels(d).list.length, 0);
 });

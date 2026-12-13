@@ -111,6 +111,9 @@ export let GLOWS = [];
 export let BUBBLERS = [];
 /** Jellyfish: place, how far they go up and down, and when. */
 export let JELLIES = [];
+/** Holes where a moray eel lives: the place in the rock, and which way is out. */
+export let EELS = [];
+const EEL = { crystal: 4, wreck: 3, dark: 4, vents: 3, den: 3 };
 const JELLY = { reef: 5, kelp: 7, crystal: 5, dark: 8, wreck: 3 };
 /** Where pearls can lie. Three are hidden on every layer, never two close together. */
 export let PEARLS = [];
@@ -145,6 +148,14 @@ export function setSea(kind, seed = 0) {
   for (let i = 0, k = seed % 9973; i < 400 && JELLIES.length < n; i++) { // in open water, and not at the door of the submarine
     k = (k * 7919 + 31) % 99991; const x = 6 + ((k % 1000) / 1000) * (SEA.w - 12), y = -5 - (((k >> 3) % 400) / 400) * 38;
     if (hull(x, y) > 12 && room(x, y) > 3.2 && JELLIES.every((o) => Math.hypot(o.x - x, o.y - y) > 8)) JELLIES.push({ x, y, up: Math.min(3, room(x, y) - 1.4), t: i });
+  }
+  EELS = []; const m = EEL[kind] && seed ? EEL[kind] : 0;
+  for (let i = 0, k = (seed % 7919) + 3; i < 1500 && EELS.length < m; i++) { // in the side of a cave: from somewhere in the water straight on to the rock
+    k = (k * 7919 + 31) % 99991; let x = 6 + ((k % 1000) / 1000) * (SEA.w - 12), y = -6 - (((k >> 3) % 400) / 400) * 40; const a = i * 2.4, dx = Math.cos(a), dy = Math.sin(a) * 0.5;
+    if (hull(x, y) < 20 || !inCave(x, y) || room(x, y) < 1.3) continue;
+    for (let j = 0; j < 40 && room(x, y) > 0.1; j++) { x += dx * 0.2; y += dy * 0.2; }
+    const e = 0.1, nx = room(x + e, y) - room(x - e, y), ny = room(x, y + e) - room(x, y - e), n = Math.hypot(nx, ny); if (n < 0.02 || room(x, y) > 0.1 || !inCave(x + (nx / n) * 1.2, y + (ny / n) * 1.2)) continue;
+    if (PEARLS.every((p) => Math.hypot(p[0] - x, p[1] - y) > 3.5) && EELS.every((o) => Math.hypot(o.x - x, o.y - y) > 11)) EELS.push({ x, y, nx: nx / n, ny: ny / n });
   }
 }
 /** Where a jellyfish is after `t` seconds on this layer: the same on every device. */

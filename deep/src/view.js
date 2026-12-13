@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, GLOWS, BUBBLERS, JELLIES, jellyAt, map, room, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 import { gem, paint } from './shapes.js';
 import { Cabin } from './cabin.js';
@@ -297,6 +297,28 @@ export class SeaView {
     this.eyeL = new THREE.PointLight('#ff7a4a', 0, 12, 1.3); this.scene.add(this.eyeL); this.oc = { lean: 0, grab: 0, wave: 0 };
   }
   /** `o`: x, y, vx, vy, mode, and where its prey is. */
+  /** Moray eels: a neck of many rings from the hole to the head. `list`: [what it does (1: mouth open, 2: snap), x, y] */
+  eels(list, dt, t) {
+    if (!this.eelB) {
+      const skin = '#7fae3c', pale = '#d8e07a';
+      this.eelB = new THREE.InstancedMesh(paint([[new THREE.CylinderGeometry(0.34, 0.36, 0.5, 7).rotateZ(Math.PI / 2), skin], [new THREE.BoxGeometry(0.42, 0.34, 0.1).translate(0, 0.36, 0), '#4d7a2b'], [gem(0.1, 0).translate(0.05, 0.05, 0.33), pale]]), this.mat, 48); this.eelB.frustumCulled = false; this.scene.add(this.eelB);
+      this.eelHole = new THREE.InstancedMesh(new THREE.CircleGeometry(0.62, 8), new THREE.MeshBasicMaterial({ color: '#05060f' }), 6); this.eelHole.frustumCulled = false; this.scene.add(this.eelHole);
+      this.eelH = Array.from({ length: 4 }, () => {
+        const g = new THREE.Group(), jaw = (k) => new THREE.Mesh(paint([[gem(0.42, 1).scale(1.45, 0.55, 0.85).translate(0.42, k * 0.12, 0), skin], ...[0, 1, 2, 3].map((i) => [new THREE.ConeGeometry(0.05, 0.2, 4).rotateX(k > 0 ? Math.PI : 0).translate(0.45 + i * 0.14, k * -0.06, (i % 2 ? 1 : -1) * 0.16), '#ffffff'])]), this.mat);
+        const up = jaw(1), low = jaw(-1), eye = new THREE.Mesh(mergeGeometries([-1, 1].map((s) => gem(0.11, 0).translate(0.42, 0.34, s * 0.24))), new THREE.MeshBasicMaterial({ color: '#fff27a' })); up.add(eye); g.add(up, low); g.userData = { up, low, open: 0, x: null, y: 0 }; this.scene.add(g); return g;
+      });
+    }
+    let n = 0, holes = 0; this.eelH.forEach((g, i) => {
+      const e = list?.[i], h = EELS[i], u = g.userData; g.visible = !!(e && h); if (!g.visible) { u.x = null; return; }
+      const peek = 0.45 + 0.12 * Math.sin(t * 1.1 + i * 2), rest = Math.hypot(e[1] - h.x, e[2] - h.y) < 0.05, tx = rest ? h.x + h.nx * peek : e[1], ty = rest ? h.y + h.ny * peek : e[2], q = 1 - Math.exp(-(e[0] === 2 ? 40 : 14) * dt);
+      if (u.x === null) { u.x = tx; u.y = ty; } u.x += (tx - u.x) * q; u.y += (ty - u.y) * q; u.open = damp(u.open, e[0] === 1 ? 1 : e[0] === 2 ? 0.75 : 0.1 + 0.08 * Math.sin(t * 2 + i), 16, dt);
+      const bx = h.x - h.nx * 0.5, by = h.y - h.ny * 0.5, len = Math.hypot(u.x - bx, u.y - by) || 1, a = Math.atan2(u.y - by, u.x - bx), back = Math.cos(a) < 0, wave = (k) => Math.sin(k * 5 - t * 5 + i) * 0.16 * Math.sin(k * Math.PI);
+      g.position.set(u.x, u.y, 0.3); g.rotation.set(back ? Math.PI : 0, 0, a, 'ZYX'); u.up.rotation.z = u.open * 0.55; u.low.rotation.z = -u.open * 0.55; g.scale.setScalar(1 + (e[0] === 1 ? Math.sin(t * 40) * 0.03 : 0));
+      const m = Math.max(2, Math.ceil(len / 0.4)); for (let k = 0; k < m && n < 48; k++) { const f = k / m, w = wave(f); this.eelB.setMatrixAt(n++, M4.compose(P.set(bx + (u.x - bx) * f - Math.sin(a) * w, by + (u.y - by) * f + Math.cos(a) * w, 0.3), Q.setFromEuler(E.set(back ? Math.PI : 0, 0, back ? -a : a)), S.setScalar(0.85 + 0.15 * f))); }
+      this.eelHole.setMatrixAt(holes++, M4.compose(P.set(h.x - h.nx * 0.12, h.y - h.ny * 0.12, 0.12), Q.setFromEuler(E.set(0, 0, 0)), S.setScalar(1)));
+    });
+    this.eelB.count = n; this.eelB.instanceMatrix.needsUpdate = true; this.eelHole.count = holes; this.eelHole.instanceMatrix.needsUpdate = true;
+  }
   octopus(o, dt, t) {
     this.octo.visible = this.arms.visible = !!o; this.eyeL.intensity = o ? (o.mode === 'roam' ? 6 : 22) : 0; if (!o) return;
     const c = this.oc, v = Math.hypot(o.vx, o.vy), flee = o.mode === 'flee', hunt = o.mode === 'hunt', grip = o.mode === 'grip', near = o.prey && Math.hypot(o.prey.x - o.x, o.prey.y - o.y) < 5;
@@ -316,7 +338,7 @@ export class SeaView {
   ink(x, y) { const b = this.inks.find((o) => o.life <= 0); if (b) Object.assign(b, { x: x + Math.random() - 0.5, y: y + Math.random() - 0.5, life: 2.2, size: 0.5 + Math.random() * 0.6 }); }
 
   fish() {
-    const g = paint([[new THREE.OctahedronGeometry(0.36).scale(1.25, 0.8, 0.5), '#ffffff'], [new THREE.ConeGeometry(0.24, 0.36, 4).scale(1, 1, 0.35).rotateZ(-Math.PI / 2).translate(-0.5, 0, 0), '#ffffff'], [gem(0.055, 0).translate(0.2, 0.06, 0.09), '#16304f']]);
+    const g = paint([[new THREE.OctahedronGeometry(0.36).scale(1.25, 0.8, 0.5), '#ffffff'], [new THREE.ConeGeometry(0.24, 0.36, 4).scale(1, 1, 0.35).rotateZ(-Math.PI / 2).translate(-0.5, 0, 0), '#ffffff'], ...[-1, 1].flatMap((k) => [[gem(0.075, 0).translate(0.2, 0.06, k * 0.08), '#ffffff'], [gem(0.05, 0).translate(0.215, 0.06, k * 0.125), '#16304f']])]);
     const pick = (i) => { for (let k = 0; k < 60; k++) { const v = Math.abs(Math.sin((i + 1) * 91.7 + k * 13.3 + map.seed % 997)), x = 10 + v * (SEA.w - 20), y = -7 - Math.abs(Math.sin(k * 7.1 + i * 3.7)) * 38; if (room(x, y) > 4) return [x, y]; } return [SEA.sub.x + 20, -14]; };
     this.schools = map.kind === 'reef' && !map.seed ? [[82, -9, 9, 2.5, '#ffb02e', 12, -1], [34, -13, 10, 4, '#ff7fa8', 12, -2], [88, -19, 5, 4, '#8ff0ff', 12, -3], [68, -45, 3, 2, '#c9ff7a', 7, -1], [56, -30, 8, 4, '#ffd35c', 12, -3], [80, -37, 7, 3, '#c58bff', 10, -2], [116, -8, 8, 2, '#8ff0ff', 8, -2]]
       : this.look.fish.map((c, i) => { const [x, y] = pick(i), r = Math.max(2, Math.min(9, room(x, y) - 1)); return [x, y, r, Math.min(4, r * 0.5), c, 11, -1 - (i % 3)]; });
@@ -413,7 +435,7 @@ export class SeaView {
       this.airs.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, b.z || 0), Q.identity(), S.setScalar(b.life > 0 ? b.size * Math.min(1, b.life * 3) : 0)));
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
-    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
+    this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.eels(wt < 0 && !w.mama ? w.eels : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
     const inside = this.cabin.draw({ crew: w.divers.filter((d) => wt < 0 && (w.down || d.st === 'sub' || d.st === 'in')), open: w.down || (wt < 0 && !w.mama && hull(f.x, f.y) < 5), air: w.air || 0, down: w.down }, dt, t);
     if (inside && !this.fireL.intensity) { this.fireL.color.set('#ffd9a0'); this.fireL.position.set(SEA.sub.x + 0.3, SEA.sub.y + 0.9, 1.6); this.fireL.intensity = 9 * this.cabin.open; } // the lamp in the submarine
     if (w.down) for (let k = dt * 90; k > Math.random(); k--) { const b = this.blow(SEA.sub.x + (Math.random() - 0.5) * 26, SEA.sub.y - 9, 0, 9, 0.08 + Math.random() * 0.24, 1.9, 10); if (b) b.z = -3 - Math.random() * 5; } // the sea rushes past
