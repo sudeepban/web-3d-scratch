@@ -2,8 +2,8 @@
 // words, and docs/EGG_RUN.md its tables (npm run egg:tables). Change it here and it changes everywhere.
 
 export const ROLES = {
-  guardian: { icon: '🛡️', name: 'Guardian', skill: 'Bubble', cd: 16, text: 'A bubble for 3.5 seconds: nothing inside can be hurt, not even the egg.' },
-  mender: { icon: '💚', name: 'Mender', skill: 'Warm song', cd: 20, text: 'Heals the egg by 8, and every bird nearby by one heart.' },
+  guardian: { icon: '🛡️', name: 'Guardian', skill: 'Bubble', cd: 16, text: 'A bubble for 4.5 seconds: nothing inside can be hurt, not even the egg.' },
+  mender: { icon: '💚', name: 'Mender', skill: 'Warm song', cd: 20, text: 'Heals the egg by 8, and every bird nearby by one heart. (The egg listens once every 8 seconds.)' },
   stomper: { icon: '💥', name: 'Stomper', skill: 'Big stomp', cd: 10, text: 'Slams the ground: 4 damage to everything around, and sends it flying.' },
   scout: { icon: '🌬️', name: 'Scout', skill: 'Tailwind', cd: 15, text: 'The whole flock runs 40% faster for 4 seconds, even with the egg.' },
   catcher: { icon: '🪝', name: 'Catcher', skill: 'Come here!', cd: 11, text: 'The egg flies into your wings from up to 16 metres, even out of a thief\'s paws.' },
@@ -112,9 +112,9 @@ export const GOODS = {
 };
 
 export const LEVELS = {
-  chick: { icon: '🐣', name: 'Chick', hurt: 0.5, foes: 0.65, hearts: 2, guard: true, text: 'Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident.' },
-  bird: { icon: '🐦', name: 'Bird', hurt: 1, foes: 1, hearts: 0, guard: false, text: 'The normal way to play.' },
-  eagle: { icon: '🦅', name: 'Eagle', hurt: 1.5, foes: 1.45, hearts: 0, guard: false, text: 'For flocks that have already hatched an egg.' },
+  chick: { icon: '🐣', name: 'Chick', hurt: 0.45, foes: 0.65, boss: 0.5, rest: 1.6, hearts: 2, guard: true, text: 'Gentle. Dashes and mushrooms stop at the edge, so nobody falls by accident.' },
+  bird: { icon: '🐦', name: 'Bird', hurt: 1, foes: 1, boss: 1, rest: 1, hearts: 0, guard: false, text: 'The normal way to play.' },
+  eagle: { icon: '🦅', name: 'Eagle', hurt: 1.6, foes: 1.7, boss: 1.3, rest: 0.9, hearts: 0, guard: false, text: 'For flocks that have already hatched an egg.' },
 };
 // Every run earns golden feathers, win or lose: one per island finished, 2 more per boss. They are never spent.
 export const UNLOCKS = [

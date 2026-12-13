@@ -36,10 +36,10 @@ export function helperThink(run, p, dt) {
     const m = Math.hypot(dx, dz) || 1; p.input.x = dx / m; p.input.z = dz / m;
     return;
   }
-  const foes = run.enemies.filter((x) => run.reachable(x) && !x.spiky), close = run.near(foes, b, 4)[0], goal = w.goal || { x: 0, z: 0 };
+  const foes = run.enemies.filter((x) => run.reachable(x) && !x.spiky && !x.doze), close = run.near(foes, b, 4)[0], goal = w.goal || { x: 0, z: 0 };
 
   if (p.skillCd <= 0 && rnd() < dt * 1.5) {
-    const threat = run.enemies.filter((x) => !x.gone && dist(x, e) < 6).length, boss = run.boss && dist(run.boss, b) < 6;
+    const threat = run.enemies.filter((x) => !x.gone && !x.doze && dist(x, e) < 6).length, boss = run.boss && dist(run.boss, b) < 6;
     const use = { guardian: threat > 1 || run.zones.some((k) => !k.line && dist(k, e) < 3), mender: e.hp < e.max - 12 || run.live.some((q) => q.hearts < 3), stomper: run.near(foes, b, 3.5).length > (boss ? 0 : 1), scout: e.holder && !threat, catcher: e.thief || (!e.holder && !e.air && dist(e, b) > 5), singer: threat > 2 || !!boss }[p.role];
     if (use) p.skillBuf = 0.2;
   }

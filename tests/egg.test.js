@@ -67,6 +67,88 @@ test('egg: pick up, carry slowly, throw to a friend, catch', () => {
   assert.equal(e.hp, EGG_HP, 'a good pass costs nothing');
 });
 
+// --- found by the family's first evening and the playtest after it ---
+test('egg: one charge hurts a loose egg once, and stops inside its red line', () => {
+  for (const [type, stage] of [['ram', 6], ['crow', 6], ['baron', 4], ['stormclaw', LAST]]) {
+    const { run, ps: [a], e } = at(stage === 4 || stage === LAST ? 'boss' : 'guard', stage, 1);
+    run.world.obstacles = []; put(a, 0, 9); a.noCatch = 1e9; a.hearts = 1e9; Object.assign(e, { x: 0, z: 2, hp: 1000, max: 1000 });
+    const foe = run.boss || run.spawn(type, { x: 0, z: -3 }); Object.assign(foe, { x: 0, z: -3, y: 0 });
+    let blows = 0, line = null, from = null, most = 0; const hurt = run.hurtEgg.bind(run); run.hurtEgg = (n, raw) => { if (n > 0) blows++; hurt(n, raw); };
+    let worst = 0, rushing = false;
+    steps(run, 20, () => {
+      a.hearts = 1e9; const now = ['charge', 'swoop', 'rush'].includes(foe.st) && !foe.wind;
+      if (now && !rushing) { blows = 0; from = { x: foe.x, z: foe.z }; }
+      if (now) { worst = Math.max(worst, blows); most = Math.max(most, Math.hypot(foe.x - from.x, foe.z - from.z)); }
+      rushing = now; for (const v of run.events) if (v.k === 'zone' && v.line) line = v.line[1];
+      run.events.length = 0; if (e.y < -1) Object.assign(e, { x: 0, y: 0, z: 2, air: false });
+    });
+    assert.ok(worst <= 1, `${type}: ${worst} blows in one charge`); assert.ok(line && most <= line + 0.5 && most > line * 0.45, `${type}: went ${most} along a line of ${line}`);
+  }
+});
+
+test('egg: an enemy that is interrupted strikes nobody without a new warning', () => {
+  for (const type of ['ram', 'crow', 'cloud']) {
+    const { run, ps: [a] } = at('guard', 6, 1); put(a, 0, 3); run.world.obstacles = [];
+    const foe = run.spawn(type, { x: 0, z: 1 });
+    for (let i = 0; i < 600 && !foe.zone; i++) { a.hearts = 9; run.step(DT); }
+    assert.ok(foe.zone, type); foe.sleep = 2; run.events.length = 0; run.step(DT);
+    assert.ok(run.events.some((v) => v.k === 'unzone'), `${type}: the mark stays`); assert.equal(foe.st, 'go'); assert.equal(run.zones.length, 0);
+  }
+});
+
+test('egg: nibblers and spikers only hurt after a warning', () => {
+  const { run, ps: [a], e } = at('guard', 1, 1); put(a, 0, 8); a.noCatch = 1e9; Object.assign(e, { x: 0, z: 0 });
+  const mouse = run.spawn('nibbler', { x: 1.2, z: 0 }); let warned = 0;
+  for (let i = 0; i < 300 && e.hp === EGG_HP; i++) { run.step(DT); if (mouse.wind) warned += DT; }
+  assert.ok(e.hp < EGG_HP && warned > 0.6, `warned for ${warned}`);
+  mouse.gone = true; const hog = run.spawn('hedgehog', { x: 0, z: 7.6 }); a.safeT = 0; let last = a.hearts = 9;
+  steps(run, 8, () => { if (a.hearts < last) assert.ok(hog.spiky, 'hurt by a spiker with its spikes down'); last = a.hearts = 9; a.safeT = 0; put(a, 0, 6); });
+});
+
+test('egg: somebody who falls asleep with the egg cannot stop the run', () => {
+  const { run, ps: [a, b], e } = at('trail'); run.world.obstacles = [];
+  put(a, 0, 0); give(run, a); put(b, 1.2, 0); steps(run, 2, () => { b.input = { x: 0.2, z: 0 }; put(b, 1.2, 0); }); assert.equal(e.holder, a.id, 'not straight away');
+  steps(run, 2, () => { b.input = { x: 0.2, z: 0 }; put(b, 1.2, 0); }); assert.equal(e.holder, b.id);
+});
+
+test('egg: a thief that was hit leaves the egg alone for a while, and a ghost can scare it', () => {
+  for (const ghost of [false, true]) {
+    const { run, ps: [a], e } = at('trail', 3, 1); run.world.obstacles = [];
+    const thief = run.spawn('bandit', { x: 0, z: 0 }); Object.assign(e, { thief: thief.id, holder: 0, x: 0, z: 0 }); Object.assign(thief, { carry: true, bite: 9, stun: 0 });
+    put(a, -1.8, 0); a.ghost = ghost; a.noCatch = 99; a.actBuf = 0.2; a.actDir = { x: 1, z: 0 }; steps(run, 0.4); assert.equal(e.thief, 0, ghost ? 'boo' : 'bonk');
+    steps(run, 2.5); assert.equal(e.thief, 0, 'stole it straight back');
+  }
+});
+
+test('egg: the egg and the birds never end up inside a tree, a rock, a mushroom or on a pad', () => {
+  for (let n = 1; n <= 60; n++) {
+    const { run, ps: [a], e } = at('trail', 3, 1), w = run.world, r = rng(n);
+    for (const o of w.obstacles) {
+      a.noCatch = 99; Object.assign(e, { holder: 0, air: true, airT: 0, to: 0, from: 0, x: o.x + r() * 0.3, z: o.z, y: 0.2, vx: 0, vy: -1, vz: 0, bounces: 9 }); steps(run, 0.4);
+      if (!e.air) assert.ok(w.obstacles.every((q) => Math.hypot(q.x - e.x, q.z - e.z) > q.r + 0.5), 'egg inside something');
+      e.safe = { x: e.x, z: e.z }; run.place(a); assert.ok(w.obstacles.every((q) => Math.hypot(q.x - a.body.x, q.z - a.body.z) > q.r + 0.6) && w.pads.every((q) => Math.hypot(q.x - a.body.x, q.z - a.body.z) > q.r) && groundAt(w, a.body.x, a.body.z), 'bird put somewhere silly');
+    }
+  }
+});
+
+test('egg: the server never pushes a bird that is walking, so its own screen stays calm', () => {
+  const { run, ps: [a, b] } = at('trail'); run.world.obstacles = []; a.noCatch = b.noCatch = 99; Object.assign(run.egg, { x: 0, z: 4 });
+  put(a, -2, 0); put(b, 0, 0); const mine = makeBody(-2, 0); a.input = { x: 1, z: 0 };
+  steps(run, 0.5, () => { stepBody(mine, { x: 1, z: 0 }, DT, run.world, run.tuneOf(a)); assert.ok(Math.abs(mine.x - a.body.x) < 1e-6 && Math.abs(mine.z - a.body.z) < 1e-6); });
+  assert.ok(Math.hypot(b.body.x, b.body.z) > 0, 'the one standing still makes room');
+});
+
+test('egg: enemies on a trail nap in plain sight until somebody comes close or hits one', () => {
+  const { run, ps: [a] } = at('trail', 2, 1); run.packs = [{ i: 1, list: ['nibbler', 'hedgehog'] }]; const p = run.world.platforms[1];
+  put(a, 0, 0); run.step(DT); const [x] = run.enemies; assert.ok(run.enemies.length === 2 && run.enemies.every((q) => q.doze)); const was = { x: x.x, z: x.z };
+  steps(run, 3, () => put(a, 0, 0)); assert.deepEqual({ x: x.x, z: x.z }, was); put(a, p.x, p.z); run.step(DT); run.step(DT); assert.ok(run.enemies.every((q) => !q.doze));
+});
+
+test('egg: somebody who joins while powers are being chosen gets cards too', () => {
+  const { run } = at('trail', 2, 2); run.clear(); steps(run, RULES.CLEAR + 0.1); assert.equal(run.vote.kind, 'perk');
+  const late = run.add({ name: 'Late', color: 6 }); assert.equal(run.voteInfo().offers[late.id].length, 3); run.pick(late, late.offer[2]); assert.ok(run.vote.picks.has(late.id));
+});
+
 test('egg: the holder cannot use a pad; thrown into the void, a cloud returns the egg for 10 health', () => {
   const { run, ps: [a], e } = at('trail', 1, 1), w = run.world, pad = w.pads[0];
   put(a, pad.x, pad.z); give(run, a); steps(run, 0.5);

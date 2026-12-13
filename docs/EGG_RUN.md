@@ -47,8 +47,8 @@ Everyone picks one in the lobby. It decides your skill button.
 
 | Role | Skill | What it does | Ready again |
 |---|---|---|---|
-| 🛡️ **Guardian** | Bubble | A bubble for 3.5 seconds: nothing inside can be hurt, not even the egg. | 16 s |
-| 💚 **Mender** | Warm song | Heals the egg by 8, and every bird nearby by one heart. | 20 s |
+| 🛡️ **Guardian** | Bubble | A bubble for 4.5 seconds: nothing inside can be hurt, not even the egg. | 16 s |
+| 💚 **Mender** | Warm song | Heals the egg by 8, and every bird nearby by one heart. (The egg listens once every 8 seconds.) | 20 s |
 | 💥 **Stomper** | Big stomp | Slams the ground: 4 damage to everything around, and sends it flying. | 10 s |
 | 🌬️ **Scout** (opens at 3 feathers) | Tailwind | The whole flock runs 40% faster for 4 seconds, even with the egg. | 15 s |
 | 🪝 **Catcher** (opens at 9 feathers) | Come here! | The egg flies into your wings from up to 16 metres, even out of a thief's paws. | 11 s |

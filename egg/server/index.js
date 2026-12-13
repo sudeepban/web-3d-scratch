@@ -12,6 +12,7 @@ const FILE = process.env.EGG_SAVE || path.join(EGG, 'progress.json');
 const save = loadSave(FILE);
 // For trying things out: ISLAND=4 starts a run at the Baron, ISLAND=6:guard at a last stand.
 const run = new Run({ feathers: save.feathers, onFeathers: (n) => { save.feathers = n; writeSave(FILE, save); }, first: process.env.ISLAND });
+if (save.best <= 4) run.setLevel('chick'); // gentle until the flock has beaten the Baron
 const bird = new Caller(run);
 const clients = new Set(), tokens = new Map(); // reconnect token -> player id
 const full = () => ({ ...run.full(), best: save.best, hatched: run.egg.hatched?.kind || null, found: save.found });
@@ -83,6 +84,7 @@ setInterval(() => {
 
 const FRESH = ['roster', 'phase', 'picked', 'vote', 'bought', 'eggpower']; // after these, everybody gets the whole picture again
 ticker(TICK, (n) => {
+  for (const c of clients) if (c.player && Date.now() - c.heard > 500) { const p = run.players.get(c.player); if (p) p.input = { x: 0, z: 0 }; } // stuck Wi-Fi: stand still, don't walk off
   run.step(TICK);
   if (run.phase !== 'lobby' && !run.humans.length) run.abandon(); // everybody went home
   const ev = run.events.splice(0), line = bird.tick(TICK, ev);

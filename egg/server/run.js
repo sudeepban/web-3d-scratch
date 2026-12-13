@@ -1,11 +1,11 @@
 // The rules of Egg Run. No networking in here, so tests and simulations can drive it directly.
 import { ROLES, PERKS, EGG_POWERS, ISLANDS, GIFTS, GOODS, LEVELS, ENEMIES, AFFIXES, UNLOCKS, LAST, HEARTS, EGG_HP, CLEAR_HEAL, isOpen } from '../shared/data.js';
-import { B, makeBody, stepBody, groundAt, clampTo, nodeAt, aimThrow, throwTime } from '../shared/sim.js';
+import { B, makeBody, stepBody, groundAt, clampTo, nodeAt, aimThrow, throwTime, offThings } from '../shared/sim.js';
 import { buildWorld, spotOn } from '../shared/world.js';
 import { makeEnemy, stepEnemy } from './enemies.js';
 import { helperThink } from './helpers.js';
 
-export const RULES = { MAX: 8, INTRO: 3, CLEAR: 3, GUARD: 40, PICK: 30, VOTE: 22, MARKET: 35, AWAY: 60, FALL_EGG: 10, REVIVE: 3, REVIVE_R: 3.2 };
+export const RULES = { MAX: 8, INTRO: 3, CLEAR: 3, GUARD: 40, PICK: 30, VOTE: 22, MARKET: 35, AWAY: 60, FALL_EGG: 10, REVIVE: 2, SONG: 8, REVIVE_R: 3.2 };
 const NAMES = ['Pip', 'Waddles', 'Biscuit', 'Noodle', 'Pickle', 'Mango', 'Tofu'];
 const r2 = (n) => Math.round(n * 100) / 100;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -25,9 +25,11 @@ export class Run {
   emit(k, data = {}) { this.events.push({ k, ...data }); }
   get all() { return [...this.players.values()]; }
   get humans() { return this.all.filter((p) => !p.bot); }
-  get live() { return this.all.filter((p) => !p.ghost && !p.body.dead); }
+  get live() { return this.all.filter((p) => !p.ghost && !p.body.dead && this.here(p)); }
+  /** Somebody whose device went to sleep is not part of the fight. */
+  here(p) { return p.bot || p.online || p.offT < 4; }
   get lv() { return LEVELS[this.level]; }
-  get crowd() { return this.all.reduce((n, p) => n + (p.bot ? 0.7 : p.online ? 1 : 0.3), 0); }
+  get crowd() { return this.all.reduce((n, p) => n + (p.bot ? 0.7 : p.online ? 1 : 0), 0) || 1; }
   get paused() { const h = this.humans; return h.length > 0 && h.every((p) => !p.online && p.offT > 2); }
   ep(k) { return this.egg.powers[k] || 0; }
   near(list, at, r) { return list.filter((o) => dist(o, at) < r).sort((a, b) => dist(a, at) - dist(b, at)); }
@@ -46,12 +48,13 @@ export class Run {
     const clash = !bot && this.all.find((p) => p.bot && p.color === color);
     if (clash) { clash.color = -1; clash.color = this.freeColor([...Array(8).keys()].find((c) => c !== color && !this.all.some((p) => p.color === c))); }
     const p = {
-      id: this.nextId++, name, color: this.freeColor(color), bot, role: this.roleOk(role) ? role : 'guardian', online: true, offT: 0, body: makeBody(), input: { x: 0, z: 0 }, ack: 0,
+      id: this.nextId++, name, color: this.freeColor(color), bot, role: this.roleOk(role) ? role : Object.keys(ROLES).filter((r) => this.roleOk(r)).find((r) => !this.humans.some((q) => q.role === r)) || 'guardian', online: true, offT: 0, body: makeBody(), input: { x: 0, z: 0 }, ack: 0,
       hearts: HEARTS, ghost: false, reviveT: 0, safeT: 0, skillCd: 0, perks: {}, stats: newStats(), actBuf: 0, actDir: { x: 0, z: 0 }, skillBuf: 0, angry: false, phoenix: true, heldT: 0, noCatch: 0, hits: new Set(), orbitA: 0, orbitHit: new Map(), elbowT: 0, deadT: 0, ai: {}, owed: 0,
     };
     this.players.set(p.id, p);
     if (this.phase !== 'lobby' && !bot) while (Object.values(p.perks).reduce((a, b) => a + b, 0) < Math.max(0, this.stage - 1)) this.grant(p, this.offer(p)[0]); // late arrivals are not left behind
     p.hearts = this.maxHearts(p);
+    if (this.vote?.kind === 'perk' && !this.vote.done) p.offer = this.offer(p, this.rare); // in time to choose a card too
     this.place(p); this.syncHelpers(); this.emit('roster');
     return p;
   }
@@ -69,7 +72,13 @@ export class Run {
   maxHearts(p) { return HEARTS + this.lv.hearts + 2 * (p.perks.heart || 0); }
   /** Next to the egg, or at the start. */
   place(p) {
-    const at = this.egg.hatched || this.egg.safe, k = this.all.indexOf(p), s = clampTo(this.world, at.x + Math.sin(k * 2.4) * 1.8, at.z + Math.cos(k * 2.4) * 1.8, 0.8);
+    const at = this.egg.hatched || this.egg.safe, k = this.all.indexOf(p), w = this.world;
+    let s = null;
+    for (let j = 0; j < 24 && !s; j++) { // beside it, but not in a tree, on a hop pad or over the edge
+      const a = k * 2.4 + j * 0.7, r = 1.8 + (j >> 3) * 0.8, q = { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r };
+      if (groundAt(w, q.x, q.z) && w.platforms.some((o) => dist(o, q) < o.r - 0.6) && w.obstacles.every((o) => dist(o, q) > o.r + 1) && w.pads.every((o) => dist(o, q) > o.r + 0.5)) s = q;
+    }
+    s ||= clampTo(w, at.x, at.z, 0.8);
     p.body = makeBody(s.x, s.z, this.tuneOf(p).charges); p.safeT = 1.5; p.hits.clear();
   }
   tuneOf(p) {
@@ -87,7 +96,7 @@ export class Run {
     const { level, helpers } = this;
     this.reset('intro'); Object.assign(this, { level, helpers });
     this.startedAt = this.time;
-    for (const p of this.all) Object.assign(p, { perks: {}, stats: newStats(), ghost: false, skillCd: 0, owed: 0, hearts: HEARTS + this.lv.hearts });
+    for (const p of this.all) Object.assign(p, { perks: {}, stats: newStats(), ghost: false, angry: false, skillCd: 0, owed: 0, hearts: HEARTS + this.lv.hearts });
     const [n, type] = String(this.first || '1').split(':'), stage = Math.min(LAST, Math.max(1, n | 0));
     for (this.stage = 0; this.stage < stage - 1; this.stage++) { // a later start comes with the powers it would have by then
       this.trail.push('trail'); for (const p of this.all) this.grant(p, this.offer(p)[0]);
@@ -99,12 +108,12 @@ export class Run {
   enter(type) {
     this.stage++; this.type = type; this.trail.push(type);
     this.world = buildWorld(type, this.stage, this.random);
-    Object.assign(this, { enemies: [], loot: new Map(), zones: [], bubbles: [], pools: [], boss: null, wind: null, windT: 0, vote: null, hold: 0, waveT: 3, chaseT: 14, packs: [], champion: 0 });
+    Object.assign(this, { enemies: [], loot: new Map(), zones: [], bubbles: [], pools: [], boss: null, wind: null, windT: 0, vote: null, hold: 0, waveT: 3, chaseT: this.stage === 1 ? 40 : 14, busy: false, songT: 0, inNest: false, packs: [], champion: 0 });
     const e = this.egg, s = this.world.start;
     Object.assign(e, { x: s.x, y: 0, z: s.z, air: false, holder: 0, thief: 0, safe: { ...s }, idle: 0 });
     for (const p of this.all) { p.ghost = false; p.quit = false; p.phoenix = true; p.heldT = 0; p.hearts = Math.max(p.hearts, Math.ceil(this.maxHearts(p) / 2)); this.place(p); }
     if (type === 'spring' || type === 'market') { this.setPhase('intro'); return; }
-    const budget = (3 + this.stage * 4) * (0.2 + 0.58 * this.crowd) * this.lv.foes;
+    const budget = ([0, 3, 7, 13][this.stage] ?? 2 + this.stage * 4.6) * (0.2 + 0.58 * this.crowd) * this.lv.foes;
     if (type === 'trail' || type === 'danger') {
       const n = this.world.platforms.length;
       for (let i = 1; i < n; i++) this.packs.push({ i, list: this.buy(budget / (n - 1) * (i === n - 1 ? 1.3 : 1)) });
@@ -115,7 +124,7 @@ export class Run {
   }
   /** Picks enemies worth about `budget`. */
   buy(budget) {
-    const list = [], open = Object.entries(ENEMIES).filter(([, e]) => e.from <= this.stage);
+    const list = [], open = Object.entries(ENEMIES).filter(([k, e]) => e.from <= this.stage && (this.stage > 1 || k === 'nibbler'));
     let left = budget;
     for (let k = 0; k < 30 && left > 0.4; k++) {
       const [type, e] = open[Math.floor(this.random() ** 0.8 * open.length)];
@@ -146,6 +155,7 @@ export class Run {
     this.windT = Math.max(0, this.windT - dt);
     if (this.wind && (this.wind.t -= dt) <= 0) this.wind = null;
     for (const p of this.all) p.teamAura = this.all.reduce((n, q) => n + (q !== p && !q.ghost && q.perks.team && dist(q.body, p.body) < 6 ? q.perks.team : 0), 0);
+    for (const p of this.all) { p.teamAura = Math.min(2, p.teamAura); p.stillT = Math.hypot(p.input.x, p.input.z) > 0.1 || p.actBuf > 0 ? 0 : (p.stillT || 0) + dt; }
     for (const p of this.all) this.stepPlayer(p, dt);
     this.shove();
     this.stepEgg(dt);
@@ -160,22 +170,28 @@ export class Run {
     const e = this.egg, w = this.world, cap = 7 + this.crowd * 2.5;
     for (const pack of this.packs) {
       const p = w.platforms[pack.i];
-      if (pack.out || ![...this.live.map((q) => q.body), e].some((o) => dist(o, p) < p.r + 7)) continue;
-      pack.out = true;
-      for (const t of pack.list) this.spawn(t, spotOn(w, pack.i, this.random));
+      if (pack.out) continue;
+      const close = (r) => [...this.live.map((q) => q.body), e].some((o) => dist(o, p) < p.r + r), doze = (x) => { x.doze = true; x.y = 0; pack.who.push(x); return x; };
+      // They nap on their own bit of land, in plain sight, until somebody comes close or hits one.
+      if (pack.who && (close(2.5) || pack.who.some((x) => !x.doze))) { pack.out = true; for (const x of pack.who) this.wake(x); if (pack.champion) this.emit('champion', {}); continue; }
+      if (pack.who || !close(16)) continue;
+      pack.who = [];
+      for (const t of pack.list) doze(this.spawn(t, spotOn(w, pack.i, this.random)));
       if (pack.champion) {
         const pool = Object.entries(ENEMIES).filter(([k, d]) => d.from <= this.stage + 1 && k !== 'nibbler').map(([k]) => k), kinds = Object.keys(AFFIXES);
         const n = this.stage >= 6 ? 2 : 1, a = 'giant', b = kinds[1 + Math.floor(this.random() * 3)];
-        for (let k = 0; k < n; k++) this.spawn(pool[Math.floor(this.random() * pool.length)], spotOn(w, pack.i, this.random, 0, 0.4), k ? b : a).champion = true;
-        this.champion = n; this.emit('champion', {});
+        for (let k = 0; k < n; k++) doze(this.spawn(pool[Math.floor(this.random() * pool.length)], spotOn(w, pack.i, this.random, 0, 0.4), k ? b : a)).champion = true;
+        this.champion = n;
       }
     }
     if (this.type === 'trail' || this.type === 'danger') {
-      if ((this.chaseT -= dt) <= 0 && this.enemies.length < cap) { // dawdling is dangerous
+      const awake = this.enemies.filter((x) => !x.doze).length;
+      if (awake) this.busy = true; else if (this.busy) { this.busy = false; this.chaseT = Math.max(this.chaseT, 7); } // a moment to breathe after a fight
+      if ((this.chaseT -= dt) <= 0 && awake < cap) { // dawdling is dangerous
         this.chaseT = (10 - this.stage * 0.35) / this.lv.foes;
-        for (const t of this.buy(1 + this.stage * 0.3 + this.crowd * 0.25)) this.spawn(t, spotOn(w, Math.max(0, nodeAt(w, e.x, e.z) - 1), this.random, 0.7, 0.95));
+        for (const t of this.buy(1 + this.stage * 0.3 + this.crowd * 0.25)) this.spawn(t, this.quietSpot(Math.max(0, nodeAt(w, e.x, e.z) - 1)));
       }
-      if (this.type === 'danger' && !w.goalOpen && this.packs.every((p) => !p.champion || p.out) && !this.enemies.some((x) => x.champion)) { w.goalOpen = true; this.emit('open', {}); }
+      if (this.type === 'danger' && !w.goalOpen && this.packs.every((p) => !p.champion || p.who) && !this.enemies.some((x) => x.champion)) { w.goalOpen = true; this.emit('open', {}); }
       if (w.goalOpen && !e.thief && !e.air && dist(e, w.goal) < 2) return this.clear();
     } else if (this.type === 'guard') {
       const inNest = !e.thief && !e.air && dist(e, w.goal) < 2.6;
@@ -187,10 +203,15 @@ export class Run {
       }
     } else if (this.type === 'boss' && this.boss.gone) return this.clear();
   }
+  /** On that bit of land, as far from every bird as it goes. */
+  quietSpot(i) {
+    const room = (s) => Math.min(...this.live.map((p) => dist(p.body, s)), dist(this.egg, s));
+    return Array.from({ length: 8 }, () => spotOn(this.world, i, this.random, 0.6, 0.95)).sort((a, b) => room(b) - room(a))[0];
+  }
   checkLost() {
     const e = this.egg;
     if (!e.hatched && e.hp <= 0) return this.finish(false, 'egg');
-    if (e.hatched && this.all.every((p) => p.ghost)) return this.finish(false, 'flock');
+    if (e.hatched && this.all.filter((p) => this.here(p)).every((p) => p.ghost)) return this.finish(false, 'flock');
   }
   clear() {
     const bossy = this.type === 'boss';
@@ -202,8 +223,8 @@ export class Run {
     this.healEgg(CLEAR_HEAL);
     for (const p of this.all) { p.ghost = false; p.hearts = Math.min(this.maxHearts(p), p.hearts + 2); if (p.body.dead) this.place(p); }
     if (this.stage >= LAST) return this.finish(true);
-    this.rare = bossy || this.type === 'danger';
-    this.screens = [...(this.type === 'trail' ? [] : ['egg']), 'perk', 'path'];
+    this.rare = bossy || this.type === 'danger' || this.stage === 1; // the very first power should feel special
+    this.screens = [...(this.type === 'trail' ? [] : ['egg']), 'perk', ...(this.stage === 1 ? [] : ['path'])]; // no vote yet: the second island is a trail too
     this.setPhase('clear');
   }
   finish(won, why) {
@@ -243,7 +264,7 @@ export class Run {
 
   // --- choosing -----------------------------------------------------------------
   offer(p, rare = false) {
-    const pool = Object.entries(PERKS).filter(([k, d]) => (p.perks[k] || 0) < d.max && isOpen('perk', k, this.feathers)), out = [];
+    const pool = Object.entries(PERKS).filter(([k, d]) => (p.perks[k] || 0) < d.max && isOpen('perk', k, this.feathers) && (k !== 'magnet' || this.stage > 2)), out = [];
     while (out.length < 3 && out.length < pool.length) {
       const roll = this.random() - this.luck * 0.12, want = rare && !out.length ? (roll < 0.15 ? 2 : 1) : roll < 0.04 ? 2 : roll < (rare ? 0.6 : 0.3) ? 1 : 0;
       const left = pool.filter(([k]) => !out.includes(k)), fit = left.filter(([, d]) => d.rare === want), from = fit.length ? fit : left;
@@ -282,8 +303,10 @@ export class Run {
     if (kind === 'path') {
       const to = this.stage + 1;
       if (to === 4 || to === LAST) return this.enter('boss');
-      const late = to === 3 || to === LAST - 1;
-      v.options = late ? ['spring', ...some(['trail', 'danger', 'guard', ...(this.seeds >= 12 ? ['market'] : [])], 2)] : some(['trail', 'guard', 'danger', ...(this.seeds >= 12 ? ['market'] : [])], 3);
+      const quiet = this.type === 'spring' || this.type === 'market'; // never two quiet islands in a row
+      const late = to === 3 || to === LAST - 1, danger = to >= 5 ? ['danger'] : [];
+      const shop = !quiet && this.seeds >= 12 ? ['market'] : [];
+      v.options = late && !quiet ? ['spring', ...some(['trail', ...danger, 'guard', ...shop], 2)] : some(['trail', 'guard', ...danger, ...shop], 3);
     }
     this.vote = v; this.setPhase('vote');
   }
@@ -320,7 +343,7 @@ export class Run {
     if (v.kind === 'perk') for (const p of this.all) if (!v.picks.has(p.id)) { const k = p.offer?.[0] || this.offer(p)[0]; this.grant(p, k); v.picks.set(p.id, k); }
     if (v.kind !== 'perk' && v.kind !== 'market') {
       const n = (k) => [...v.picks.values()].filter((x) => x === k).length, top = Math.max(...v.options.map(n)), best = v.options.filter((k) => n(k) === top);
-      v.winner = best[Math.floor(this.random() * best.length)];
+      v.winner = best[Math.floor(this.random() * best.length)]; v.tie = best.length > 1 && top > 0;
     }
     v.done = v.kind === 'perk' ? 0.9 : v.kind === 'market' ? 0.5 : 1.8;
     this.emit('vote', {});
@@ -368,8 +391,8 @@ export class Run {
   }
   stepGhost(p, dt) {
     const at = this.egg.hatched || this.egg, c = this.ep('cosy');
-    if (this.egg.thief || dist(p.body, at) > RULES.REVIVE_R + c * 1.5) return;
-    p.reviveT += (dt / RULES.REVIVE) * (1 + c) * (p.perks.spirit ? 2 : 1);
+    const far = this.egg.thief || dist(p.body, at) > RULES.REVIVE_R + c * 1.5; // slower away from the egg, but nobody is stuck as a ghost
+    p.reviveT += (dt / RULES.REVIVE) * (far ? 0.2 : 1) * (1 + c) * (p.perks.spirit ? 2 : 1);
     if (p.reviveT < 1) return;
     p.ghost = false; p.hearts = Math.ceil(this.maxHearts(p) / 2); p.safeT = 2;
     const h = this.players.get(this.egg.holder);
@@ -387,7 +410,7 @@ export class Run {
     }
     if (this.egg.holder === p.id) {
       p.heldT += dt; p.stats.carried += Math.hypot(b.vx, b.vz) * dt;
-      if (this.ep('ember') && p.heldT > 7) { p.heldT = 5; this.emit('hot', { id: p.id }); if (p.safeT <= 0) this.loseHeart(p, 1); }
+      if (this.ep('ember') && p.heldT > 7) { p.heldT = 5; this.emit('hot', { id: p.id }); if (p.safeT <= 0 && !this.safe(b)) this.loseHeart(p, 1); }
       if (k.juggle && p.elbowT <= 0) { const list = this.enemies.filter((e) => this.reachable(e) && dist(e, b) < e.r + 1.3); if (list.length) { p.elbowT = 0.7; for (const e of list) this.hit(e, 2, p, { from: b, push: 10 }); } }
     } else p.heldT = Math.max(0, p.heldT - dt * 2);
   }
@@ -399,8 +422,8 @@ export class Run {
       const dx = e.x - b.x, dz = e.z - b.z, d = Math.hypot(dx, dz);
       if (d > e.r + B.RADIUS + 0.45 || (dx * ux + dz * uz) < -0.2 * d) continue;
       p.hits.add(e.id);
-      if (p.ghost) { e.stun = Math.max(e.stun, 0.9); this.emit('spook', { id: e.id }); if (p.perks.spirit) this.hit(e, 1 + (p.perks.beak || 0), p, { ux, uz, push: 6 }); continue; }
-      if (e.spiky) { this.emit('clink', { id: e.id, by: p.id }); this.hurtBird(p, { ux: -ux, uz: -uz, push: 9, src: e }); b.dashT = 0; return; }
+      if (p.ghost) { e.stun = Math.max(e.stun, 0.9); this.emit('spook', { id: e.id }); if (e.doze) this.wake(e); if (e.carry && (!e.boss || (e.grip -= 1) <= 0)) this.letGo(e, p); if (p.perks.spirit) this.hit(e, 1 + (p.perks.beak || 0), p, { ux, uz, push: 6 }); continue; }
+      if (e.spiky && !(e.frozen > 0)) { this.emit('clink', { id: e.id, by: p.id }); this.hurtBird(p, { ux: -ux, uz: -uz, push: 9, src: e }); b.dashT = 0; return; }
       const guard = p.perks.guard && dist(b, this.egg) < 5 ? 2 * p.perks.guard : 0;
       const dmg = (2 + (p.perks.beak || 0) + guard) * p.hitMul, big = e.boss || e.affix === 'giant' || e.type === 'ram';
       this.hit(e, dmg, p, { ux, uz, push: 13, dash: true });
@@ -410,17 +433,21 @@ export class Run {
   }
   useSkill(p) {
     const b = p.body, e = this.egg, r = ROLES[p.role];
-    if (p.role === 'catcher' && (e.hatched || e.holder || dist(e, b) > 16)) { p.skillCd = 0.5; return; }
+    const h = this.players.get(e.holder), stuck = h && h !== p && h.stillT > 3 && !this.inNest; // somebody who fell asleep with it
+    if (p.role === 'catcher' && !e.hatched && ((e.holder && !stuck) || dist(e, b) > 16)) { p.skillCd = 0.5; return; }
     p.skillCd = r.cd * 0.75 ** (p.perks.skill || 0); p.stats.skills++;
     this.emit('skill', { id: p.id, role: p.role, x: r2(b.x), z: r2(b.z) });
     const foes = (rad) => this.enemies.filter((x) => this.reachable(x) && dist(x, b) < rad + x.r);
-    if (p.role === 'guardian') this.bubbles.push({ id: p.id, t: 3.5, r: 3.6 });
-    if (p.role === 'mender') { this.healEgg(8); p.stats.healed += 8; for (const q of this.live) if (dist(q.body, b) < 8) q.hearts = Math.min(this.maxHearts(q), q.hearts + 1); }
+    if (p.role === 'guardian') this.bubbles.push({ id: p.id, t: 4.5, r: 3.6 });
+    if (p.role === 'mender') { if (this.time > (this.songT || 0)) { this.songT = this.time + RULES.SONG; this.healEgg(8); p.stats.healed += 8; } for (const q of this.live) if (dist(q.body, b) < 8) q.hearts = Math.min(this.maxHearts(q), q.hearts + 1); }
     if (p.role === 'stomper') for (const x of foes(3.6)) { x.spiky = false; this.hit(x, 4 + (p.perks.beak || 0), p, { from: b, push: 16 }); }
     if (p.role === 'scout') this.windT = 4;
     if (p.role === 'singer') for (const x of foes(6.5)) { x.sleep = x.boss ? 1.2 : 3.5; x.spiky = false; }
-    if (p.role === 'catcher') {
-      if (e.thief) { const t = this.enemies.find((x) => x.id === e.thief); if (t) { t.carry = false; t.stun = 1; } }
+    if (p.role === 'catcher' && e.hatched) { e.hatched.t = 0; p.skillCd *= 0.5; } // after hatching it calls the chick to strike now
+    else if (p.role === 'catcher') {
+      if (h) h.noCatch = 1;
+      e.holder = 0;
+      if (e.thief) { const t = this.enemies.find((x) => x.id === e.thief); if (t) { this.letGo(t, p); t.stun = 1; } }
       const T = throwTime(dist(e, b));
       Object.assign(e, { thief: 0, air: true, airT: 0, from: 0, to: p.id, T, vy: (B.GRAVITY * T) / 2 + (1 - e.y) / T, bounces: 9 }); p.noCatch = 0;
     }
@@ -451,19 +478,21 @@ export class Run {
   }
   /** Everything a blow at (x, z) reaches. */
   strike(x, z, r, o = {}) {
-    const at = { x, z };
-    for (const p of this.live) { const d = dist(p.body, at); if (d < r + B.RADIUS * 0.6 && p.body.y < 1.6) this.hurtBird(p, { ux: d > 0.1 ? (p.body.x - x) / d : 0, uz: d > 0.1 ? (p.body.z - z) / d : 1, ...o }); }
+    const at = { x, z }; let egg = false;
+    for (const p of this.live) { const d = dist(p.body, at); if (d < r + B.RADIUS * 0.6 && p.body.y < 1.6) egg = (this.egg.holder === p.id) & this.hurtBird(p, { ux: d > 0.1 ? (p.body.x - x) / d : 0, uz: d > 0.1 ? (p.body.z - z) / d : 1, ...o }) || egg; }
     const e = this.egg;
-    if (!e.hatched && !e.holder && !e.thief && !e.air && dist(e, at) < r + 0.4) this.hurtEgg(o.egg || 0);
+    if (!e.hatched && !e.holder && !e.thief && !e.air && dist(e, at) < r + 0.4) { this.hurtEgg(o.egg || 0); egg = true; }
+    return !!egg;
   }
+  /** Makes room for birds standing still. One that walks is never pushed: its own screen would not know, and tremble. */
   shove() {
     const list = this.live.filter((p) => p.body.grounded);
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-      const a = list[i].body, b = list[j].body, d = dist(a, b) || 1e-3, push = (B.RADIUS * 1.7 - d) / 2;
+      const a = list[i].body, b = list[j].body, d = dist(a, b) || 1e-3, push = Math.min(0.05, (B.RADIUS * 1.7 - d) / 2), idle = (p) => Math.hypot(p.input.x, p.input.z) < 0.1;
       if (push <= 0) continue;
       const ux = (b.x - a.x) / d, uz = (b.z - a.z) / d;
-      if (groundAt(this.world, a.x - ux * push, a.z - uz * push)) { a.x -= ux * push; a.z -= uz * push; }
-      if (groundAt(this.world, b.x + ux * push, b.z + uz * push)) { b.x += ux * push; b.z += uz * push; }
+      if (idle(list[i]) && groundAt(this.world, a.x - ux * push, a.z - uz * push)) { a.x -= ux * push; a.z -= uz * push; }
+      if (idle(list[j]) && groundAt(this.world, b.x + ux * push, b.z + uz * push)) { b.x += ux * push; b.z += uz * push; }
     }
   }
 
@@ -480,17 +509,17 @@ export class Run {
   }
 
   // --- the egg ----------------------------------------------------------------------
-  rangeOf(p) { return 9 * (1 + 0.3 * (p.perks.arm || 0)) * 0.85 ** this.ep('mossy') * (this.ep('homing') ? 1.3 : 1); }
+  rangeOf(p) { return 9 * (1 + 0.3 * (p.perks.arm || 0)) * 0.92 ** this.ep('mossy') * (this.ep('homing') ? 1.3 : 1); }
   friendsOf(p) { return this.live.filter((q) => q !== p && q.body.grounded).map((q) => ({ x: q.body.x, z: q.body.z, id: q.id })); }
   throwEgg(p) {
-    const e = this.egg, b = p.body, to = aimThrow(this.world, b.x, b.z, b.h, this.rangeOf(p), this.friendsOf(p), !!this.ep('homing'));
+    const e = this.egg, b = p.body, to = aimThrow(this.world, b.x, b.z, b.h, this.rangeOf(p), this.friendsOf(p), !!this.ep('homing'), this.lv.guard);
     const d = Math.hypot(to.x - b.x, to.z - b.z), T = throwTime(d);
     Object.assign(e, { holder: 0, air: true, airT: 0, x: b.x, y: 1.6, z: b.z, from: p.id, to: to.id, T, vx: (to.x - b.x) / T, vz: (to.z - b.z) / T, vy: (B.GRAVITY * T) / 2 - 1.2 / T, bounces: 0 });
     b.h = Math.atan2(to.x - b.x, to.z - b.z); p.noCatch = 0.7; p.stats.throws++;
     this.emit('throw', { id: p.id, to: to.id });
   }
   popEgg(ux = 0, uz = 0) {
-    const e = this.egg, p = this.players.get(e.holder), s = clampTo(this.world, e.x + ux * 3, e.z + uz * 3, 1);
+    const e = this.egg, p = this.players.get(e.holder), s = offThings(this.world, clampTo(this.world, e.x + ux * 3, e.z + uz * 3, 1));
     if (p) p.noCatch = 0.8;
     Object.assign(e, { holder: 0, thief: 0, air: true, airT: 0, from: 0, to: 0, T: 0.7, vx: (s.x - e.x) / 0.7, vz: (s.z - e.z) / 0.7, y: Math.max(1, e.y), vy: 9, bounces: 9 });
     this.emit('pop', {});
@@ -533,12 +562,17 @@ export class Run {
     } else e.idle += dt;
     if (!e.holder && !e.thief) for (const c of this.live.sort((a, b) => dist(a.body, e) - dist(b.body, e))) {
       const b = c.body, quick = c.id === e.to ? 1.7 : 1.25;
+      if (e.holder) break;
       if (c.noCatch > 0 || b.stunT > 0 || b.dashT > 0 || b.launchT > 0 || dist(b, e) > quick || e.y > 2.3 || e.y < -0.6 || (e.air && e.airT < 0.22)) continue;
       const flew = e.air && e.from && e.from !== c.id;
       Object.assign(e, { holder: c.id, air: false, to: 0 }); c.heldT = 0;
       this.emit('catch', { id: c.id, from: flew ? e.from : 0 });
       if (flew) this.caught(c);
       break;
+    }
+    if (p && !p.ghost && p.stillT > 3 && !this.inNest) { // gently take it from somebody who stopped playing
+      const c = this.live.find((q) => q !== p && q.noCatch <= 0 && q.stillT < 1 && q.body.grounded && q.body.dashT <= 0 && dist(q.body, p.body) < 1.5);
+      if (c) { Object.assign(e, { holder: c.id, to: 0 }); c.heldT = 0; p.noCatch = 2; this.emit('catch', { id: c.id, from: 0 }); }
     }
     this.eggAura(dt);
   }
@@ -557,7 +591,7 @@ export class Run {
       Object.assign(e, { y: 0.01, vy: 8, vx: (s.x - e.x) / 0.53, vz: (s.z - e.z) / 0.53, to: 0 });
       return;
     }
-    Object.assign(e, { y: 0, vx: 0, vy: 0, vz: 0, air: false, to: 0, idle: 0 });
+    Object.assign(e, offThings(this.world, e), { y: 0, vx: 0, vy: 0, vz: 0, air: false, to: 0, idle: 0 });
     if (this.world.platforms.some((k) => dist(k, e) < k.r - 0.5)) e.safe = { x: e.x, z: e.z };
     this.emit('land', {});
   }
@@ -595,18 +629,26 @@ export class Run {
   hit(e, dmg, p, { ux, uz, from, push = 0, dash = false, quiet = false, sky = false } = {}) {
     if (e.gone || (e.y > 2.2 && !sky && !quiet) || (e.boss && e.shield)) return;
     if (e.affix === 'armoured') { dmg = Math.max(0.5, dmg - 1); push = 0; }
+    if (e.doze) this.wake(e);
     if (e.frozen > 0) dmg *= 2;
     e.hp -= dmg; e.hitT = 0.15;
     if (from) { const d = dist(e, from) || 1; ux = (e.x - from.x) / d; uz = (e.z - from.z) / d; }
     if (push && ux !== undefined && !e.boss) { const k = (push / Math.sqrt(e.r * 1.6)) * (e.affix === 'giant' ? 0.3 : 1); e.kx = ux * k; e.kz = uz * k; e.kT = 0.4; e.stun = Math.max(e.stun, 0.35); e.by = p?.id || 0; }
-    if (e.carry && !quiet) { if (e.boss) { if ((e.grip -= dmg) <= 0) this.letGo(e); } else this.letGo(e); }
+    if (e.carry && !quiet) { if (e.boss) { if ((e.grip -= dmg) <= 0) this.letGo(e, p); } else this.letGo(e, p); }
     if (dash && p && !e.boss) { if (p.perks.frost) e.frozen = Math.max(e.frozen, 0.8 + 0.6 * p.perks.frost); }
     if (dash && p?.perks.fire) { e.burn = 3; e.burnBy = p.id; e.burnD = p.perks.fire; }
-    if (!quiet) this.emit('hit', { id: e.id, by: p?.id || 0, n: Math.round(dmg * 10) / 10 });
+    if (!quiet) this.emit('hit', { id: e.id, by: p?.id || 0, n: Math.round(dmg * 10) / 10, dash: dash ? 1 : 0 });
     if (e.boss && e.type === 'stormclaw' && !this.egg.hatched && e.hp <= e.max / 2) { e.hp = e.max / 2; this.hatch(); e.shield = 2.6; }
     if (e.hp <= (e.boss ? 0 : 0.4)) this.beat(e, p); // a sliver of health left would only look like a mistake
   }
-  letGo(e) { e.carry = false; if (this.egg.thief === e.id) { Object.assign(this.egg, { x: e.x, z: e.z }); this.popEgg(); } e.st = 'go'; e.t = 1.5; }
+  wake(e) { if (e.doze) { e.doze = false; e.stun = Math.max(e.stun, 0.8); } }
+  /** Drops the egg towards whoever made it, and sulks for a while. */
+  letGo(e, p) {
+    const d = p ? dist(p.body, e) || 1 : 1;
+    e.carry = false; e.shy = 4;
+    if (this.egg.thief === e.id) { Object.assign(this.egg, { x: e.x, z: e.z }); this.popEgg(p ? (p.body.x - e.x) / d : 0, p ? (p.body.z - e.z) / d : 0); if (!e.boss) this.emit('shy', { id: e.id }); }
+    e.st = 'go'; e.t = 1.5;
+  }
   beat(e, p, edge = false) {
     if (e.gone) return;
     e.gone = true;
@@ -614,13 +656,14 @@ export class Run {
     if (p) { p.stats.kos++; if (p.perks.berry && this.random() < 0.14 * p.perks.berry) this.dropLoot(e.x, e.z, 0); }
     this.emit('ko', { id: e.id, type: e.type, by: p?.id || 0, edge, x: r2(e.x), z: r2(e.z) });
     if (!edge) this.dropSeeds(e);
-    else this.seeds += ENEMIES[e.type]?.cost || 0;
+    else this.seeds += this.worth(e);
     if (this.random() < 0.035 * (this.level === 'chick' ? 2 : 1)) this.dropLoot(...Object.values(clampTo(this.world, e.x, e.z, 0.8)).slice(0, 2), 0);
     if (e.affix === 'splitting') for (let i = 0; i < 3; i++) { const s = clampTo(this.world, e.x + Math.sin(i * 2.1) * 1.5, e.z + Math.cos(i * 2.1) * 1.5, 0.5); this.spawn('nibbler', s); }
     if (e.boss) { for (const x of this.enemies) if (!x.gone) { x.gone = true; this.emit('ko', { id: x.id, type: x.type, by: 0, x: r2(x.x), z: r2(x.z) }); } }
   }
+  worth(e) { return (e.boss ? 25 : ENEMIES[e.type].cost * (e.affix ? 3 : 1)) * (1 + this.ep('golden')); }
   dropSeeds(e, min = 0) {
-    const n = (e.boss ? 25 : ENEMIES[e.type].cost * (e.affix ? 3 : 1)) * (1 + this.ep('golden')), v = n > 8 ? 3 : 1;
+    const n = this.worth(e), v = n > 8 ? 3 : 1;
     for (let left = Math.max(min, n), k = 0; left > 0 && k < 14; left -= v, k++) this.dropLoot(e.x + (this.random() - 0.5) * 2.4, e.z + (this.random() - 0.5) * 2.4, v);
   }
   /** v = 0 is a berry. */
@@ -637,10 +680,11 @@ export class Run {
   }
   /** A warning on the ground first, the blow after `t` seconds. `line` = [heading, length]. */
   zone(x, z, r, t, go, { line, kind = 'ring' } = {}) {
-    const k = { x: r2(x), z: r2(z), r, t, go, line, kind };
-    this.zones.push(k); this.emit('zone', { x: k.x, z: k.z, r, t: r2(t), line: line && line.map(r2), kind });
+    const k = { n: this.nextId++, x: r2(x), z: r2(z), r, t, go, line, kind };
+    this.zones.push(k); this.emit('zone', { n: k.n, x: k.x, z: k.z, r, t: r2(t), line: line && line.map(r2), kind });
     return k;
   }
+  unzone(k) { if (this.zones.includes(k)) { this.zones = this.zones.filter((z) => z !== k); this.emit('unzone', { n: k.n }); } }
   stepZones(dt) {
     for (const k of this.zones) if ((k.t -= dt) <= 0) k.go?.();
     this.zones = this.zones.filter((k) => k.t > 0);
@@ -653,7 +697,7 @@ export class Run {
   voteInfo() {
     const v = this.vote;
     if (!v) return null;
-    return { kind: v.kind, options: v.options, offers: v.kind === 'perk' ? Object.fromEntries(this.humans.map((p) => [p.id, p.offer])) : undefined, picks: [...v.picks].map(([id, k]) => [id, k instanceof Set ? [...k] : k]), winner: v.done ? v.winner : undefined, done: !!v.done, bought: v.bought, rare: !!this.rare };
+    return { kind: v.kind, options: v.options, offers: v.kind === 'perk' ? Object.fromEntries(this.humans.map((p) => [p.id, p.offer])) : undefined, picks: [...v.picks].map(([id, k]) => [id, k instanceof Set ? [...k] : k]), winner: v.done ? v.winner : undefined, done: !!v.done, tie: !!v.tie, bought: v.bought, rare: !!this.rare };
   }
   full() {
     const e = this.egg;
@@ -664,9 +708,9 @@ export class Run {
     return {
       t: 's', time: r2(this.time), phase: this.phase, left: r2(this.phase === 'vote' ? Math.max(0, this.vote?.t ?? 0) : this.phase === 'intro' ? RULES.INTRO - this.phaseT : 0),
       egg: h ? [0, r2(h.x), 0, r2(h.z), 1, 1, 'h', r2(h.h)] : [e.holder, r2(e.x), r2(e.y), r2(e.z), r2(e.hp), e.max, e.thief ? 't' : e.air ? 'a' : '', this.ep('mirror') ? (e.mirror <= 0 ? 1 : 0) : 0],
-      seeds: this.seeds, prog: this.type === 'guard' ? r2(this.hold / RULES.GUARD) : this.world.goalOpen ? 1 : 0, boss: b && !b.gone ? r2(b.hp / b.max) : 0, wind: this.wind ? [r2(this.wind.x), r2(this.wind.z)] : 0, rush: this.windT > 0 ? 1 : 0,
+      seeds: this.seeds, prog: this.type === 'guard' ? r2(this.hold / RULES.GUARD) : this.world.goalOpen ? 1 : 0, boss: b && !b.gone ? r2(b.hp / b.max) : 0, wind: this.wind ? [r2(this.wind.x), r2(this.wind.z)] : 0, rush: this.windT > 0 ? 1 : 0, nest: this.inNest ? 1 : 0, paused: this.paused ? 1 : 0,
       ps: this.all.map((p) => { const q = p.body; return [p.id, r2(q.x), r2(q.y), r2(q.z), r2(q.h), (q.dead ? 1 : 0) | (q.dashT > 0 ? 2 : 0) | (q.stunT > 0 ? 4 : 0) | (p.safeT > 0 ? 8 : 0) | (q.grounded ? 16 : 0) | (p.ghost ? 32 : 0), p.hearts, p.ghost ? r2(p.reviveT) : 0, p.perks.orbit ? r2(p.orbitA) : 0]; }),
-      es: this.enemies.filter((x) => !x.gone).map((x) => [x.id, x.type, r2(x.x), r2(x.y), r2(x.z), r2(x.h), (x.under ? 1 : 0) | (x.spiky ? 2 : 0) | (x.frozen > 0 ? 4 : 0) | (x.sleep > 0 ? 8 : 0) | (x.burn > 0 ? 16 : 0) | (x.stun > 0 || x.tired ? 32 : 0) | (x.hitT > 0 ? 64 : 0) | (x.wind ? 128 : 0), r2(Math.max(0, x.hp / x.max)), x.affix || 0]),
+      es: this.enemies.filter((x) => !x.gone).map((x) => [x.id, x.type, r2(x.x), r2(x.y), r2(x.z), r2(x.h), (x.under ? 1 : 0) | (x.spiky ? 2 : 0) | (x.frozen > 0 ? 4 : 0) | (x.sleep > 0 || x.doze ? 8 : 0) | (x.burn > 0 ? 16 : 0) | (x.stun > 0 || x.tired ? 32 : 0) | (x.hitT > 0 ? 64 : 0) | (x.wind ? 128 : 0), r2(Math.max(0, x.hp / x.max)), x.affix || 0]),
       bs: this.bubbles.map((k) => [k.id, k.r]),
     };
   }

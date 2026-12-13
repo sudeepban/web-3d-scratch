@@ -80,6 +80,7 @@ setInterval(() => {
 }, 1000);
 
 ticker(TICK, (n) => {
+  for (const c of clients) if (c.player && Date.now() - c.heard > 500) { const p = game.players.get(c.player); if (p) { p.input.x = 0; p.input.z = 0; } } // stuck Wi-Fi: stand still
   game.step(TICK);
   const ev = game.events.splice(0), line = bird.tick(TICK, ev);
   if (line) ev.push(line);

@@ -30,13 +30,13 @@ test('egg: lobby, run, rubbish messages, reconnect, giving up and the save file 
   const who = (c, id) => c.full.roster.find((p) => p.id === id);
   assert.ok(a.id && b.id && a.id !== b.id);
   assert.notEqual(who(a, a.id).color, who(a, b.id).color, 'colour clash resolved');
-  assert.equal(who(a, a.id).role, 'mender'); assert.equal(who(a, b.id).role, 'guardian', 'Singer is still locked');
+  assert.equal(who(a, a.id).role, 'mender'); assert.notEqual(who(a, b.id).role, 'singer', 'Singer is still locked');
 
   for (const junk of ['not json', 'null', '[1]', '7', '{}', '{"t":"i","x":"NaN","z":null,"d":1}', '{"t":"pick"}', '{"t":"pick","v":{"a":1}}', '{"t":"helpers","n":"x"}', '{"t":"level","v":"__proto__"}', '{"t":"role","v":"constructor"}', '{"t":"role"}']) { a.ws.send(junk); tv.ws.send(junk); }
   await sleep(150);
-  assert.equal(srv.exitCode, null, crash); assert.equal(who(a, a.id).role, 'mender'); assert.equal(a.full.level, 'bird');
+  assert.equal(srv.exitCode, null, crash); assert.equal(who(a, a.id).role, 'mender'); assert.equal(a.full.level, 'chick', 'a new family starts gently');
 
-  a.send({ t: 'level', v: 'chick' }); a.send({ t: 'start' }); await sleep(300);
+  a.send({ t: 'start' }); await sleep(300);
   assert.notEqual(a.full.phase, 'lobby'); assert.equal(a.full.stage, 1);
   tv.send({ t: 'lobby' }); tv.send({ t: 'giveup' }); a.send({ t: 'giveup' }); await sleep(200);
   assert.ok(['intro', 'play'].includes(a.full.phase), 'one person cannot end the run for everyone');

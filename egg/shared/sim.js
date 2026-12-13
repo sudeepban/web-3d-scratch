@@ -71,7 +71,7 @@ export function stepBody(b, input, dt, w, tune = TUNE) {
     else { const into = b.vx * ux + b.vz * uz; if (into < 0) { b.vx -= into * ux; b.vz -= into * uz; } }
   }
   // Walking never drops you off; only dashes, knocks and mushrooms do (on Chick, nothing does while your feet are on the ground).
-  if (b.grounded && b.launchT <= 0 && (tune.guard || (free && b.dashT <= 0 && Math.hypot(b.vx, b.vz) <= tune.SPEED + 3.5))) { const p = clampTo(w, nx, nz); if (p.d > 0) { nx = p.x; nz = p.z; } }
+  if (b.grounded && b.launchT <= 0 && (tune.guard || (free && b.dashT <= 0 && Math.hypot(b.vx, b.vz) <= tune.SPEED + 3.5 + Math.hypot(tune.wx, tune.wz)))) { const p = clampTo(w, nx, nz); if (p.d > 0) { nx = p.x; nz = p.z; } }
   b.x = nx; b.z = nz;
   b.vy -= B.GRAVITY * dt; b.y += b.vy * dt;
   if (b.vy <= 0 && b.y <= 0 && b.y > -0.8 && groundAt(w, b.x, b.z, 0.15)) {
@@ -93,7 +93,7 @@ export function stepBody(b, input, dt, w, tune = TUNE) {
  * Where a throw from (x, z) facing `h` would land. Helps out: a friend (or the nest) roughly in that
  * direction becomes the target, and a throw that would just miss the ground is pulled onto it.
  */
-export function aimThrow(w, x, z, h, range, friends, homing = false) {
+export function aimThrow(w, x, z, h, range, friends, homing = false, kind = false) {
   let best = null;
   const spots = [...friends.map((f) => ({ ...f, reach: range * 1.25 })), ...(w.goalOpen && w.goal ? [{ x: w.goal.x, z: w.goal.z, goal: true, reach: range * 1.1 }] : [])];
   for (const f of spots) {
@@ -109,6 +109,17 @@ export function aimThrow(w, x, z, h, range, friends, homing = false) {
     if (groundAt(w, tx, tz)) { spot = { x: tx, z: tz }; break; }
   }
   const p = clampTo(w, spot.x, spot.z, 1);
-  return { ...(p.d > 0 && p.d < 3 ? { x: p.x, z: p.z } : spot), id: 0 };
+  return { ...offThings(w, p.d > 0 && (kind || p.d < 5) ? p : spot), id: 0 };
+}
+/** The same spot, moved out of any tree, rock or mushroom, so an egg never lands where nobody can reach it. */
+export function offThings(w, at, room = 0.95) {
+  let { x, z } = at;
+  for (let k = 0; k < 4; k++) {
+    const o = w.obstacles.find((q) => Math.hypot(q.x - x, q.z - z) < q.r + room - 0.01);
+    if (!o) break;
+    const a = Math.hypot(x - o.x, z - o.z) < 0.05 ? k * 2 : Math.atan2(x - o.x, z - o.z), p = { x: o.x + Math.sin(a) * (o.r + room), z: o.z + Math.cos(a) * (o.r + room) };
+    if (groundAt(w, p.x, p.z)) ({ x, z } = p); else { const c = w.platforms[nodeAt(w, o.x, o.z)], b = Math.atan2(c.x - o.x, c.z - o.z); x = o.x + Math.sin(b) * (o.r + room); z = o.z + Math.cos(b) * (o.r + room); }
+  }
+  return { x, z };
 }
 export const throwTime = (d) => 0.5 + d * 0.035;

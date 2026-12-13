@@ -24,6 +24,7 @@ const LINES = {
   champion: ['Look at the SIZE of that thing!', 'A champion! The nest stays shut until it is beaten!'],
   open: ['The nest is open! Run!', 'Champion down! Bring the egg home!'],
   clear: ['Egg delivered! Island {n} is done!', 'Safe in the nest! I can breathe again!', 'They did it! {left} to go!'],
+  bossBeaten: ['Down goes the Baron! Somebody take that hat!', 'The Baron is beaten! Four more islands!'], held: ['You held the nest! I can breathe again!'],
   half: ['Halfway there! Hold on!', 'Keep it up! Half the time is gone!'],
   baron: ['It is Baron Von Bandit! Hide your eggs!'], stormclaw: ['Stormclaw! The top of the world! This is it, everybody!'],
   tired: ['The boss is tired! Get in there!', 'Now! Now! Hit it now!'],
@@ -79,7 +80,7 @@ export class Caller extends Commentator {
     const g = this.g;
     this.later = null; this.stolen = false;
     if (phase === 'intro') { this.queue.length = 0; this.level = 0; this.told = {}; return { p: 5, text: this.text(g.boss ? g.boss.type : g.stage === 1 ? 'start' : g.type, { n: g.stage }) }; }
-    if (phase === 'clear') return { p: 5, text: this.text('clear', { n: g.stage, left: LAST - g.stage }) };
+    if (phase === 'clear') return { p: 5, text: this.text(g.type === 'boss' ? 'bossBeaten' : g.type === 'guard' ? 'held' : 'clear', { n: g.stage, left: LAST - g.stage }) };
     if (phase === 'over') {
       this.queue.length = 0;
       if (g.over.opened.length) this.queue.push({ p: 3, text: this.text('opened') });

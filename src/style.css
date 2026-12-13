@@ -168,7 +168,8 @@ body:has(#banner span) #feed, body:has(#banner span) #twist { opacity: 0; }
 #corner { position: fixed; right: calc(10px + var(--r)); top: calc(8px + var(--t)); z-index: 6; display: flex; gap: 6px; }
 #corner button { width: 46px; height: 46px; border-radius: 14px; background: #2a235080; color: #fff; font-size: 21px; }
 #mute.off { opacity: .5; text-decoration: line-through; }
-#net { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 9; background: var(--ink); color: #fff; font-weight: 800; border-radius: 99px; padding: 10px 20px; }
+#net.tap { cursor: pointer; pointer-events: auto; }
+#net { position: fixed; top: 24%; white-space: nowrap; left: 50%; transform: translateX(-50%); z-index: 9; background: var(--ink); color: #fff; font-weight: 800; border-radius: 99px; padding: 10px 20px; }
 
 /* the winner (or the bird you are picking) dances in the free part of the screen */
 @media (orientation: landscape) { #results, #join { justify-items: start; } #results .card { width: min(600px, 56%); } #join .card { width: min(460px, 54%); margin-left: 2vw; } }

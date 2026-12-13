@@ -1,4 +1,5 @@
-/** Auto-reconnecting WebSocket. The token is kept per device, so closing and reopening the page reclaims the same bird. */
+/** Auto-reconnecting WebSocket. The server talks 20 to 30 times a second, so silence means the Wi-Fi is stuck: after SLOW
+ * seconds the game is told (`slow`), after DEAD seconds we stop waiting for the old connection and open a new one. The token is kept per device, so closing and reopening the page reclaims the same bird. */
 // ?seat=2 lets several players share one browser tab or PC (used for testing).
 export const SEAT = new URLSearchParams(location.search).get('seat') || '';
 let token = localStorage.getItem('token' + SEAT);
@@ -7,26 +8,53 @@ if (!token) {
   localStorage.setItem('token' + SEAT, token);
 }
 
+const SLOW = 0.5, DEAD = 3, LOOK = 100;
+
 export class Net {
   constructor(onMessage, onStatus) {
     this.onMessage = onMessage;
     this.onStatus = onStatus;
     this.profile = null;
+    this.quiet = 0; // seconds without a word, counted only while this page is awake
+    this.slow = false;
+    this.onSlow = null;
+    let last = performance.now();
+    setInterval(() => {
+      const now = performance.now(), dt = Math.min((now - last) / 1000, 0.3); last = now;
+      if (document.hidden) { this.quiet = 0; return; }
+      this.quiet += dt;
+      if (this.quiet > SLOW && !this.slow && this.ws.readyState === 1) { this.slow = true; this.onSlow?.(true); }
+      if (this.quiet > DEAD) this.reopen();
+    }, LOOK);
     this.open();
-    setInterval(() => this.send({ t: 'ping' }), 2000); // silence means this device is asleep
+    setInterval(() => { if (!document.hidden) this.send({ t: 'ping' }); }, 2000); // silence means this device is asleep
     addEventListener('pagehide', () => this.ws.close());
   }
+  /** Walk away from a stuck connection. Closing it properly could take the browser a minute. */
+  reopen() {
+    const old = this.ws;
+    old.onopen = old.onmessage = old.onclose = null;
+    try { old.close(); } catch { /* already gone */ }
+    this.onStatus(false);
+    this.open();
+  }
   open() {
+    this.quiet = 0;
     const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
     ws.onopen = () => {
       this.onStatus(true);
-      if (this.profile) this.send({ t: 'join', token, ...this.profile });
+      if (this.profile && !document.hidden) this.send({ t: 'join', token, ...this.profile });
     };
-    ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
+    ws.onmessage = (e) => {
+      this.quiet = 0;
+      if (this.slow) { this.slow = false; this.onSlow?.(false); }
+      this.onMessage(JSON.parse(e.data));
+    };
     ws.onclose = (e) => {
-      if (e.code === 4001) return this.onStatus(false, 'Playing in another tab');
+      this.quiet = -1e9; // nothing to wait for until the next try
+      if (e.code === 4001) return this.onStatus(false, 'Playing in another tab. Tap to play here');
       this.onStatus(false);
-      setTimeout(() => this.open(), 900);
+      setTimeout(() => this.open(), 600);
     };
   }
   send(m) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }

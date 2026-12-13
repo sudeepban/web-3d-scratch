@@ -172,7 +172,7 @@ function tellDevice(again) {
   if (key === told && !again) return;
   told = key; net.send(m);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); tellDevice(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); else if (!G.me && !G.tv && net.profile) net.join(net.profile); tellDevice(); });
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => tellDevice());
 addEventListener('pointerup', () => setTimeout(tellDevice, 50));
 $('level').onclick = () => net.send({ t: 'level', v: G.level === 'easy' ? 'normal' : 'easy' });
@@ -197,7 +197,10 @@ const keepAwake = () => { if (!document.hidden) navigator.wakeLock?.request('scr
 document.addEventListener('visibilitychange', keepAwake); keepAwake();
 
 // ------------------------------------------------------------------ network
-const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; if (!ok) { G.snaps = []; G.off = null; setVoice(false); } else tellDevice(true); });
+const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; $('net').classList.toggle('tap', why !== 'Reconnecting…'); if (!ok) { L.adopt = true; G.off = null; setVoice(false); } else tellDevice(true); });
+// The world has stopped arriving: stop our own bird too, and say why, instead of letting it run through a frozen picture.
+net.onSlow = (slow) => { if (slow) { $('net').textContent = 'Waiting for the Wi-Fi…'; L.adopt = true; } $('net').hidden = !slow; };
+$('net').onclick = () => { if ($('net').classList.contains('tap')) location.reload(); };
 if (sessionStorage.getItem('joined' + SEAT) && !G.tv) net.join({ name: localStorage.getItem('name' + SEAT) || 'Birdie', color });
 
 function onMessage(m) {
@@ -207,7 +210,7 @@ function onMessage(m) {
     Object.assign(G, { roster: m.roster, results: m.results, level: m.level, champions: m.champions, leader: m.leader, setup: m.setup, settings: m.settings, roundNo: m.roundNo });
     setRound(m.phase === 'lobby' ? null : m.twist, m.cfg);
     if (ready) setPhase(m.phase); else G.phase = m.phase;
-    if (G.me && !who(G.me)) { G.me = 0; if (net.profile) net.join(net.profile); } // dropped while asleep: hop back in
+    if (G.me && !who(G.me)) { G.me = 0; if (net.profile && !document.hidden) net.join(net.profile); } // dropped while asleep: hop back in
     if (ready) { syncBirds(); syncCrystals(G.phase === 'results' && !G.ending ? [] : m.crystals); } else pending = m;
     screens();
   } else if (m.t === 'you') { G.me = m.id; G.tv = false; L.adopt = true; L.hist.clear(); screens(); tellDevice(true); }
@@ -250,8 +253,18 @@ function syncCrystals(list) { // keep ones already on screen so they don't pop a
   for (const id of view.crystals.keys()) if (!ids.has(id)) view.crystals.delete(id);
   for (const c of list) if (!view.crystals.has(c[0])) view.addCrystal(c);
 }
+let buffer = DELAY; const arrivals = [];
+/** Phones that save Wi-Fi power deliver in bunches. Draw further in the past on such a link, so the world never waits for the next bunch. */
+function measureGaps(now) {
+  const before = arrivals.at(-1)?.at ?? now;
+  arrivals.push({ at: now, gap: now - before }); while (now - arrivals[0].at > 4) arrivals.shift();
+  const longest = Math.max(0, ...arrivals.map((a) => (a.gap > 1 ? 0 : a.gap))), want = Math.max(DELAY, Math.min(0.35, longest + 0.03));
+  buffer += (want - buffer) * (want > buffer ? 0.2 : 0.01);
+}
 function onSnap(m) {
+  measureGaps(performance.now() / 1000);
   const d = m.time - performance.now() / 1000;
+  if (m.time < (G.snaps.at(-1)?.time ?? 0)) { G.snaps = []; G.off = null; } // the game was restarted
   if (G.off === null || Math.abs(d - G.off) > 0.4) G.off = d;
   else G.off += (d - G.off) * (d > G.off ? 0.2 : 0.02); // lean towards the fastest packets, ignore Wi-Fi hiccups
   m.map = new Map(m.ps.map((p) => [p[0], p]));
@@ -396,7 +409,7 @@ function sample(now) {
   states.clear();
   const s = G.snaps;
   if (!s.length) return;
-  const t = now + G.off - DELAY;
+  const t = now + G.off - buffer;
   let i = s.length - 1;
   while (i > 0 && s[i - 1].time > t) i--;
   const b = s[i], a = s[i - 1] || b, k = a === b ? 1 : Math.max(0, Math.min(1, (t - a.time) / (b.time - a.time || 1)));
@@ -412,6 +425,7 @@ function predict(dt) {
   L.acc = Math.min(L.acc + dt, 0.2);
   while (L.acc >= STEP) {
     L.acc -= STEP;
+    if (net.slow) { net.send({ t: 'i', s: ++L.seq, x: 0, z: 0 }); L.adopt = true; Object.assign(L.prev, { x: b.x, y: b.y, z: b.z }); continue; }
     ctl.dashBuf = Math.max(0, ctl.dashBuf - STEP);
     const x = Math.round(ctl.x * 100) / 100, z = Math.round(ctl.z * 100) / 100;
     const dash = G.phase === 'play' && ctl.dashBuf > 0 && b.dashCd <= 0 && b.grounded && b.stunT <= 0 && b.launchT <= 0 && !b.dead;

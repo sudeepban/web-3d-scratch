@@ -66,7 +66,8 @@ function drawLobby() {
 function syncBirds() { if (ready) view.setRoster(G.me || G.tv ? G.roster : [{ id: PREVIEW, name: '', color }]); }
 
 // ------------------------------------------------------------------ screens
-let guide = false;
+let guide = false, more = false;
+$('moreBtn').onclick = () => { more = true; screens(); };
 function screens() {
   const inGame = !!G.me || G.tv, play = ['play', 'intro', 'clear'].includes(G.phase);
   $('join').hidden = inGame;
@@ -75,7 +76,8 @@ function screens() {
   $('over').hidden = !inGame || G.phase !== 'over' || G.ending;
   $('hud').hidden = !inGame || !(play || G.ending);
   $('guide').hidden = !guide; $('giveup').hidden = !G.me || G.phase === 'lobby' || G.phase === 'over';
-  document.body.classList.toggle('tv', G.tv && !G.me);
+  document.body.classList.toggle('tv', G.tv && !G.me); document.body.classList.toggle('waiting', G.phase !== 'play');
+  document.body.classList.toggle('simple', G.feathers < 3 && !more); $('moreBtn').hidden = G.feathers >= 3 || more;
   $('tvOff').hidden = !G.tv;
   $('birdBtn').textContent = G.bird ? 'On' : 'Off'; $('birdBtn').setAttribute('aria-checked', G.bird);
   if (!G.bird) hideBird();
@@ -119,6 +121,8 @@ function drawVote() {
   const foot = [];
   if (market) { foot.push(el('span', '', `🌻 ${G.seeds} seeds. ${G.roster.filter((p) => !p.bot && p.online).length > 1 ? 'More than half of you must agree.' : ''}`)); if (!watch) { const b = el('button', 'big', (mine || []).includes('done') ? 'Waiting…' : 'Done'); b.onclick = () => net.send({ t: 'pick', v: 'done' }); foot.push(b); } }
   else if (perk && !watch) { const own = Object.entries(me()?.perks || {}); foot.push(el('span', '', own.length ? `Your powers: ${own.map(([k, n]) => PERKS[k].icon + (n > 1 ? `×${n}` : '')).join('  ')}` : 'Your first power!')); }
+  if (v.tie && v.winner) foot.push(el('span', '', '🪙 A tie! The Bird tossed a coin.'));
+  if (perk && watch) for (const p of G.roster) { const k = v.picks.find(([id]) => id === p.id)?.[1]; foot.push(box('span', 'chose', dot(p.color), ` ${p.name} ${PERKS[k] ? `${PERKS[k].icon} ${PERKS[k].name}` : k ? '✅' : '…'}`)); }
   if (!v.done && waiting.length && (watch || mine)) foot.push(box('span', '', 'Waiting for ', ...waiting.flatMap((p, i) => [i ? ', ' : '', p.name])));
   $('voteFoot').replaceChildren(...foot);
 }
@@ -145,14 +149,15 @@ function drawGuide() {
 const openGuide = (v) => { guide = v; if (v) drawGuide(); screens(); };
 for (const b of document.querySelectorAll('.guideBtn')) b.onclick = () => openGuide(true);
 $('guideX').onclick = () => openGuide(false);
-$('giveup').onclick = () => { net.send({ t: 'giveup' }); openGuide(false); };
+let sure = 0;
+$('giveup').onclick = () => { if (performance.now() > sure) { sure = performance.now() + 4000; $('giveup').textContent = 'Really? Tap again to give up'; setTimeout(() => { $('giveup').textContent = 'Give up this run'; }, 4000); return; } sure = 0; net.send({ t: 'giveup' }); openGuide(false); };
 
 let bannerT, toastT;
 function banner(text, ms = 1000, small) {
   const s = el('span', '', text);
   if (small) s.append(el('small', '', small));
   s.style.animationDuration = `${ms}ms`;
-  $('banner').replaceChildren(s); clearTimeout(bannerT); bannerT = setTimeout(() => $('banner').replaceChildren(), ms);
+  $('banner').replaceChildren(s); document.body.classList.toggle('bannered', !!small); clearTimeout(bannerT); bannerT = setTimeout(() => { $('banner').replaceChildren(); document.body.classList.remove('bannered'); }, ms);
 }
 function toast(text, ms = 2200) { $('toast').replaceChildren(el('span', '', text)); clearTimeout(toastT); toastT = setTimeout(() => $('toast').replaceChildren(), ms); }
 /** Words and numbers that pop out of something. */
@@ -169,7 +174,7 @@ $('joinForm').onsubmit = (e) => {
   if (touch && !document.fullscreenElement) goFull();
   const name = $('name').value.trim() || 'Birdie';
   localStorage.setItem('name' + SEAT, name); localStorage.setItem('color' + SEAT, color); sessionStorage.setItem('joined' + SEAT, '1');
-  net.join({ name, color, role: localStorage.getItem('role' + SEAT) || 'guardian' });
+  net.join({ name, color, role: localStorage.getItem('role' + SEAT) || '' });
 };
 $('tvBtn').onclick = () => { G.tv = true; screens(); tellDevice(); };
 $('tvOff').onclick = () => { G.tv = false; screens(); tellDevice(); };
@@ -188,7 +193,7 @@ function skill() { if (!ctl.enabled || L.ghost) return; L.skillBuf = 0.3; $('ski
 /** Lets the server pick which single device speaks for The Bird. */
 let told = '';
 function tellDevice(again) { const m = { t: 'dev', tv: G.tv && !G.me, talk: canTalk() }, key = JSON.stringify(m); if (key === told && !again) return; told = key; net.send(m); }
-document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); tellDevice(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); else if (!G.me && !G.tv && net.profile) net.join(net.profile); tellDevice(); });
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => tellDevice());
 addEventListener('pointerup', () => setTimeout(tellDevice, 50));
 document.body.classList.toggle('keys', !touch);
@@ -200,8 +205,11 @@ const keepAwake = () => { if (!document.hidden) navigator.wakeLock?.request('scr
 document.addEventListener('visibilitychange', keepAwake); keepAwake();
 
 // ------------------------------------------------------------------ network
-const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; if (!ok) { G.snaps = []; G.off = null; setVoice(false); } else tellDevice(true); });
-if (sessionStorage.getItem('joined' + SEAT) && !G.tv) net.join({ name: localStorage.getItem('name' + SEAT) || 'Birdie', color, role: localStorage.getItem('role' + SEAT) || 'guardian' });
+const net = new Net(onMessage, (ok, why = 'Reconnecting…') => { $('net').hidden = ok; $('net').textContent = why; $('net').classList.toggle('tap', why !== 'Reconnecting…'); if (!ok) { L.adopt = true; G.off = null; setVoice(false); } else tellDevice(true); });
+// The world has stopped arriving: stop our own bird too, and say why, instead of letting it run through a frozen picture.
+net.onSlow = (slow) => { if (slow) { $('net').textContent = 'Waiting for the Wi-Fi…'; L.adopt = true; } $('net').hidden = !slow; };
+$('net').onclick = () => { if ($('net').classList.contains('tap')) location.reload(); };
+if (sessionStorage.getItem('joined' + SEAT) && !G.tv) net.join({ name: localStorage.getItem('name' + SEAT) || 'Birdie', color, role: localStorage.getItem('role' + SEAT) || '' });
 
 function onMessage(m) {
   if (m.t === 's') onSnap(m);
@@ -210,14 +218,17 @@ function onMessage(m) {
     if (!ready) { pending = m; G.roster = m.roster; G.feathers = m.feathers; G.phase = m.phase; screens(); return; }
     const was = G.phase, newWorld = JSON.stringify(m.world) !== JSON.stringify(G.world);
     Object.assign(G, { roster: m.roster, stage: m.stage, type: m.type, trail: m.trail, level: m.level, bird: m.bird, feathers: m.feathers, seeds: m.seeds, powers: m.powers, vote: m.vote, over: m.over, hatched: m.hatched, best: m.best, found: m.found });
-    if (newWorld) { G.world = m.world; G.snaps = G.snaps.slice(-1); view.setWorld(m.world, m.stage); for (const c of m.loot) view.addLoot(c); L.adopt = true; L.hist.clear(); if (m.hatched) view.setHatchling(m.hatched); }
+    if (newWorld) { G.world = m.world; G.snaps = G.snaps.slice(-1); view.setWorld(m.world, m.stage); L.adopt = true; L.hist.clear(); if (m.hatched) view.setHatchling(m.hatched); }
+    const there = new Set(m.loot.map((c) => c[0]));
+    for (const id of [...view.loot.keys()]) if (!there.has(id)) view.loot.delete(id);
+    for (const c of m.loot) if (!view.loot.has(c[0])) view.addLoot(c);
     G.world.goalOpen = m.world.goalOpen;
     view.setPowers(m.powers, element(m.powers));
     if (was !== m.phase) setPhase(m.phase, was); else G.phase = m.phase;
-    if (G.me && !me()) { G.me = 0; if (net.profile) net.join(net.profile); } // dropped while asleep: hop back in
+    if (G.me && !me()) { G.me = 0; if (net.profile && !document.hidden) net.join(net.profile); } // dropped while asleep: hop back in
     if (!G.vote) lastVote = '';
     screens();
-  } else if (m.t === 'you') { G.me = m.id; G.tv = false; L.adopt = true; L.hist.clear(); screens(); tellDevice(true); }
+  } else if (m.t === 'you') { G.me = m.id; G.tv = false; L.adopt = true; if (ready) for (const z of [...view.zones]) view.dropZone(z.id); L.hist.clear(); screens(); tellDevice(true); }
   else if (m.t === 'voice') setVoice(m.on);
   else if (m.t === 'full-house') { net.profile = null; sessionStorage.removeItem('joined' + SEAT); banner('The flock is full', 2500); }
 }
@@ -232,9 +243,9 @@ function setPhase(phase, was) {
     const b = G.type === 'boss' && BOSSES[G.stage === LAST ? 'stormclaw' : 'baron'], d = ISLANDS[G.type];
     if (loud) { banner(b ? `${b.icon} ${b.name}` : `${d.icon} ${d.name}`, 2900, b ? b.does : `Island ${G.stage} of ${LAST} · ${d.text}`); sfx.crown(); }
   }
-  if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, Space to dash or throw, E for your skill', 4500); else if (G.stage === 1 && G.me) toast('Walk into the egg to pick it up', 3500); }
+  if (phase === 'play' && loud) { sfx.beep(true); buzz(50); if (G.stage === 1 && document.body.classList.contains('keys') && G.me) toast('WASD or arrows to move, Space to dash or throw, E for your skill', 4500); else if (G.stage === 1 && G.me) toast('Slide your left thumb to move. Walk into the egg!', 4000); }
   if (phase === 'clear') view.loot.clear(); // it all went into the purse
-  if (phase === 'clear' && loud) { banner('Egg delivered!', 2400, `Island ${G.stage} of ${LAST} done`); sfx.win(); buzz([40, 40, 80]); view.confetti(G.egg || { x: 0, z: 0 }); }
+  if (phase === 'clear' && loud) { banner(G.type === 'boss' ? (G.stage === LAST ? 'Stormclaw is beaten!' : 'The Baron is beaten!') : G.type === 'guard' ? 'You held the nest!' : 'Egg delivered!', 2400, `Island ${G.stage} of ${LAST} done`); sfx.win(); buzz([40, 40, 80]); view.confetti(G.egg || { x: 0, z: 0 }); }
   if (phase === 'over' && was !== 'lobby') {
     G.ending = true;
     const o = G.over;
@@ -243,8 +254,18 @@ function setPhase(phase, was) {
     overT = setTimeout(() => { G.ending = false; screens(); if (o.won) view.confetti(G.egg || { x: 0, z: 0 }); if (loud && o.opened.length) sfx.lucky(); }, 2300);
   }
 }
+let buffer = DELAY; const arrivals = [];
+/** Phones that save Wi-Fi power deliver in bunches. Draw further in the past on such a link, so the world never waits for the next bunch. */
+function measureGaps(now) {
+  const before = arrivals.at(-1)?.at ?? now;
+  arrivals.push({ at: now, gap: now - before }); while (now - arrivals[0].at > 4) arrivals.shift();
+  const longest = Math.max(0, ...arrivals.map((a) => (a.gap > 1 ? 0 : a.gap))), want = Math.max(DELAY, Math.min(0.35, longest + 0.03));
+  buffer += (want - buffer) * (want > buffer ? 0.2 : 0.01);
+}
 function onSnap(m) {
+  measureGaps(performance.now() / 1000);
   const d = m.time - performance.now() / 1000;
+  if (m.time < (G.snaps.at(-1)?.time ?? 0)) { G.snaps = []; G.off = null; } // the game was restarted
   if (G.off === null || Math.abs(d - G.off) > 0.4) G.off = d; else G.off += (d - G.off) * (d > G.off ? 0.2 : 0.02); // lean towards the fastest packets, ignore Wi-Fi hiccups
   m.pm = new Map(m.ps.map((p) => [p[0], p])); m.em = new Map(m.es.map((e) => [e[0], e]));
   G.snaps.push(m); if (G.snaps.length > 30) G.snaps.shift();
@@ -286,6 +307,19 @@ function reconcile({ ack, b, tn, cd, hot, angry }) {
 
 // ------------------------------------------------------------------ heads-up display
 let hudKey = '', lastLeft = null;
+const gapAhead = (e) => { const l = G.world.links[nodeAt(G.world, e[1], e[3])]; return l?.gap ? l : null; };
+const holdsIt = (e) => (gapAhead(e) ? 'gap' : '');
+/** One short line: what should I do right now? */
+function job(e) {
+  const at = nodeAt(G.world, e[1], e[3]), left = G.world.platforms.length - 1 - at, l = gapAhead(e), holder = who(e[0]), b = L.body, hops = left === 1 ? '1 hop' : `${left} hops`;
+  if (!G.me) return left ? `${hops} to the nest` : 'Into the nest!';
+  if (L.ghost) return '👻 Float to the egg to come back';
+  if (!holder) return e[6] === 'a' ? (nodeAt(G.world, b.x, b.z) === at + 1 ? 'Catch it!' : 'The egg is flying!') : '🥚 Pick up the egg!';
+  if (e[0] === G.me) return l ? (Math.hypot(b.x - l.a.x, b.z - l.a.z) < 4 ? '🥚 Face the gap and tap THROW!' : '🥚 Go to the gap with the gold pad') : left ? `🥚 Take the egg to the nest: ${hops}` : '🪺 Into the nest!';
+  if (l && Math.hypot(e[1] - l.a.x, e[3] - l.a.z) < 7) return nodeAt(G.world, b.x, b.z) === l.to ? `Stand here and catch!` : 'Hop on the gold pad, then catch the egg!';
+  return `Keep the enemies off ${holder.name}!`;
+}
+let padT = 0;
 function drawHud(m, e, hatch) {
   if (!G.me && !G.tv) return;
   if (m.phase === 'vote') {
@@ -299,8 +333,8 @@ function drawHud(m, e, hatch) {
   $('eggbar').classList.toggle('low', !hatch && k <= 0.3); $('eggbar').classList.toggle('mirror', !hatch && e[7] === 1);
   const bb = $('bossbar'); bb.hidden = !m.boss;
   if (m.boss) { bb.firstChild.textContent = BOSSES[G.stage === LAST ? 'stormclaw' : 'baron'].name; bb.querySelector('u').style.width = `${m.boss * 100}%`; }
-  const text = m.phase !== 'play' ? RULES_FOR[G.type] ?? '' : e[6] === 't' ? '🚨 Stolen! Get the egg back!' : G.type === 'guard' ? (G.inNest === false ? 'Put the egg back in the nest!' : `Hold on: ${Math.max(0, Math.ceil(40 * (1 - m.prog)))} s`) : G.type === 'boss' ? (hatch ? 'All together now!' : 'Beat the boss, protect the egg') : G.type === 'danger' && !m.prog ? '💀 Beat the champion to open the nest' : `Nest: ${Math.max(0, G.world.platforms.length - 1 - nodeAt(G.world, e[1], e[3]))} islands to go`;
-  if ($('goal').textContent !== text) $('goal').textContent = text.replace('Nest: 0 islands to go', 'Into the nest!').replace(' 1 islands', ' 1 island');
+  const text = m.phase !== 'play' ? (m.phase === 'intro' ? RULES_FOR[G.type] ?? '' : '') : m.paused ? '💤 Everybody is away. The game waits.' : e[6] === 't' ? '🚨 Stolen! Bonk the thief!' : G.type === 'guard' ? (!m.nest ? 'Put the egg back in the nest!' : `Hold on: ${Math.max(0, Math.ceil(40 * (1 - m.prog)))} s`) : G.type === 'boss' ? (hatch ? 'All together now!' : 'Beat the boss, protect the egg') : G.type === 'danger' && !m.prog && holdsIt(e) !== 'gap' ? (nodeAt(G.world, e[1], e[3]) === G.world.platforms.length - 1 ? '🔒 The nest is shut! Beat the champion 💀' : '💀 Beat the champion to open the nest') : job(e);
+  if ($('goal').textContent !== text) $('goal').textContent = text;
   $('goal').hidden = !text; $('seeds').textContent = `🌻 ${m.seeds}`;
   const key = JSON.stringify([m.ps.map((p) => [p[0], p[5] & 32, p[6], p[7]]), e[0], G.roster.length, G.me]);
   if (key === hudKey) return;
@@ -308,7 +342,7 @@ function drawHud(m, e, hatch) {
   $('flock').replaceChildren(...[...m.ps].sort((a, b) => (b[0] === G.me) - (a[0] === G.me)).filter((p) => who(p[0])).map((p) => {
     const w = who(p[0]), ghost = p[5] & 32, li = el('li', `${p[0] === G.me ? 'me' : ''} ${ghost ? 'ghost' : ''} ${e[0] === p[0] ? 'holds' : ''}`), hp = el('span', 'hp');
     if (ghost) hp.textContent = `👻 ${Math.round(p[7] * 100)}%`;
-    else if (w.max > 7 || (p[0] !== G.me && (innerWidth < 620 || m.ps.length > 4))) hp.textContent = `❤️ ${Math.ceil(p[6])}/${w.max}`;
+    else if (w.max > (innerWidth < 620 ? 5 : 7) || (p[0] !== G.me && (innerWidth < 620 || m.ps.length > 4))) hp.textContent = `❤️${Math.ceil(p[6])}`;
     else { hp.textContent = '❤️'.repeat(Math.max(0, Math.ceil(p[6]))); hp.append(el('i', '', '❤️'.repeat(Math.max(0, w.max - Math.ceil(p[6]))))); }
     li.append(dot(w.color), el('span', '', (w.online ? '' : '💤 ') + w.name + (e[0] === p[0] ? ' 🥚' : '')), hp);
     return li;
@@ -363,7 +397,7 @@ function onEvent(e) {
     case 'hit': {
       if (!f) break;
       const col = e.n >= 4 ? '#ff8a1f' : '#ffe27a'; view.burst(f.x, f.y + 0.9, f.z, '#ffffff', byMe ? 8 : 4, 7, 5, 1.2); view.burst(f.x, f.y + 0.9, f.z, col, byMe ? 9 : 4, 6, 5, 1.2);
-      if (byMe && own) { view.impact(own, f, '#ffe27a', e.n >= 3); buzz(22); view.shake = Math.max(view.shake, 0.3); sfx.bonk(true); if (e.n >= 1) float({ x: f.x, y: f.y + f.tall * 0.4, z: f.z }, String(e.n), e.n >= 4 ? 'good huge' : ''); } else if (near(f.x, f.z, 12)) sfx.bonk(false);
+      if (byMe && own && e.dash) { view.impact(own, f, '#ffe27a', e.n >= 3); buzz(22); sfx.bonk(true); if (e.n >= 4) float({ x: f.x, y: f.y + f.tall * 0.4, z: f.z }, String(e.n), e.n >= 4 ? 'good huge' : ''); } else if (near(f.x, f.z, 12)) sfx.bonk(false);
       break;
     }
     case 'thud': if (mine) L.adopt = true; break;
@@ -371,33 +405,34 @@ function onEvent(e) {
     case 'spook': if (f) { view.burst(f.x, 1, f.z, '#cfe6ff', 8, 4); float(f, 'Boo!'); } break;
     case 'ko': {
       const big = !!BOSSES[e.type]; view.burst(e.x, 0.8, e.z, '#ffffff', big ? 50 : 14, big ? 9 : 5, 6, 1.6); view.burst(e.x, 0.8, e.z, '#ffd02e', big ? 40 : 6, 5, 7);
-      if (big) { view.shake = 1.2; if (loud) sfx.geyser(); } if (near(e.x, e.z)) sfx.ko(big); if (e.edge && e.by && loud) float({ x: e.x, z: e.z }, 'Whee!', 'good'); if (view.thief === e.id) view.thief = 0;
+      if (big) { view.shake = 0.7; if (loud) sfx.geyser(); } if (near(e.x, e.z)) sfx.ko(big); if (e.edge && e.by && loud) float({ x: e.x, z: e.z }, 'Whee!', 'good'); if (view.thief === e.id) view.thief = 0;
       break;
     }
-    case 'ouch': view.squash(e.id, -9); if (b) { view.burst(b.x, 1, b.z, '#ff6f7f', 12, 5, 5); if (mine) { L.adopt = true; view.shake = 0.9; flash(); buzz([40, 30, 70]); sfx.bonk(true); float(b, '−1 ❤️', 'bad'); } } break;
+    case 'ouch': view.squash(e.id, -9); if (b) { view.burst(b.x, 1, b.z, '#ff6f7f', 12, 5, 5); if (mine) { L.adopt = true; view.shake = 0.55; flash(); buzz([40, 30, 70]); sfx.bonk(true); float(b, '−1 ❤️', 'bad'); } } break;
     case 'hot': if (b) { view.burst(b.x, 1.5, b.z, '#ff6a3c', 16, 4, 6); float(b, 'Hot hot hot!', 'bad'); } if (mine) { flash(); buzz(90); toast('Too hot! Throw it to somebody', 2200); } break;
-    case 'down': if (b) view.burst(b.x, 1, b.z, '#dff1ff', 26, 4, 7, 1.6); if (loud) { sfx.down(); if (mine || !G.bird) toast(mine ? 'You are a ghost chick! Stay in the circle round the egg to come back' : `${name(e.id)} is a ghost chick: keep the egg near`, 4200); } if (mine) { buzz([80, 50, 160]); L.adopt = true; } break;
+    case 'down': if (b) view.burst(b.x, 1, b.z, '#dff1ff', 26, 4, 7, 1.6); if (loud) { sfx.down(); if (mine || !G.bird) toast(mine ? 'You are a ghost chick! Float to the egg to come back. Tap BOO to scare enemies' : `${name(e.id)} is a ghost chick: keep the egg near`, 4200); } if (mine) { buzz([80, 50, 160]); L.adopt = true; } break;
     case 'revive': case 'phoenix': if (b) { view.ringAt(b.x, b.z, e.k === 'phoenix' ? '#ff8a1f' : '#8fe36b', 3); float(b, e.k === 'phoenix' ? 'Phoenix!' : 'Back!', 'good huge'); } if (loud) sfx.back(); if (mine) { $('toast').replaceChildren(); buzz([20, 30, 60]); L.adopt = true; } break;
     case 'fall': if (mine) { sfx.fall(); buzz([20, 40, 90]); L.adopt = true; toast('Whoops!', 900); } break;
     case 'back': if (mine) { L.adopt = true; G.youT = performance.now() + 1200; } break;
     case 'skill': {
       const r = ROLES[e.role]; view.ringAt(e.x, e.z, { guardian: '#bff4ff', mender: '#8fe36b', stomper: '#ff8a1f', scout: '#ffffff', catcher: '#ffd02e', singer: '#c9b3ff' }[e.role], e.role === 'stomper' ? 3.6 : 2.4);
-      if (e.role === 'stomper') view.shake = Math.max(view.shake, near(e.x, e.z, 8) ? 0.6 : 0); if (near(e.x, e.z, 20)) sfx[SKILL_SOUND[e.role]](); float(b, `${r.icon} ${r.skill}`, 'good'); if (mine) buzz(45);
+      if (e.role === 'stomper') view.jolt(e.x, e.z, 0.5); if (near(e.x, e.z, 20)) sfx[SKILL_SOUND[e.role]](); float(b, `${r.icon} ${r.skill}`, mine ? 'good' : 'small'); if (mine) buzz(45);
       break;
     }
     case 'zone': view.addZone(e); break;
+    case 'unzone': view.dropZone(e.n); break;
+    case 'shy': float(f, 'Dropped it!', 'good'); break;
     case 'lob': view.lob(e); break;
     case 'bolt': view.bolt(e.x, e.z); if (near(e.x, e.z, 20)) sfx.bolt(); break;
     case 'zap': view.bolt(e.x, e.z, e.x2, e.z2); break;
     case 'boom': view.boom(e.x, e.z, e.r); if (near(e.x, e.z, 20)) sfx.boom(); break;
-    case 'thump': view.ringAt(e.x, e.z, '#a8704a', 2); if (near(e.x, e.z)) { sfx.stomp(); view.shake = Math.max(view.shake, 0.35); } break;
+    case 'thump': view.ringAt(e.x, e.z, '#a8704a', 2); view.jolt(e.x, e.z, 0.4); if (near(e.x, e.z)) sfx.stomp(); break;
     case 'feather': view.burst(e.x, 0.3, e.z, '#ffffff', 8, 4, 4); break;
     case 'gust': if (loud) { sfx.gust(); toast('Hold on, the wind is pushing!', 2200); } break;
     case 'whistle': if (loud) sfx.squawk(); break;
     case 'champion': if (loud) { banner('A champion!', 1700, 'Beat it to open the nest'); sfx.rumble(); } break;
     case 'open': G.world.goalOpen = true; if (loud) { banner('The nest is open!', 1600); sfx.crown(); } break;
-    case 'nest': G.inNest = e.in; break;
-    case 'hatch': G.hatched = e.kind; view.setHatchling(e.kind); view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.shake = 1; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} ${HATCHLINGS[e.kind].name}!`, 2800, HATCHLINGS[e.kind].text); buzz([60, 40, 60, 40, 120]); } break;
+    case 'hatch': G.hatched = e.kind; view.setHatchling(e.kind); view.burst(e.x, 1.2, e.z, '#ffffff', 50, 7, 8, 2); view.burst(e.x, 1.2, e.z, '#ffd02e', 30, 5, 9, 1.6); view.shake = 0.6; if (loud) { sfx.hatch(); banner(`${HATCHLINGS[e.kind].icon} ${HATCHLINGS[e.kind].name}!`, 2800, HATCHLINGS[e.kind].text); buzz([60, 40, 60, 40, 120]); } break;
     case 'peck': view.ringAt(e.x, e.z, { ember: '#ff6a3c', frost: '#9fe6ff', thunder: '#ffe14d', bouncy: '#ff8fd0', golden: '#ffc928', mossy: '#8fd45f' }[e.kind] || '#ffffff', 2.4); if (e.kind === 'thunder') view.bolt(e.x, e.z); if (near(e.x, e.z)) sfx.ko(false); break;
     case 'bloom': for (const q of view.birds.values()) view.burst(q.x, 1, q.z, '#8fe36b', 6, 2, 4); if (loud) sfx.heal(); break;
     case 'c+': view.addLoot(e.c); break;
@@ -415,12 +450,12 @@ function sample(now) {
   states.clear(); foes.clear(); orbits.clear();
   const s = G.snaps;
   if (!s.length) return null;
-  const t = now + G.off - DELAY, last = s.at(-1);
+  const t = now + G.off - buffer, last = s.at(-1);
   let i = s.length - 1;
   while (i > 0 && s[i - 1].time > t) i--;
   const b = s[i], a = s[i - 1] || b, k = a === b ? 1 : Math.max(0, Math.min(1, (t - a.time) / (b.time - a.time || 1)));
   const mix = (A, B, o) => { const f = Math.hypot(A[o] - B[o], A[o + 2] - B[o + 2]) > 3.5 ? 1 : k; return { x: A[o] + (B[o] - A[o]) * f, y: A[o + 1] + (B[o + 1] - A[o + 1]) * f, z: A[o + 2] + (B[o + 2] - A[o + 2]) * f }; };
-  for (const q of last.ps) { const B = b.pm.get(q[0]) || q, A = a.pm.get(q[0]) || B; states.set(q[0], { ...mix(A, B, 1), h: B[4], flags: B[5], score: 0 }); const n = who(q[0])?.perks.orbit; if (n && !(B[5] & 33)) orbits.set(q[0], { n, a: A[8] + (B[8] - A[8]) * k }); }
+  for (const q of last.ps) { const B = b.pm.get(q[0]) || q, A = a.pm.get(q[0]) || B; states.set(q[0], { ...mix(A, B, 1), h: B[4], flags: G.phase === 'play' ? B[5] : B[5] & ~8, score: 0 }); const n = who(q[0])?.perks.orbit; if (n && !(B[5] & 33)) orbits.set(q[0], { n, a: A[8] + (B[8] - A[8]) * k }); }
   for (const B of b.es) { const A = a.em.get(B[0]) || B; foes.set(B[0], { type: B[1], ...mix(A, B, 2), h: B[5], flags: B[6], hp: B[7], affix: B[8] || null }); }
   const A = a.egg, B = b.egg, e = { ...mix(A, B, 1), holder: last.egg[0], hp: B[6] === 'h' ? B[7] : last.egg[4], max: B[5], state: B[6] };
   return { egg: e, foes, orbits, hatched: B[6] === 'h', ghosts: last.ps.some((p) => p[5] & 32), reviveR: REVIVE_R + (G.powers.cosy || 0) * 1.5, goalOpen: G.phase === 'play' && G.world?.goalOpen && G.type !== 'guard', shields: last.bs, wind: last.wind || null };
@@ -432,9 +467,11 @@ function predict(dt) {
   L.acc = Math.min(L.acc + dt, 0.2);
   while (L.acc >= STEP) {
     L.acc -= STEP;
+    if (net.slow) { net.send({ t: 'i', s: ++L.seq, x: 0, z: 0 }); L.adopt = true; Object.assign(L.prev, { x: b.x, y: b.y, z: b.z }); continue; }
     ctl.dashBuf = Math.max(0, ctl.dashBuf - STEP); L.skillBuf = Math.max(0, L.skillBuf - STEP);
     const x = Math.round(ctl.x * 100) / 100, z = Math.round(ctl.z * 100) / 100, play = G.phase === 'play', hold = holding() || L.tune.carry;
     const free = play && b.grounded && b.stunT <= 0 && b.launchT <= 0 && !b.dead, act = ctl.dashBuf > 0 && free && (hold || (b.ch >= 0.999 && b.dashT <= 0)), dash = act && !hold, use = L.skillBuf > 0 && L.cd <= 0.05 && play;
+    if (play && hold && b.grounded && G.world?.pads.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < p.r) && performance.now() > padT) { padT = performance.now() + 6000; toast('The egg is too heavy to hop. Throw it!', 2600); }
     if (act) { ctl.dashBuf = 0; document.body.classList.add('dashed'); }
     if (use) L.skillBuf = 0;
     if (play && Math.hypot(x, z) > 0.5 && ++moved > 15) document.body.classList.add('moved');
@@ -443,7 +480,7 @@ function predict(dt) {
     if (!play || !G.world) continue;
     for (const h of stepBody(b, { x, z, dash }, STEP, G.world, L.tune)) {
       if (h === 'dash') { sfx.dash(0.8); buzz([22, 12, 14]); view.dash(G.me, true); }
-      if (h === 'bounce') { sfx.bounce(); buzz(30); view.shake = 0.35; }
+      if (h === 'bounce') { sfx.bounce(); buzz(30); }
       if (h === 'pad') { sfx.pad(); buzz(30); }
       if (h === 'land') view.squash(G.me, -5);
     }
@@ -458,12 +495,12 @@ function predict(dt) {
 }
 /** An arrow at the edge of the screen towards the egg, or towards the nest when you are carrying it. */
 function pointTheWay(W, live) {
-  const c = $('chase'), hold = holding(), to = !live || !W || !G.me ? null : hold ? (G.type === 'trail' || G.type === 'danger' ? nextStop(W.egg) : G.type === 'guard' ? G.world.goal : null) : W.egg;
+  const c = $('chase'), hold = holding(), champ = G.type === 'danger' && !G.world?.goalOpen && W && nodeAt(G.world, W.egg.x, W.egg.z) === G.world.platforms.length - 1 ? [...view.foes.values()].find((f) => f.tag) : null, to = !live || !W || !G.me ? null : champ ? champ : hold ? (G.type === 'trail' || G.type === 'danger' ? nextStop(W.egg) : G.type === 'guard' ? G.world.goal : null) : W.egg;
   const p = to && view.project(to.x, 0.8, to.z), w = innerWidth, h = innerHeight;
   c.hidden = !p || (p.x > 10 && p.x < w - 10 && p.y > 10 && p.y < h - 10);
   if (c.hidden) return;
   const dx = p.x - w / 2, dy = p.y - h / 2, s = Math.min((w / 2 - 44) / Math.abs(dx || 1), (h / 2 - 44) / Math.abs(dy || 1));
-  c.lastChild.textContent = hold ? '🪺' : '🥚'; c.style.transform = `translate(${w / 2 + dx * s}px, ${h / 2 + dy * s}px)`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
+  c.lastChild.textContent = champ ? '💀' : hold ? '🪺' : '🥚'; c.style.transform = `translate(${w / 2 + dx * s}px, ${h / 2 + dy * s}px)`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
 }
 const nextStop = (e) => G.world.platforms[Math.min(G.world.platforms.length - 1, nodeAt(G.world, e.x, e.z) + 1)];
 const nextFrame = params.has('debug') ? (f) => setTimeout(() => f(performance.now()), 15) : (f) => requestAnimationFrame(f);

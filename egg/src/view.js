@@ -130,13 +130,15 @@ export class EggView extends View {
     this.loot.delete(id);
     if (c && b) { this.burst(c.x, 0.5, c.z, c.v ? '#ffd02e' : '#7b7bff', 5, 3); this.squash(by, 1.6); }
   }
-  addZone({ x, z, r, t, line }) {
+  dropZone(id) { this.zones = this.zones.filter((z) => { if (z.id === id) this.scene.remove(z.g); return z.id !== id; }); }
+  addZone({ z: at, x, r, t, line, n }) {
+    const z = at;
     const k = this.zoneKit, g = new THREE.Group(), add = (geo, m) => { const o = new THREE.Mesh(geo, m); g.add(o); return o; };
     g.position.set(x, 0.07, z); g.renderOrder = 2;
     let fill;
     if (line) { g.rotation.y = line[0]; const b = add(k.strip, k.base); b.scale.set(r * 2, 1, line[1]); fill = add(k.strip, k.fill); fill.scale.set(r * 2, 1, 0.01); for (const s of [-1, 1]) { const e = add(k.strip, k.edge); e.scale.set(0.1, 1, line[1]); e.position.x = s * r; } }
     else { add(k.disc, k.base).scale.setScalar(r); add(k.ring, k.edge).scale.setScalar(r); fill = add(k.disc, k.fill); fill.scale.setScalar(0.01); }
-    fill.position.y = 0.01; this.scene.add(g); this.zones.push({ g, fill, r, line, t, age: 0 });
+    fill.position.y = 0.01; this.scene.add(g); this.zones.push({ id: n, g, fill, r, line, t, age: 0 });
   }
   lob({ id, x, z, t, kind }) {
     const f = this.foes.get(id), m = kind === 'bomb' ? this.eg('Bomb').clone() : new THREE.Mesh(this.bubbleG, this.lobM ??= new THREE.MeshStandardMaterial({ color: '#9be86a', roughness: 0.2, transparent: true, opacity: 0.85 }));
@@ -145,7 +147,7 @@ export class EggView extends View {
   }
   bolt(x, z, x2, z2) {
     const m = new THREE.Mesh(this.boltG, this.boltM); m.frustumCulled = false;
-    if (x2 === undefined) { m.position.set(x, 0, z); m.scale.set(2.4, 11, 2.4); m.rotation.y = Math.random() * 6; this.burst(x, 0.3, z, '#fff6a8', 10, 6, 5); this.flashT = 1; }
+    if (x2 === undefined) { m.position.set(x, 0, z); m.scale.set(2.4, 11, 2.4); m.rotation.y = Math.random() * 6; this.burst(x, 0.3, z, '#fff6a8', 10, 6, 5); }
     else { const d = Math.hypot(x2 - x, z2 - z); m.position.set(x, 0.8, z); m.quaternion.setFromUnitVectors(UP, P.set((x2 - x) / (d || 1), 0, (z2 - z) / (d || 1))); m.scale.set(1, d, 1); }
     this.scene.add(m); this.bolts.push({ m, age: 0 });
   }
@@ -153,20 +155,24 @@ export class EggView extends View {
     const r = this.puffs.reduce((m, k) => (k.age > m.age ? k : m));
     r.age = 0; r.position.set(x, 0.1, z); this.burst(x, 0.3, z, color, 14, size * 2.2, 4, 1.2);
   }
-  boom(x, z, r, color = '#ffb52e') { this.ringAt(x, z, color, r); this.burst(x, 0.6, z, '#ffffff', 10, 6, 7, 1.6); this.burst(x, 0.5, z, color, 16, 5, 6, 1.8); this.shake = Math.max(this.shake, 0.45); }
+  boom(x, z, r, color = '#ffb52e') { this.ringAt(x, z, color, r); this.burst(x, 0.6, z, '#ffffff', 10, 6, 7, 1.6); this.burst(x, 0.5, z, color, 16, 5, 6, 1.8); this.jolt(x, z, 0.5); }
+  /** The ground shakes only close to whatever hit it. */
+  jolt(x, z, much, reach = 9) { const d = Math.hypot(x - this.look.x, z - this.look.z); if (d < reach) this.shake = Math.max(this.shake, much * (1 - d / reach)); }
+  dash(id, own) { const was = this.shake; super.dash(id, own); this.shake = was; } // the camera's kick is enough
+  impact(a, f, color, big) { super.impact(a, f, color, big); a.hold = 0; }
   breakEgg(at) { this.fried.position.set(at.x, 0.06, at.z); this.fried.visible = true; this.egg.visible = false; this.burst(at.x, 1, at.z, '#fffdf6', 40, 6, 7, 1.8); this.burst(at.x, 1, at.z, '#ffb81f', 24, 4, 6, 1.6); }
 
   // --- every frame ----------------------------------------------------------------
   label(b, text, gold) { super.label(b, text + (b.extra || ''), gold || b.holds); }
   pose(b, s, dt, dance) {
     super.pose(b, s, dt, dance);
-    const ghost = !!(s.flags & 32), dead = s.flags & 1;
+    const ghost = !!(s.flags & 32), dead = s.flags & 1; b.gone = !!dead; // not the same as invisible: a bird that cannot be hurt blinks
     if (ghost !== !!b.ghost) {
       b.ghost = ghost;
       b.g.traverse((o) => { if (!o.isMesh) return; if (ghost) { o.userData.was = o.material; o.material = this.ghostM; } else if (o.userData.was) o.material = o.userData.was; });
     }
     if (ghost) { b.g.scale.multiplyScalar(0.68); b.g.position.y += 0.45 + Math.sin(this.t * 4 + b.color) * 0.18; b.blob.visible = false; b.tag.position.y -= 0.3; }
-    else if (s.flags & 8 && !dead) b.g.visible = Math.sin(this.t * 34) > -0.45; // blinking: cannot be hurt right now
+    else if (s.flags & 8 && !dead) b.g.scale.multiplyScalar(1 + Math.sin(this.t * 18) * 0.07); // a quick pulse: cannot be hurt right now. Never hidden, or people lose themselves
     b.hat.visible = !ghost && !b.holds; b.crest.visible = false;
     if (b.holds) { b.wl.rotation.z = 2.5 + Math.sin(b.walk) * 0.12; b.wr.rotation.z = -2.5 + Math.sin(b.walk) * 0.12; b.tag.position.y += 1.75; }
   }
@@ -180,9 +186,6 @@ export class EggView extends View {
       this.clouds.setMatrixAt(j, M4.compose(P.set(at.x + Math.cos(a) * (c.r + 6), c.y, at.z + Math.sin(a) * (c.r + 6)), Q.setFromEuler(E.set(0, -a, 0)), S.setScalar(c.s)));
     });
     this.clouds.instanceMatrix.needsUpdate = true;
-    this.flashT = Math.max(0, (this.flashT || 0) - dt * 5);
-    if (this.stage >= 7 && Math.random() < dt * 0.12) this.flashT = 1;
-    if (this.flashT > 0) { this.scene.background.lerp(COL.set('#dfe6ff'), this.flashT * 0.35); this.scene.fog.color.copy(this.scene.background); }
     if (!W) return;
     this.drawEgg(dt, W); this.drawFoes(dt, W); this.drawLoot(dt, t); this.drawWarnings(dt); this.drawExtras(dt, W, t);
   }
@@ -294,21 +297,21 @@ export class EggView extends View {
     let rate = 5;
     if (star?.g.visible) { const a = Math.sin(t * 0.5) * 0.6, r = aspect < 1 ? 8.6 : 6.8; P.set(star.x, 1.15, star.z); S.set(star.x + Math.sin(a) * r, 3, star.z + Math.cos(a) * r); }
     else if (opts.follow && mine) {
-      const lost = mine.y < -1.2 || !mine.g.visible; // after a fall, look at the egg instead of the sky
+      const lost = mine.y < -1.2 || mine.gone; // after a fall, look at the egg instead of the sky
       let x = mine.x, z = mine.z;
       if (e) { const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1, k = lost ? d : Math.min(d * 0.3, 3); x += (dx / d) * k; z += (dz / d) * k; }
       const boss = [...this.foes.values()].find((f) => f.boss); // and lean towards the boss, so it is never a surprise
-      if (boss && !lost) { const dx = boss.x - x, dz = boss.z - z, d = Math.hypot(dx, dz) || 1, k = Math.min(d * 0.45, 5.5); x += (dx / d) * k; z += (dz / d) * k; }
-      rate = lost ? 3 : boss ? 4 : 8;
+      if (boss && !lost) { const dx = boss.x - x, dz = boss.z - z, d = Math.hypot(dx, dz) || 1, k = aspect < 1 ? Math.min(d * 0.12, 1.1) : Math.min(d * 0.25, 3); x += (dx / d) * k; z += (dz / d) * k; }
+      rate = lost ? 3 : boss ? 5 : 8;
       const f = (aspect < 1 ? 1.6 : innerHeight < 460 ? 1.02 : 1.08) * (opts.boss ? 1.2 : 1);
       P.set(x, Math.max(0, lost ? 0 : mine.y) * 0.35, z + (aspect < 1 ? 1.2 : -0.6)); S.set(P.x, P.y + 15 * f, P.z + 10.8 * f);
     } else if (opts.tv && e) { // the sofa view: the egg and everybody around it
       let x0 = e.x - 6, x1 = e.x + 6, z0 = e.z - 6, z1 = e.z + 4;
-      for (const b of [...this.birds.values(), ...[...this.foes.values()].filter((f) => f.boss)]) if (b.g.visible && b.y > -1 && near(b)) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); z0 = Math.min(z0, b.z); z1 = Math.max(z1, b.z); }
+      for (const b of [...this.birds.values(), ...[...this.foes.values()].filter((f) => f.boss)]) if (!b.gone && b.y > -1 && near(b)) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); z0 = Math.min(z0, b.z); z1 = Math.max(z1, b.z); }
       const f = Math.max((z1 - z0 + 8) / 22, (x1 - x0 + 9) / (21 * aspect)); rate = 2;
       P.set((x0 + x1) / 2, 0, (z0 + z1) / 2); S.set(P.x, 19 * f, P.z + 13 * f);
     } else if (opts.over) { // the last picture: everybody round the hatchling, or round what is left of the egg
-      const a = Math.sin(t * 0.4) * 0.3, r = aspect < 1 ? 14.5 : 9.8; rate = 3;
+      const a = Math.sin(t * 0.4) * 0.3, r = (aspect < 1 ? 14.5 : 9.8) * (1 + 0.07 * Math.max(0, this.birds.size - 3)); rate = 3;
       P.set(opts.over.x, 1.2, opts.over.z); S.set(P.x + Math.sin(a) * r, 3.9, P.z + Math.cos(a) * r);
     } else { // between islands, in the lobby and at the end: drift round the egg
       const a = Math.sin(t * 0.18) * 0.7, r = aspect < 1 ? 15 : 11.5; rate = 2.5;
