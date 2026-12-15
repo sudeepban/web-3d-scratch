@@ -82,7 +82,9 @@ function make(kind, seed) {
     else { caves(X(to(28, 34)), -42, to(16, 19), to(8, 10), 2, d); caves(X(to(116, 121)), -34, to(17, 20), to(15, 18), 3, -d); for (const x of [8, 82, 96]) rnd() < 0.5 ? boulder(X(x + to(-2, 2)), to(2, 3.2)) : pillar(X(x + to(-2, 2)), to(-38, -26), to(1.4, 2)); shelf(X(to(84, 90)), to(-30, -24)); }
     extras();
   } else if (kind === 'kelp') {
-    if (seed % 2) caves(to(116, 121), -38, to(17, 20), to(13, 16), 2, -1); else caves(to(12, 16), -38, to(16, 20), to(12, 16), 2, 1);
+    const v = Math.floor(rnd() * 3); // one cave on the right, one on the left, or two little ones
+    if (v === 0) caves(to(116, 121), -38, to(17, 20), to(13, 16), 2, -1); else if (v === 1) caves(to(12, 16), -38, to(16, 20), to(12, 16), 2, 1);
+    else { caves(to(118, 122), -40, to(12, 15), to(10, 12), 2, -1); caves(to(14, 18), -40, to(12, 15), to(10, 12), 2, 1); }
     for (const x of [30, 46, 60, 74, 88, 104, 124]) { const k = rnd(); if (k < 0.45) boulder(x + to(-4, 4), to(1.8, 3.2)); else if (k < 0.75) pillar(x + to(-4, 4), to(-40, -28), to(1.2, 1.8)); }
     extras();
   } else if (kind === 'open') { // wide open water, nearly nothing in it: nowhere to hide
@@ -98,16 +100,23 @@ function make(kind, seed) {
     const f = rnd() < 0.5, X = (x) => (f ? SEA.w - x : x); // the big ship on the right, or on the left
     ship(X(to(106, 112)), to(20, 24), -48.5, rnd() < 0.5 ? 3 : 2, f ? 1 : -1); ship(X(to(20, 24)), to(14, 17), -48.5, 2, f ? -1 : 1); extras(); for (const x of [50, 62, 76]) boulder(x + to(-3, 3), to(1.6, 2.8)); shelf(to(76, 82), to(-28, -22)); shelf(to(38, 43), to(-24, -18));
   } else if (kind === 'vents') {
-    for (const x of [to(40, 46), to(62, 68), to(84, 90)]) { const top = to(-42, -38); m.rocks.push([x, -52, x, top - 4, 4.2], [x, top - 4, x, top - 1.4, 2.3]); m.springs.push([x, top + 0.6]); }
+    const n = 2 + Math.floor(rnd() * 3); // two to four volcanoes, anywhere in the middle
+    for (let i = 0; i < n; i++) { const x = 34 + ((i + 0.5) * 62) / n + to(-3, 3), top = to(-43, -37); m.rocks.push([x, -52, x, top - 4, 4.2], [x, top - 4, x, top - 1.4, 2.3]); m.springs.push([x, top + 0.6]); }
     if (seed % 2) { caves(to(116, 120), -37, to(19, 22), to(14, 19), 3, -1); for (const x of [10, 24]) pillar(x + to(-3, 3), to(-34, -22), to(2, 3)); } else { caves(to(13, 16), -37, to(18, 21), to(14, 18), 3, 1); for (const x of [108, 124]) pillar(x + to(-3, 3), to(-34, -22), to(2, 3)); }
     shelf(to(50, 54), to(-32, -27)); shelf(to(74, 78), to(-32, -26)); extras();
   } else { // the deep ones have a roof of stone
     m.roof = true;
+    const f = rnd() < 0.5, X = (x) => (f ? SEA.w - x : x), d = f ? -1 : 1; // which side is which is up to chance
     if (kind === 'crystal') {
-      caves(to(105, 109), -38, 34, 15.5, 5, -1); caves(to(27, 30), -38, 31, 15.5, 5, 1);
+      const v = Math.floor(rnd() * 3); // two big caves, one huge cave and a field of stones, or three smaller caves
+      if (v === 0) { caves(X(to(105, 109)), -38, 34, 15.5, 5, -d); caves(X(to(27, 30)), -38, 31, 15.5, 5, d); }
+      else if (v === 1) { caves(X(to(105, 110)), -37, 36, 17, 6, -d); for (const x of [12, 24, 36, 48]) rnd() < 0.55 ? pillar(X(x + to(-3, 3)), to(-36, -22), to(1.6, 2.4)) : boulder(X(x + to(-3, 3)), to(2.2, 3.6)); m.rocks.push([X(to(18, 30)), 3, X(to(18, 30)), to(-16, -10), to(1.8, 2.6)]); }
+      else { caves(X(to(118, 122)), -38, to(18, 21), 15, 3, -d); caves(X(to(18, 22)), -38, to(18, 21), 15, 3, d); caves(X(to(88, 92)), -42, to(11, 13), to(9, 11), 2, -d); }
+      extras();
     } else {
-      caves(to(116, 120), to(-36, -33), to(18, 22), to(15, 18), 3, -1); caves(to(13, 17), to(-38, -35), to(17, 20), to(14, 17), 3, 1);
-      for (const x of [46, 58, 72, 88]) rnd() < 0.6 ? pillar(x + to(-3, 3), to(-40, -24), to(1.4, 2.4)) : boulder(x + to(-3, 3), to(2, 3.6)); for (const x of [44, 84]) m.rocks.push([x + to(-3, 3), 3, x + to(-3, 3), to(-13, -8), to(1.6, 2.6)]);
+      caves(X(to(116, 120)), to(-36, -33), to(18, 22), to(15, 18), 3, -d); caves(X(to(13, 17)), to(-38, -35), to(17, 20), to(14, 17), 3, d);
+      for (const x of [46, 58, 72, 88]) rnd() < 0.6 ? pillar(X(x + to(-3, 3)), to(-40, -24), to(1.4, 2.4)) : boulder(X(x + to(-3, 3)), to(2, 3.6)); for (const x of [44, 84]) m.rocks.push([X(x + to(-3, 3)), 3, X(x + to(-3, 3)), to(-13, -8), to(1.6, 2.6)]);
+      if (kind === 'dark') { extras(); if (rnd() < 0.5) for (const x of [30, 100]) m.rocks.push([X(x + to(-4, 4)), 3, X(x + to(-4, 4)), to(-18, -12), to(1.4, 2.2)]); } // more stone hanging from the roof
       m.glows = m.glows.filter((g, i) => i % (kind === 'den' ? 5 : 3) === 0);
     }
   }
