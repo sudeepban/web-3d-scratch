@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CABIN, EELS, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, room, space, hull } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
-import { mamaAt, pickTimes, seat } from '../deep/shared/pick.js';
+import { mamaAt, pickTimes, riseTime, seat } from '../deep/shared/pick.js';
 import { Gear, G } from '../deep/server/gear.js';
 import { BAG, FIRE, MATS, SHOP, bagSize, price } from '../deep/shared/shop.js';
 import { Octopus, O } from '../deep/server/octopus.js';
@@ -139,7 +139,7 @@ test('The Deep: ten layers, the reef first, never the same twice in a row, and t
   assert.equal(kinds[0], 'reef'); assert.ok(kinds.every((k, i) => k !== kinds[i - 1]), kinds.join()); assert.equal(d.kind, 'den'); assert.equal(d.pearls.length, 0); assert.ok(d.baby && hull(d.baby.x, d.baby.y) > 20);
   d.hatch(a); d.hatch(b); at(b, SEA.sub.x + 8, SEA.sub.y); at(a, d.baby.x, d.baby.y); run(d, 0.1); assert.equal(d.baby.by, a.id); assert.equal(d.snap().y[4], a.id);
   d.baby.x = 78; d.baby.y = -12; d.baby.trail = []; at(a, 77, -12); run(d, 3, () => { a.x = Math.max(70, a.x - 5 / 30); a.air = 1; }); assert.equal(d.baby.by, a.id); assert.ok(Math.hypot(d.baby.x - a.x, d.baby.y - a.y) < 4, 'it follows');
-  at(a, 67.5, -12); run(d, 2); assert.equal(d.phase, 'whale'); assert.equal(d.won, true); run(d, R.WHALE); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.won, false); assert.equal(d.kind, 'reef'); assert.equal(d.baby, null);
+  at(a, 67.5, -12); run(d, 2); assert.equal(d.phase, 'whale'); assert.equal(d.won, true); run(d, R.WHALE); assert.equal(d.phase, 'whale', 'she carries us up through every layer'); run(d, riseTime(10)); assert.equal(d.phase, 'over'); d.start(); assert.equal(d.won, false); assert.equal(d.kind, 'reef'); assert.equal(d.baby, null);
 });
 
 test('The Deep: hats and patterns, and changing them later', () => {

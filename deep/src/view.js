@@ -43,7 +43,7 @@ export class SeaView {
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
-    this.water(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
+    this.water(); this.snowfall(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -148,6 +148,13 @@ export class SeaView {
     for (let d = 0; d <= decks; d++) { const yy = y + 0.9 + d * 6 - (d === decks ? 0.5 : 0); if (d) hullside.push([box(2 * w - 1.5 + d * 1.2, 0.42, 0.5, cx + side * d * 0.6, yy, 2.5), dark]); }
     const px = X(w - 1.2), py = deckAt(s, px) - 4.6; hullside.push([rod(px, py + 3, px, py - 0.6, 0.15, 2.95), iron], [new THREE.TorusGeometry(0.95, 0.16, 4, 8, Math.PI).rotateZ(Math.PI).translate(px, py + 0.3, 2.95), iron], [new THREE.TorusGeometry(0.3, 0.1, 4, 7).translate(px, py + 3.2, 2.95), iron], [box(1.3, 0.2, 0.2, px, py + 2.4, 2.95), iron]);
     this.world.add(new THREE.Mesh(paint(still), this.mat)); const m = new THREE.Mesh(paint(hullside), this.front.material); m.renderOrder = 6; this.front.add(m);
+  }
+
+  /** Sea snow: little white specks that slowly sink, the deeper the more you see of them. */
+  snowfall() {
+    const n = 420, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) p.set([Math.random() * 60, Math.random() * 36, -12 + Math.random() * 20], i * 3);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    this.snow = new THREE.Points(g, new THREE.PointsMaterial({ color: '#e8f4ff', size: 0.13, transparent: true, opacity: 0, depthWrite: false })); this.snow.frustumCulled = false; this.snowY = 0; this.scene.add(this.snow);
   }
 
   water() {
@@ -508,6 +515,15 @@ export class SeaView {
       this.mama.position.set(x, y + lift, -0.5); this.mama.rotation.z = lerp(lerp(-0.55, 0.1, come), 0.12, up) + (up ? Math.sin(t * 2) * 0.03 : 0); this.mama.rotation.y = -0.22; this.fluke.rotation.z = Math.sin(t * (up ? 6 : 3)) * 0.4;
       this.boat.rotation.z = up * 0.08; if (Math.random() < dt * 30 && wt > 2) this.blow(x - 8 + Math.random() * 16, y + lift - 3, 0, 0, 0.15 + Math.random() * 0.2);
     }
+    const r = w.rise; this.world.visible = !r; // up through the layers: only water, its colour changing from one layer to the next, and everything streaming past
+    if (r) {
+      const n = Math.max(1, Math.floor(r.f)), k = r.f - n, A = LOOK[r.kinds[n - 1]] || LOOK.reef, B = LOOK[r.kinds[n]] || A; this.TOP.set(A.top).lerp(TMP.set(B.top), k); this.DEEP.set(A.deep).lerp(TMP.set(B.deep), k); this.rising = true; this.fluke.rotation.z = Math.sin(t * 7) * 0.45;
+      for (let i = 0; i < 3; i++) this.blow(this.at.x + (Math.random() - 0.5) * this.halfW * 2.4, this.at.y + this.halfH + 1, 0, -18, 0.08 + Math.random() * 0.22, 1.4, -18);
+    }
+    this.snowY += dt * (r ? 18 : 0.45); const sp = this.snow.geometry.attributes.position, wrap = (v, w) => ((v % w) + w) % w; // the specks stay around the camera
+    for (let i = 0; i < sp.count; i++) { const o = (i * 7.31) % 60, u = (i * 3.77) % 36; sp.setXY(i, this.at.x - 30 + wrap(o - this.at.x + Math.sin(t * 0.3 + i) * 0.4, 60), this.at.y - 18 + wrap(u - this.snowY - this.at.y, 36)); }
+    sp.needsUpdate = true; this.snow.material.opacity = clamp((0.97 - this.light) * 2.2, 0, 0.75) * (map.roof ? 0.7 : 1);
+    if (r) {} else if (this.rising) { this.rising = false; this.TOP.set(this.look.top); this.DEEP.set(this.look.deep); }
     if (w.mama) { // or she picks up everybody who passed out
       const [x, y, lean] = w.mama; this.mama.visible = true; this.mama.position.set(x, y, 6); this.mama.rotation.set(0, -0.22, lean); this.fluke.rotation.z = Math.sin(t * 5) * 0.4; if (Math.random() < dt * 22) this.blow(x - 9 + Math.random() * 18, y - 2 + Math.random() * 3, 0, 0, 0.12 + Math.random() * 0.2);
     }
@@ -534,7 +550,7 @@ export class SeaView {
     this.lit = damp(this.lit, wt >= 0 ? Math.max(this.light, clamp((wt - 4) / 4, 0, 1)) : this.light, 1.5, dt); const lit = this.lit, dim = 0.06 + 0.94 * lit; // the deeper the layer, the less light is left
     this.sky.intensity = lerp(2.9 - 1.5 * deep, 0.75, dark) * (1 - night * 0.8) * dim; this.sun.intensity = lerp(1.7 - 1.1 * deep, 0.15, dark) * (1 - night * 0.8) * lit;
     this.lamp.intensity = w.lamp ? lerp(lerp(34, deep * 14, lit), 30, dark) * this.lampK : 0; this.lamp.distance = lerp(22, 17, lit) * this.lampK; this.lamp.position.set(f.x + Math.cos(w.face || 0) * 1.2, f.y + Math.sin(w.face || 0) * 1.2 + 0.4, 4);
-    this.scene.fog.color.copy(this.TOP).lerp(this.DEEP, deep).lerp(NIGHT, 1 - (lit * lit * 0.85 + lit * 0.15)).lerp(DARK, Math.max(dark * 0.6, night) * lit); this.back.material.uniforms.dark.value = Math.max(dark * 0.6, night); this.back.material.uniforms.lit.value = lit; this.rays.visible = dark < 0.6 && night < 0.3 && lit > 0.55 && !map.roof; this.waves.visible = !map.roof;
+    this.scene.fog.color.copy(this.TOP).lerp(this.DEEP, deep).lerp(NIGHT, 1 - (lit * lit * 0.85 + lit * 0.15)).lerp(DARK, Math.max(dark * 0.6, night) * lit); this.back.material.uniforms.dark.value = Math.max(dark * 0.6, night); this.back.material.uniforms.lit.value = lit; this.rays.visible = dark < 0.6 && night < 0.3 && lit > 0.8 && !map.roof && !r; this.waves.visible = !map.roof && !r && this.light > 0.98; // deeper down there is no surface to see any more
     this.waves.material.emissiveIntensity = lit; this.airs.material.emissiveIntensity = 0.15 + 0.85 * lit;
     const pals = w.divers.filter((d) => d.st === 'swim' && Math.hypot(d.x - f.x, d.y - f.y) > 0.5).sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y)); this.pals.forEach((l, i) => { const d = pals[i]; l.intensity = d ? 26 * (1 - lit) : 0; if (d) l.position.set(d.x + Math.cos(d.a) * 1.2, d.y + Math.sin(d.a) * 1.2 + 0.4, 4); });
     const near = this.crystals.map(([x, y], i) => [Math.hypot(x - this.at.x, y - this.at.y), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((o) => o[1]);
@@ -555,7 +571,7 @@ export class SeaView {
       this.fishes.setMatrixAt(n, M4.compose(P.set(x, y, z + Math.sin(f.i) * 0.7), Q.setFromEuler(E.set(0, (1 - f.dir) * Math.PI / 2 + Math.sin(t * 9 + f.i) * 0.16, 0)), S.setScalar(0.9 + (f.i % 3) * 0.15)));
     }); this.fishes.instanceMatrix.needsUpdate = true;
     this.air.forEach((b, i) => {
-      if (b.life > 0) { b.life -= dt; b.vx *= Math.exp(-3 * dt); b.vy = damp(b.vy, b.rise, 3, dt); b.x += b.vx * dt + Math.sin(t * 6 + i) * 0.006; b.y += b.vy * dt; if (b.y > 0) b.life = 0; }
+      if (b.life > 0) { b.life -= dt; b.vx *= Math.exp(-3 * dt); b.vy = damp(b.vy, b.rise, 3, dt); b.x += b.vx * dt + Math.sin(t * 6 + i) * 0.006; b.y += b.vy * dt; if (b.y > 0 || (b.rise < 0 && b.y < this.at.y - this.halfH - 2)) b.life = 0; }
       this.airs.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, b.z || 0), Q.identity(), S.setScalar(b.life > 0 ? b.size * Math.min(1, b.life * 3) : 0)));
     }); this.airs.instanceMatrix.needsUpdate = true;
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;

@@ -7,6 +7,8 @@ export function pickTimes(picks) {
   picks.forEach(([, x, y], i) => { if (i) t += between(Math.hypot(x - picks[i - 1][1], y - picks[i - 1][2]) / 20, 1.5, 3.6); at.push(t); });
   return { at, end: picks.length ? t + 2.6 : 0 };
 }
+/** How long the mama whale takes to carry the submarine up through all the layers above `layer`. Seconds. */
+export const riseTime = (layer) => (layer > 1 ? 1 + 0.8 * (layer - 1) : 0);
 /** The place of passenger `i` on her back, from her middle. */
 export function seat(i) { const x = 4 - (i % 8) * 1.45, thin = x < 0 ? 1 - 0.8 * Math.pow(-x / 12, 1.3) : 1; return [x, 4.1 * thin * Math.sqrt(1 - (x / 12) ** 2) + (x < 0 ? (x / 12) ** 2 * 1.6 : 0) + 0.35]; }
 /** Where she is at `t`: x, y and how much she leans. */
