@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CABIN, EELS, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, room, space, hull } from '../deep/shared/sea.js';
+import { CABIN, EELS, SEA, PEARLS, BUBBLERS, GLOWS, KINDS, LAYERS, map, setSea, goodSea, reachable, lightAt, JELLIES, jellyAt, shuffled, room, space, hull, HOLE, currentAt, floorAt } from '../deep/shared/sea.js';
 import { Awake } from '../deep/shared/awake.js';
 import { Dive, R } from '../deep/server/dive.js';
 import { mamaAt, pickTimes, riseTime, seat } from '../deep/shared/pick.js';
@@ -321,4 +321,17 @@ test('The Deep: jelly builds the second level: a big pouch, a horn for two, suit
 
 test('The Deep: your own air comes along to the next layer', () => {
   const [d, a, b] = team(2); a.air = 0.4; b.air = 0; d.layer = 2; d.next(); assert.ok(Math.abs(a.air - 0.4) < 1e-9); assert.equal(b.air, 0.15, 'a little, so nobody passes out at once');
+});
+
+test('The Deep: every layer has a hole to the next one, the submarine fits through, and the current keeps divers out', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, { x: sx, y: sy, half, r } = SEA.sub;
+  for (const kind of Object.keys(KINDS).filter((k) => k !== 'den')) for (let i = 0; i < 3; i++) {
+    const g = goodSea(kind, rnd); assert.ok(HOLE, `${kind} has a hole`);
+    for (let u = Math.min(sx, HOLE.x); u <= Math.max(sx, HOLE.x); u += 0.5) assert.ok(room(u, sy) > r * 0.8, `${kind}: the way over at ${u}`);
+    for (let y = sy; y > floorAt(HOLE.x) - 4; y -= 0.5) for (const d of [-half, 0, half]) assert.ok(room(HOLE.x + d, y) > r * 0.8, `${kind}: the way down at ${y}`);
+    for (const [x, y] of g.pearls) assert.ok(currentAt(x, y)[1] < 4, `${kind}: no pearl in the strong current`);
+    const p = { x: HOLE.x + 1, y: HOLE.y + 2, vx: 0, vy: -3 }; for (let t = 0; t < 2; t += 1 / 30) { const [ax, ay] = currentAt(p.x, p.y); p.vx += ax / 30; p.vy += ay / 30; p.vy += (-1 - p.vy) * 0.08; p.x += p.vx / 30; p.y += p.vy / 30; }
+    assert.ok(p.y > HOLE.y + 6, `${kind}: blown out`);
+  }
+  goodSea('den', rnd); assert.equal(HOLE, null);
 });

@@ -1,6 +1,6 @@
 // The rules of a dive. Divers who are awake move themselves on their own device, so swimming never feels late; the
 // server decides about everything people share: air, pearls, who is asleep, who carries whom, and the end.
-import { SEA, BUBBLERS, JELLIES, jellyAt, shuffled, clear, setSea, goodSea, reachable, space, hull, map, CABIN, DOWN } from '../shared/sea.js';
+import { SEA, BUBBLERS, JELLIES, jellyAt, currentAt, shuffled, clear, setSea, goodSea, reachable, space, hull, map, CABIN, DOWN } from '../shared/sea.js';
 import { pickTimes, riseTime } from '../shared/pick.js';
 import { SKINS } from '../shared/looks.js';
 import { Gear } from './gear.js';
@@ -169,6 +169,7 @@ export class Dive {
     for (const p of this.here) if (p.st === 'out') {
       const c = this.players.get(p.by);
       if (c) { const k = 1 - Math.exp(-(far(p, c) > 2.5 ? 4 : 9) * dt), [ax, ay] = arms(c.x, c.y, c.a); p.x += (ax - p.x) * k; p.y += (ay - p.y) * k; p.vx = c.vx; p.vy = c.vy; continue; }
+      const [ax, ay] = currentAt(p.x, p.y); p.vx += ax * dt; p.vy += ay * dt; // the current out of the hole lifts you out again
       p.vx *= Math.exp(-1.2 * dt); p.vy += (-R.SINK - p.vy) * (1 - Math.exp(-1.6 * dt)); p.x += p.vx * dt; p.y += p.vy * dt; settle(p);
     }
   }

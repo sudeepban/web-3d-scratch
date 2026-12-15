@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, HOLE, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 import { gem, paint } from './shapes.js';
 import { Cabin } from './cabin.js';
@@ -44,7 +44,7 @@ export class SeaView {
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
-    this.water(); this.snowfall(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
+    this.water(); this.snowfall(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.thrusters(); this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -56,12 +56,30 @@ export class SeaView {
   }
 
   /** Draws the sea of this layer, instead of the one before. */
+  /** Three thrusters under the submarine: each pearl you bring gives one of them power. */
+  thrusters() {
+    const { half, r } = SEA.sub; this.jets = [];
+    for (let i = 0; i < 3; i++) {
+      const x = -half + 0.6 + i * half * 0.85, g = new THREE.Group(); g.position.set(x, -r + 0.05, 0.95); this.boat.add(g);
+      g.add(new THREE.Mesh(paint([[new THREE.CylinderGeometry(0.3, 0.3, 0.9, 7).rotateZ(Math.PI / 2), '#e0a03c'], [new THREE.CylinderGeometry(0.12, 0.12, 0.5, 5).translate(0, 0.3, 0), '#9aa7b8']]), this.mat));
+      const m = new THREE.MeshBasicMaterial({ color: '#33414f', fog: false }), glow = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.5, 7).rotateZ(Math.PI / 2).translate(-0.62, 0, 0), m); g.add(glow); this.jets.push({ g, m, on: 0 });
+    }
+  }
+  /** The hole in the floor to the next layer: dark inside, stones round its edge, and a current of bubbles blowing out. */
+  hole() {
+    if (!HOLE) return; const { x, y } = HOLE, cols = this.look.stone;
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(1, 22).rotateX(-Math.PI / 2).scale(6.4, 1, 4).translate(x, y + 0.6, -1.2), new THREE.MeshBasicMaterial({ color: '#02060e', polygonOffset: true, polygonOffsetFactor: -4 })); this.world.add(mouth);
+    const pit = new THREE.Mesh(new THREE.CylinderGeometry(6, 5, 16, 14, 1, true).translate(x, y - 7.5, -1.2), new THREE.MeshBasicMaterial({ color: '#03080f', side: THREE.BackSide })); this.world.add(pit);
+    const rim = [];
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, s = 0.8 + ((i * 7) % 5) * 0.18; rim.push([gem(s).scale(1.3, 0.8, 1).rotateY(i).translate(x + Math.cos(a) * 6.8, y + 0.4 + Math.abs(Math.sin(i * 2.3)) * 0.4, -1.2 + Math.sin(a) * 4.4), cols[i % 2]]); }
+    this.world.add(new THREE.Mesh(paint(rim), this.mat));
+  }
   build() {
     if (this.world) { this.scene.remove(this.world); this.world.traverse((o) => { o.geometry?.dispose(); if (o.material && o.material !== this.mat && o.material !== this.glowM) o.material.dispose(); o.dispose?.(); }); }
     this.world = new THREE.Group(); this.scene.add(this.world); const k = (this.look = LOOK[map.kind]);
     this.TOP = C(k.top); this.DEEP = C(k.deep); this.back.material.uniforms.a.value = this.TOP; this.back.material.uniforms.b.value = this.DEEP;
     this.glowM.color.set(k.glow); this.glowM.emissive.set(k.glow).multiplyScalar(0.75); for (const l of this.lights) { l.color.set(k.glow); l.userData.k = -1; l.intensity = 0; }
-    this.rock(); this.plants(); this.backdrop(); this.fish(); this.jelly.count = JELLIES.length; this.jelly.material.emissive.set(k.glow);
+    this.rock(); this.plants(); this.backdrop(); this.hole(); this.fish(); this.jelly.count = JELLIES.length; this.jelly.material.emissive.set(k.glow);
   }
 
   rock() {
@@ -173,7 +191,7 @@ export class SeaView {
 
   plants() {
     const look = this.look, deco = []; // places on the sea floor where something can grow
-    for (let x = 3; x < SEA.w - 3; x += 0.55) if (space(x, floorAt(x) + 1.1) > 0.45) deco.push(x);
+    for (let x = 3; x < SEA.w - 3; x += 0.55) if (space(x, floorAt(x) + 1.1) > 0.45 && !(HOLE && Math.abs(x - HOLE.x) < 8.5)) deco.push(x); // nothing grows in the hole
     const some = (n) => Array.from({ length: deco.length ? n : 0 }, (_, i) => deco[Math.floor(((i + 0.5) / n) * deco.length)] + Math.sin(i * 5.1) * 0.25);
     if (look.kelp) { // kelp that sways
       const leaf = new THREE.PlaneGeometry(0.6, 1, 1, 8).translate(0, 0.5, 0), kelp = new THREE.MeshLambertMaterial({ color: map.kind === 'kelp' ? '#5cb552' : '#4fbf6a', flatShading: true, side: THREE.DoubleSide });
@@ -504,7 +522,7 @@ export class SeaView {
     }
     for (let i = drones; i < this.drones.length; i++) this.drones[i].visible = false;
     this.beamL.intensity = beam ? 30 : 0; if (beam) this.beamL.position.set(beam.x, beam.y, 4.5);
-    this.gems.forEach((g, i) => { const o = w.pearls[i]; const home = o?.[3] === 2; g.visible = !!o && w.whale < 0 && (!home || this.cabin.open > 0.05); if (g.visible && home) { g.position.set(SEA.sub.x - 4.4 + i * 0.65, SEA.sub.y - 0.28 + Math.sin(t * 2 + i) * 0.04, 0.1); g.scale.setScalar(0.6 * this.cabin.open); g.children[0].rotation.y = t * (w.down ? 6 : 1) + i; } else if (g.visible) { g.position.set(o[1], o[2] + (o[3] ? -0.75 : Math.sin(t * 1.6 + i) * 0.12), o[3] ? 0.5 : 0); g.scale.setScalar(o[3] ? 0.7 : 1); g.children[0].rotation.y = t * 0.8 + i; } });
+    this.gems.forEach((g, i) => { const o = w.pearls[i]; const home = o?.[3] === 2; g.visible = !!o && w.whale < 0 && (!home || this.cabin.open > 0.05); if (g.visible && home) { g.position.copy(this.boat.localToWorld(P.set(-4.4 + i * 0.65, -0.28 + Math.sin(t * 2 + i) * 0.04, 0.1))); g.scale.setScalar(0.6 * this.cabin.open); g.children[0].rotation.y = t * (w.down ? 6 : 1) + i; } else if (g.visible) { g.position.set(o[1], o[2] + (o[3] ? -0.75 : Math.sin(t * 1.6 + i) * 0.12), o[3] ? 0.5 : 0); g.scale.setScalar(o[3] ? 0.7 : 1); g.children[0].rotation.y = t * 0.8 + i; } });
     this.haloM.uniforms.t.value = t;
     this.ring.visible = !!w.mark; if (w.mark) { const k = (t * 1.2) % 1; this.ring.position.set(w.mark.x, w.mark.y, 1.5); this.ring.scale.setScalar(0.8 + k * 1.8); this.ring.material.opacity = 1 - k; }
 
@@ -529,7 +547,13 @@ export class SeaView {
       const [x, y, lean] = w.mama; this.mama.visible = true; this.mama.position.set(x, y, 6); this.mama.rotation.set(0, -0.22, lean); this.fluke.rotation.z = Math.sin(t * 5) * 0.4; if (Math.random() < dt * 22) this.blow(x - 9 + Math.random() * 18, y - 2 + Math.random() * 3, 0, 0, 0.12 + Math.random() * 0.2);
     }
     if (wt >= 0 && this.was < 0) { this.at.x = bx - 2; this.at.y = by - 2; } this.was = wt;
-    this.boat.position.y = by + lift;
+    let ox = 0, oy = 0, tip = 0; // driving over to the hole, and down into it
+    if (w.down && HOLE) { const k = w.sink || 0, e = (a, b) => { const q = clamp((k - a) / (b - a), 0, 1); return q * q * (3 - 2 * q); }; ox = (HOLE.x - bx) * e(0.04, 0.42); oy = (HOLE.y - 7 - by) * e(0.42, 0.92); tip = -0.3 * Math.sin(Math.PI * e(0.38, 0.98)) * Math.sign(HOLE.x - bx || 1); }
+    this.boat.position.set(bx + ox, by + lift + oy, 0); if (wt < 0) this.boat.rotation.z = tip;
+    const home = (w.pearls || []).filter((o) => o?.[3] === 2).length;
+    this.jets.forEach((j, i) => { const on = w.down || i < home; j.on = damp(j.on, on ? 1 : 0, 4, dt); j.m.color.set('#33414f').lerp(TMP.set('#8ff6ff'), j.on); j.g.children[1].scale.set(1 + j.on * (0.6 + Math.sin(t * 30 + i) * 0.2), 1, 1);
+      if (on && wt < 0 && Math.random() < dt * (w.down ? 26 : 5)) { const p = j.g.getWorldPosition(P); this.blow(p.x - 0.9, p.y, w.down ? -4 : -1.5, -0.4, 0.06 + Math.random() * 0.1, 0.9); } });
+    if (HOLE && wt < 0 && !this.rising) for (let n = dt * 16; n > Math.random(); n--) this.blow(HOLE.x + (Math.random() - 0.5) * 10, HOLE.y - 1, (Math.random() - 0.5) * 2, 14, 0.1 + Math.random() * 0.22, 1.1, 12);
     const b = w.baby; this.baby.visible = !!b; this.babyL.intensity = b ? 22 + 6 * Math.sin(t * 2) : 0;
     if (b) {
       let { x, y } = b, a = Math.hypot(b.vx, b.vy) > 0.4 ? Math.atan2(b.vy, b.vx) : Math.cos(this.babyA) < 0 ? Math.PI : 0;
@@ -539,9 +563,10 @@ export class SeaView {
     }
 
     // the camera looks a little ahead and never past the edges of the sea
-    const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : 3.4, close = w.down || w.inside;
-    this.at.x = damp(this.at.x, wt >= 0 || close ? bx - (close ? 0 : 2) : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
-    this.at.y = damp(this.at.y, close ? by + 0.5 : wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
+    const edge = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi)), slow = wt >= 0 ? 2 : w.down && HOLE ? 7 : 3.4, close = w.down || w.inside;
+    if (!w.down && this.wasDown) { this.at.x = bx; this.at.y = by + 0.5; } this.wasDown = w.down; // a new layer: the camera is with the submarine at once
+    this.at.x = damp(this.at.x, wt >= 0 || close ? this.boat.position.x - (close ? 0 : 2) : edge(f.x + f.vx * 0.32, this.halfW - 3, SEA.w + 3 - this.halfW), slow, dt);
+    this.at.y = damp(this.at.y, close ? this.boat.position.y + 0.5 : wt >= 0 ? by - 2 + lift : edge(f.y + f.vy * 0.3, this.halfH - SEA.h - 1, 1.6 - this.halfH), slow, dt);
     this.back2 = damp(this.back2 || 0, wt >= 0 || w.mama ? Math.max(9, (16 / this.cam.aspect - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20))) : close ? (Math.max(4.1, 6 / this.cam.aspect) - this.halfH) / Math.tan(THREE.MathUtils.degToRad(20)) : 0, close ? 2.6 : 1.6, dt); // further away, so all of the whale fits
     const sh = this.shake; this.cam.position.set(this.at.x + Math.sin(t * 47) * sh, this.at.y + Math.sin(t * 61) * sh, this.halfH / Math.tan(THREE.MathUtils.degToRad(20)) + this.back2); this.scene.fog.near = this.cam.position.z + 2; this.scene.fog.far = this.cam.position.z + FOG;
 
@@ -578,8 +603,8 @@ export class SeaView {
     this.inks.forEach((b, i) => { if (b.life > 0) b.life -= dt; this.inkM.setMatrixAt(i, M4.compose(P.set(b.x || 0, b.y || 0, 0.8), Q.identity(), S.setScalar(b.life > 0 ? b.size * (1 + (2.2 - b.life) * 0.7) * Math.min(1, b.life) : 0))); }); this.inkM.instanceMatrix.needsUpdate = true;
     this.gear(wt < 0 ? w.gear || {} : {}, dt, t); this.octopus(wt < 0 && !w.mama ? w.octo : null, dt, t); this.eels(wt < 0 && !w.mama ? w.eels : null, dt, t); this.beasts(wt < 0 && !w.mama ? w.fish : null, wt < 0 && !w.mama ? w.crab : null, dt, t); this.fireL.color.set(w.mama ? '#bfe2ff' : '#ff8a3c'); if (w.mama) { this.fireL.position.set(w.mama[0] + 5, w.mama[1] + 5, 14); this.fireL.intensity = 90; } this.jelly.visible = wt < 0;
     const inside = this.cabin.draw({ crew: w.divers.filter((d) => wt < 0 && (w.down || d.st === 'sub' || d.st === 'in')), open: w.down || (wt < 0 && !w.mama && hull(f.x, f.y) < 5), air: w.air || 0, down: w.down }, dt, t);
-    if (inside && !this.fireL.intensity) { this.fireL.color.set('#ffd9a0'); this.fireL.position.set(SEA.sub.x + 0.3, SEA.sub.y + 0.9, 1.6); this.fireL.intensity = 9 * this.cabin.open; } // the lamp in the submarine
-    if (w.down) for (let k = dt * 90; k > Math.random(); k--) { const b = this.blow(SEA.sub.x + (Math.random() - 0.5) * 26, SEA.sub.y - 9, 0, 9, 0.08 + Math.random() * 0.24, 1.9, 10); if (b) b.z = -3 - Math.random() * 5; } // the sea rushes past
+    if (inside && !this.fireL.intensity) { this.fireL.color.set('#ffd9a0'); this.fireL.position.set(this.boat.position.x + 0.3, this.boat.position.y + 0.9, 1.6); this.fireL.intensity = 9 * this.cabin.open; } // the lamp in the submarine
+    if (w.down && (!HOLE || (w.sink || 0) > 0.45)) for (let k = dt * 90; k > Math.random(); k--) { const b = this.blow(this.boat.position.x + (Math.random() - 0.5) * 26, this.boat.position.y - 9, 0, 9, 0.08 + Math.random() * 0.24, 1.9, 10); if (b) b.z = -3 - Math.random() * 5; } // the sea rushes past
     JELLIES.forEach((j, i) => { const [x, y] = jellyAt(j, w.time), q = Math.sin(t * 2.6 + i * 1.9); this.jelly.setMatrixAt(i, M4.compose(P.set(x, y, 0), Q.setFromEuler(E.set(0, t * 0.2 + i, Math.sin(t * 0.8 + i) * 0.16)), S.set(1 + q * 0.12, 1 - q * 0.14, 1 + q * 0.12))); }); this.jelly.instanceMatrix.needsUpdate = true;
     this.r.render(this.scene, this.cam);
   }

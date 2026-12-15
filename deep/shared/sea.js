@@ -129,6 +129,30 @@ export let JELLIES = [];
 export let EELS = [];
 const EEL = { crystal: 4, wreck: 3, dark: 4, vents: 3, den: 3 };
 const JELLY = { reef: 5, kelp: 7, crystal: 5, dark: 8, wreck: 3, open: 10 };
+/** The hole in the sea floor to the next layer, with a current blowing out of it so nobody can swim in: {x, y}. Only the submarine goes through. */
+export let HOLE = null;
+/** How the current out of the hole pushes you: [ax, ay]. */
+export function currentAt(x, y) {
+  if (!HOLE) return [0, 0];
+  const dx = x - HOLE.x, up = y - HOLE.y, top = Math.max(15, SEA.sub.y - HOLE.y); if (Math.abs(dx) > 6 || up > top) return [0, 0]; // all the way up the hole
+  const k = Math.min(1, 1.4 - Math.abs(dx) / 5) * (1 - Math.max(0, up) / top) ** 0.7; return [Math.sign(dx || 1) * 9 * k, 32 * k];
+}
+/** A place for the hole, where the least stone is in the way: the sea makes room for the submarine to drive over at its own depth and sink straight down. Never in a ship or on a spring. */
+function findHole(seed) {
+  const { x: sx, y: sy, half, r } = SEA.sub, wide = half + r + 0.6; let best = null;
+  for (let x = 16; x <= 124; x += 2) {
+    if (Math.abs(x - sx) < 13 || M.ships.some((o) => Math.abs(o.cx - x) < o.w + 6)) continue;
+    let n = 0; for (let u = Math.min(sx, x) - wide; u <= Math.max(sx, x) + wide; u += 1.5) if (room(u, sy) < r + 0.4) n++;
+    for (let y = floorAt(x) + 4; y < sy; y += 1.5) for (const d of [-half, half]) if (room(x + d, y) < r + 0.4) n++;
+    const score = n + (x < sx ? 3 : 0) + ((seed + x) % 7) * 0.4; if (!best || score < best.score) best = { x, score };
+  }
+  return best && { x: best.x, y: floorAt(best.x) };
+}
+/** The water the hole makes: above 0 inside the shaft and the way over to it. */
+function carve(x, y) {
+  const { x: sx, y: sy, half, r } = SEA.sub, w = half + r + 1.2, shaft = Math.min(6 - Math.abs(x - HOLE.x), sy + 2.5 - y, y + SEA.h + 8), mid = (sx + HOLE.x) / 2;
+  return Math.max(shaft, Math.min(Math.abs(HOLE.x - sx) / 2 + w - Math.abs(x - mid), r + 1.6 - Math.abs(y - sy)));
+}
 /** Where pearls can lie. Three are hidden on every layer, never two close together. */
 export let PEARLS = [];
 
@@ -155,8 +179,8 @@ export const cliff = (x, y) => {
 /** True in a cave, its doorways included. */
 export const inCave = (x, y) => cliff(x, y) < 1.4 && nearest(x, y, M.cave) < -0.2;
 /** Room to the nearest stone (or hull): above 0 in the water, below 0 inside. */
-export const stone = (x, y) => Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
-  + M.rough * (0.16 * Math.sin(x * 1.3 + y * 0.8) + 0.12 * Math.sin(y * 1.9 - x * 0.6));
+export const stone = (x, y) => Math.max(HOLE ? carve(x, y) : -99, Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
+  + M.rough * (0.16 * Math.sin(x * 1.3 + y * 0.8) + 0.12 * Math.sin(y * 1.9 - x * 0.6)));
 /** The same, with the masts of the wrecks. */
 export const room = (x, y) => (M.masts?.length ? Math.min(stone(x, y), nearest(x, y, M.masts)) : stone(x, y));
 const { x: sx, y: sy, half, r: sr } = SEA.sub, HULL = [sx - half, sy, sx + half, sy, sr], TOWER = [sx + 0.4, sy + 1.6, sx + 0.4, sy + 2.5, 0.8];
@@ -167,7 +191,8 @@ export const space = (x, y) => Math.min(room(x, y), hull(x, y));
 
 /** Make the sea another one. Everything above follows. */
 export function setSea(kind, seed = 0) {
-  M = make(kind, seed); map = { kind, seed, roof: M.roof };
+  M = make(kind, seed); map = { kind, seed, roof: M.roof }; HOLE = null; HOLE = seed && kind !== 'den' ? findHole(seed) : null;
+  if (HOLE) M.springs = M.springs.map(([x, y]) => (Math.abs(x - HOLE.x) < 9 ? [HOLE.x + (x < HOLE.x ? -9.5 : 9.5), y] : [x, y])); // no spring in the hole
   BUBBLERS = M.springs.map(([x, y]) => ({ x, y: y ?? floorAt(x), h: 8, r: 1.5 }));
   PEARLS = M.pearls.map(([x, y]) => { if (y === null) { y = -44; while (y < -14 && space(x, y) < 1) y += 0.5; while (space(x, y - 0.2) > 1) y -= 0.2; } return [x, y]; });
   GLOWS = M.glows;
@@ -196,11 +221,11 @@ export function reachable() {
   const st = 0.5, W = Math.ceil(SEA.w / st) + 2, seen = new Uint8Array(W * (SEA.h / st + 2)), todo = [[(SEA.sub.x + 8) / st, -SEA.sub.y / st]];
   while (todo.length) {
     const [i, j] = todo.pop(), x = i * st, y = -j * st, k = j * W + i;
-    if (i < 0 || j < 0 || i >= W || y < -SEA.h || seen[k] || y > -0.6 || space(x, y) < 0.75) continue;
+    if (i < 0 || j < 0 || i >= W || y < -SEA.h || seen[k] || y > -0.6 || space(x, y) < 0.75 || currentAt(x, y)[1] > 0.5) continue; // nobody gets into the current
     seen[k] = 1; todo.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
   }
   const near = (x, y) => { const i = Math.round(x / st), j = Math.round(-y / st); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (seen[(j + b) * W + i + a]) return true; return false; };
-  return { pearls: PEARLS.filter(([x, y]) => space(x, y) > 0.6 && near(x, y)), springs: BUBBLERS.filter((b) => near(b.x, b.y + 2.5)), near };
+  return { pearls: PEARLS.filter(([x, y]) => space(x, y) > 0.6 && near(x, y) && currentAt(x, y)[1] < 4), springs: BUBBLERS.filter((b) => near(b.x, b.y + 2.5)), near };
 }
 /** Picks a number that gives a good sea: pearls in many places, and no spring behind stone. */
 export function goodSea(kind, rnd) {

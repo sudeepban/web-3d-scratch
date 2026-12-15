@@ -3,7 +3,7 @@
 // at where you were (LATE: so long before it jumps it makes up its mind). It is too big for narrow tunnels, and stays away
 // from the light of the submarine. Whoever it catches loses their pearl and a lot of air, until a friend whooshes into it,
 // or they wriggle free.
-import { SEA, clear, hull, room, space } from '../shared/sea.js';
+import { SEA, clear, currentAt, hull, room, space } from '../shared/sea.js';
 import { settle } from '../shared/swim.js';
 import { FINS } from '../shared/shop.js';
 
@@ -74,6 +74,7 @@ export class Octopus {
     const d = Math.hypot(gx - this.x, gy - this.y) || 1, k = 1 - Math.exp(-(this.mode === 'hunt' ? 2.6 : 2) * dt); // it needs a moment to turn
     this.vx += (((gx - this.x) / d) * v - this.vx) * k; this.vy += (((gy - this.y) / d) * v - this.vy) * k;
     if (this.leap?.go) { [this.vx, this.vy] = this.leap.to.map((v) => v * O.LEAP.V); }
+    if (this.mode !== 'zoom') { const [ax, ay] = currentAt(this.x, this.y); this.vx += ax * dt; this.vy += ay * dt; } // the current out of the hole pushes it out too
     const bx = this.x, by = this.y; this.x += this.vx * dt; this.y = Math.min(-2, this.y + this.vy * dt); settle(this, O.R);
     if (this.mode === 'roam' && Math.hypot(this.x - bx, this.y - by) < v * dt * 0.25) { this.stuck = (this.stuck || 0) + dt; if (this.stuck > 1.5) { this.stuck = 0; this.to = this.any(); } } else this.stuck = 0;
     if (room(this.x, this.y) < 0.4) { const h = this.any(); this.x = h.x; this.y = h.y; } // never inside stone

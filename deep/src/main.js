@@ -5,7 +5,7 @@ import { unlock, tone, hiss, arp, buzz, toggleMute, isMuted, audio } from '../..
 import { setMusic } from './music.js';
 import { COLORS, COLOR_NAMES } from '../../src/palette.js';
 import { Net, SEAT } from '../../src/net.js';
-import { SEA, CABIN, DOWN, BUBBLERS, KINDS, hull, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
+import { SEA, CABIN, DOWN, BUBBLERS, KINDS, HOLE, currentAt, hull, LAYERS, lightAt, setSea, map } from '../shared/sea.js';
 import { FEEL, SWIM, arms, diver, swim, settle } from '../shared/swim.js';
 import { mamaAt, pickTimes, riseTime, seat } from '../shared/pick.js';
 import { FINS, GRAB, MATS, SHOP, USES, bagSize, enough, next, price } from '../shared/shop.js';
@@ -85,14 +85,14 @@ function onEvent(e) {
   if (e.k === 'snap') { tone(900, 140, 0.09, 'square', 0.22); tone(1500, 300, 0.07, 'square', 0.14, 0.04); hiss(0.14, 3000, 600, 0.9); const o = others.get(e.id); if (o) view.snap(o.sx, o.sy); if (mine) { banner('🪢 SNAP!', 'The rope broke. You can build a new one', 2.6); buzz([30, 40, 90]); } else toast('🪢 SNAP! The rescue rope broke', 'bad'); }
   if (e.k === 'grab' && e.rope) { hiss(0.25, 700, 2600, 0.8); tone(240, 620, 0.2, 'triangle', 0.16); }
   if (e.k === 'grab') toast(mine ? `${e.rope ? 'Caught! ' : ''}You are carrying ${who(e.to)}. Swim to the submarine!` : e.to === G.id ? `${n} is carrying you. Keep tapping!` : `${n} is carrying ${who(e.to)}`);
-  if (e.k === 'pearl') { if (e.home) sfx.home(); else sfx.pearl(); toast(e.home ? 'Pearl on board!' : mine ? 'You found a pearl! Bring it to the submarine.' : `${n} found a pearl!`, e.home ? 'good' : ''); }
+  if (e.k === 'pearl') { if (e.home) sfx.home(); else sfx.pearl(); toast(e.home ? (HOLE ? 'Pearl on board! ⚡ A thruster has power' : 'Pearl on board!') : mine ? 'You found a pearl! Bring it to the submarine.' : `${n} found a pearl!`, e.home ? 'good' : ''); }
   if (e.k === 'empty') { sfx.alarm(); toast('The submarine is out of air!', 'bad'); buzz([80, 60, 80]); }
   if (e.k === 'layer') { mark = null; const k = KINDS[G.full?.map[0]] || KINDS.reef; banner(k.name, `Layer ${e.n} of ${LAYERS}. ${k.hint}`, 4.2); sfx.home(); }
   if (e.k === 'baby') { sfx.saved(); sing(0.5); banner(mine ? 'You found the baby whale!' : `${n} found the baby whale!`, mine ? 'It follows you. Bring it to the submarine!' : 'Everybody back to the submarine!', 4); }
   if (e.k === 'mark') { mark = { x: e.x, y: e.y, t: performance.now() }; sfx.mark(); if (!mine) toast(`Captain ${n}: look here!`); }
   if (e.k === 'vote') { sfx.mark(); buzz(60); if (!e.id) toast('All the pearls are on board!', 'good'); else if (!mine) toast(`${n} wants to go deeper`); }
   if (e.k === 'voted') { if (e.go) { sfx.home(); banner('We go deeper!', 'Everybody into the submarine', 3); } else { tone(500, 380, 0.3, 'triangle', 0.25); banner('We stay a little longer', e.yes && e.yes === e.no ? 'It is a tie. Vote again at the submarine' : 'Ready? Press Go deeper at the submarine', 3.4); } }
-  if (e.k === 'phase' && e.phase === 'down') { banner('Going down!', 'The pearls light up the engine', 4, true); sfx.rumble(); }
+  if (e.k === 'phase' && e.phase === 'down') { banner('Going down!', HOLE ? 'All thrusters on: into the hole we go!' : 'The pearls light up the engine', 4, true); sfx.rumble(); }
   if (e.k === 'phase' && e.phase === 'whale') { if (G.full?.won) { sfx.saved(); banner('The baby is home!', 'Listen, somebody is coming…', 3.4); } else if (G.full?.picks.length) banner('Listen…', 'Somebody heard you', 2.4); else banner('Everything goes dark…', '', 2); if (G.full?.won) sfx.song(); else sfx.cry(); if (!G.full?.picks.length) setTimeout(() => banner('The mama whale!', '', 3), 4200); }
 }
 
@@ -262,7 +262,7 @@ function frame(now) {
       me.vx += (input.x * 9 - me.vx) * 0.06; me.vy += (input.y * 9 - me.vy) * 0.06; me.x += me.vx * SWIM.STEP; me.y += me.vy * SWIM.STEP; settle(me, 0.45);
     } else if (st === 'out' || grip) { me.x += (mine.x - me.x) * 0.12; me.y += (mine.y - me.y) * 0.12; me.vx = mine.vx; me.vy = mine.vy; } else {
       if (kick !== null && !me.rest) { input.kick = kick; view.whoosh(G.id, me, kick); sfx.whoosh(kick); sinceWhoosh = true; document.body.classList.add('whooshed'); kick = null; }
-      swim(me, input, SWIM.STEP, feel); input.kick = null;
+      swim(me, input, SWIM.STEP, feel); input.kick = null; { const [ax, ay] = currentAt(me.x, me.y); me.vx += ax * SWIM.STEP; me.vy += ay * SWIM.STEP; } // the current out of the hole
       for (const o of others.values()) if (o.i !== G.id && (o.s === 'swim' || o.s === 'out') && !o.b && !o.h && !mine.h && !o.k) { // divers are soft, but nobody swims through a friend
         const dx = me.x - o.sx, dy = me.y - o.sy, d = Math.hypot(dx, dy) || 0.01, deep = 1.3 - d; if (deep <= 0) continue;
         const ux = d < 0.05 ? (G.id > o.i ? 1 : -1) : dx / d, uy = d < 0.05 ? 0 : dy / d, into = me.vx * ux + me.vy * uy; me.x += ux * deep * 0.2; me.y += uy * deep * 0.2; if (into < 0) { me.vx -= ux * into * 1.15; me.vy -= uy * into * 1.15; if (into < -5) tone(170, 90, 0.12, 'sine', 0.25); } settle(me);
@@ -298,7 +298,7 @@ function frame(now) {
   const pearls = (s?.p || []).map((o) => { const c = o[3] === 1 && list.find((d) => others.get(d.id)?.p === o[0]); return c ? [o[0], c.x, c.y, 1] : o; });
   // the way up: in the dark moment before the whale lifts us, the deep changes into the sunny sea
   if (whale >= 5) showSea('reef', 0);
-  const sink = phase === 'down' ? Math.min(1, s.pt / DOWN) : 0, l = s?.l || 1; view.light = rise >= 0 ? lightAt(Math.floor(passing)) + (lightAt(Math.ceil(passing)) - lightAt(Math.floor(passing))) * (passing % 1) : whale >= 5 || phase === 'free' ? 1 : lightAt(l) + (lightAt(l + 1) - lightAt(l)) * sink; document.body.classList.toggle('down', phase === 'down'); $('fade').style.opacity = rise >= 0 ? Math.max(0, 1 - Math.min(rise, 1 - rise) * rt / 0.5) : phase === 'down' ? Math.min(1, Math.max(0, (s.pt + age - DOWN + 0.55) / 0.45)) : diving && s.pt < 0.6 && l > 1 ? 1 - s.pt / 0.6 : plan.end && Math.abs(ends - plan.end) < 0.9 ? Math.min(1, (0.9 - Math.abs(ends - plan.end)) / 0.55) : whale < 0 || whale > 6.4 || s?.l === 1 ? 0 : Math.min(1, Math.max(0, whale < 5.1 ? (whale - 4.2) / 0.6 : (6.2 - whale) / 1));
+  const sink = phase === 'down' ? Math.min(1, (s.pt + age) / DOWN) : 0, l = s?.l || 1; view.light = rise >= 0 ? lightAt(Math.floor(passing)) + (lightAt(Math.ceil(passing)) - lightAt(Math.floor(passing))) * (passing % 1) : whale >= 5 || phase === 'free' ? 1 : lightAt(l) + (lightAt(l + 1) - lightAt(l)) * sink; document.body.classList.toggle('down', phase === 'down'); $('fade').style.opacity = rise >= 0 ? Math.max(0, 1 - Math.min(rise, 1 - rise) * rt / 0.5) : phase === 'down' ? Math.min(1, Math.max(0, (s.pt + age - DOWN + 0.55) / 0.45)) : diving && s.pt < 0.6 && l > 1 ? 1 - s.pt / 0.6 : plan.end && Math.abs(ends - plan.end) < 0.9 ? Math.min(1, (0.9 - Math.abs(ends - plan.end)) / 0.55) : whale < 0 || whale > 6.4 || s?.l === 1 ? 0 : Math.min(1, Math.max(0, whale < 5.1 ? (whale - 4.2) / 0.6 : (6.2 - whale) / 1));
   const y0 = s?.y, baby = y0 ? (G.baby ||= { x: y0[0], y: y0[1] }) : (G.baby = null), leader = y0 && list.find((d) => d.id === y0[4]);
   if (baby) { const q = 1 - Math.exp(-10 * dt); baby.x += (y0[0] + y0[2] * age - baby.x) * q; baby.y += (y0[1] + y0[3] * age - baby.y) * q; baby.vx = y0[2]; baby.vy = y0[3]; }
   if (diving && baby && now > songAt) { songAt = now + 5200; sing(leader ? 0.12 : Math.max(0.08, 1 - Math.hypot(baby.x - x, baby.y - y) / 75)); }
@@ -315,7 +315,7 @@ function frame(now) {
   view.lampK = 1 + 0.5 * (s?.up?.lamp || 0);
   const bits = [...(s?.mt || [])]; for (const d of list) { const o = others.get(d.id); if (o?.bg && d.st === 'swim' && diving) [...o.bg].forEach((k, i) => bits.push([d.x - Math.cos(d.a) * (1.35 + i * 0.5), d.y - Math.sin(d.a) * (1.35 + i * 0.5) - 0.2, k, 0.6])); } // what you carry floats behind you
   const crab = diving && s.cb; if (crab) [...crab[3]].forEach((k, i) => bits.push([crab[0] - Math.sin(crab[5]) * 0.95 + (i - 1) * 0.45, crab[1] + Math.cos(crab[5]) * 0.95 + (i % 2) * 0.2, k, 0.6]));
-  view.draw({ gear: s && phase !== 'free' ? { bits, rope: s ? list.filter((d) => others.get(d.id)?.rp).map((d) => [d, list.find((o) => o.id === others.get(d.id).h)]).filter((o) => o[1] && Math.hypot(o[0].x - o[1].x, o[0].y - o[1].y) > 1.5) : [], bell, fire: diving ? s.f : null } : null, down: phase === 'down', inside: st === 'in' && free, air: s ? s.sub / (2 * Math.max(1, list.length)) : 0, focus, octo, eels: diving && s.e, fish: diving && s.af, crab, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, rise: rise >= 0 ? { k: rise, f: passing, kinds: G.full?.trail || [] } : null, mama, saving, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
+  view.draw({ gear: s && phase !== 'free' ? { bits, rope: s ? list.filter((d) => others.get(d.id)?.rp).map((d) => [d, list.find((o) => o.id === others.get(d.id).h)]).filter((o) => o[1] && Math.hypot(o[0].x - o[1].x, o[0].y - o[1].y) > 1.5) : [], bell, fire: diving ? s.f : null } : null, down: phase === 'down', sink, inside: st === 'in' && free, air: s ? s.sub / (2 * Math.max(1, list.length)) : 0, focus, octo, eels: diving && s.e, fish: diving && s.af, crab, time: (s?.pt || 0) + (diving ? age : 0), baby, won: G.full?.won, rise: rise >= 0 ? { k: rise, f: passing, kinds: G.full?.trail || [] } : null, mama, saving, divers: list, pearls, lamp: !playing || st === 'swim', face: me.a, mark, whale }, dt, t);
 
   // helping
   const can = swimming && diving, asleepNear = can && near((o) => o.s === 'out' && !o.b, GRAB[s.up.rope ? 1 : 0]), friend = can && ((mine.h && others.get(mine.h)) || near((o) => o.s === 'out') || near((o) => o.s === 'swim' && o.o < 0.7));
