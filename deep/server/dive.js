@@ -50,7 +50,7 @@ export class Dive {
   }
   next() {
     const n = Math.max(1, this.here.length), first = this.layer === 1; this.sub = Math.min(this.sub + Math.max(R.ALONE[first ? 0 : 1], (first ? R.PER_DIVER : R.MORE) * n), this.gear.room(n)); // a little extra for somebody alone
-    for (const p of this.players.values()) { this.place(p); if (!first) { p.x = SEA.sub.x + CABIN[0] + 0.6 + ((p.id * 3) % 8) * 0.6; this.inside(p); } } // we came down in the submarine, so that is where everybody is
+    for (const p of this.players.values()) { const air = p.air; this.place(p); if (!first) { p.air = clamp(air, 0.15, 1); /* your own air comes along */ p.x = SEA.sub.x + CABIN[0] + 0.6 + ((p.id * 3) % 8) * 0.6; this.inside(p); } } // we came down in the submarine, so that is where everybody is
     const spots = this.newSea(), pick = []; this.baby = this.vote = null; this.going = this.asked = false;
     this.octo = this.layer >= R.OCTO_FROM ? new Octopus(this, spots) : null;
     if (this.kind === 'den') { // the last layer has no pearls: the baby whale waits in the place that is furthest away

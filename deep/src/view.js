@@ -18,7 +18,7 @@ const FLAT = { vertexColors: true, flatShading: true };
 /** The sand behind the sea, where nobody can swim: it rises a little far away. */
 const backFloor = (x, z) => floorAt(x) - 0.3 + Math.max(0, -14 - z) * 0.1 + wob(x * 0.3, z * 0.3) * 1.2 * clamp((-14 - z) / 6, 0, 1);
 const STAR = new THREE.Shape(Array.from({ length: 10 }, (_, i) => new THREE.Vector2(Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1), Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1))));
-const FOG = 32; // how far back you see things, before they are only water
+const FOG = 36; // how far back you see things, before they are only water
 const DARK = C('#101a3f'), NIGHT = C('#01030c'), CORALS = ['#ff7fa8', '#ff9d5c', '#ffd35c', '#c58bff', '#ff6a6a'];
 /** How each kind of layer looks. top and deep: the water; stone: two colours; moss: what grows on it; glow: the crystals; kelp and coral: how much grows there. */
 const LOOK = {
@@ -417,8 +417,11 @@ export class SeaView {
         if (!(solid(x, y) > 0.05 && solid(x, y - 0.25) <= 0)) continue;
         let lo = y - 0.25, hi = y; for (let i = 0; i < 5; i++) { const m = (lo + hi) / 2; if (solid(x, m) > 0) hi = m; else lo = m; } // the top of the stone
         n++; if (hash(1) < 0.25 || hull(x, hi) < 6 || room(x, hi + 0.8) < 0.4) continue;
-        const z = -(0.3 + hash(2) * 1.3), b = hi - (z / 2.6) ** 2 - 0.06, c = cols[Math.floor(hash(3) * cols.length)], s = 0.95 + hash(4) * 0.7, w = hash(5);
-        const at = (g) => g.translate(x + (hash(6) - 0.5) * 0.5, b, z);
+        const z = -(0.3 + hash(2) * 1.3), px = x + (hash(6) - 0.5) * 0.5, sink = -((z / 2.6) ** 2); // where the round back of the rock is at this depth
+        let lo2 = hi - 2, hi2 = hi + 0.6; for (let i = 0; i < 9; i++) { const m = (lo2 + hi2) / 2; if (solid(px, m) > sink) hi2 = m; else lo2 = m; }
+        const e = 0.1, gx = solid(px + e, lo2) - solid(px - e, lo2), gy = solid(px, lo2 + e) - solid(px, lo2 - e), g = Math.hypot(gx, gy) || 1; if (gy / g < 0.72) continue; // too steep to sit on
+        const b = lo2 - 0.12, tilt = -Math.atan2(gx, gy), c = cols[Math.floor(hash(3) * cols.length)], s = 0.95 + hash(4) * 0.7, w = hash(5);
+        const at = (g) => g.rotateZ(tilt).translate(px, b, z); // standing straight out of the stone, also where it slopes
         if (w < 0.25) bits.push([at(new THREE.CylinderGeometry(0.17 * s, 0.24 * s, 0.75 * s, 6).translate(0, 0.37 * s, 0)), c], [at(new THREE.CylinderGeometry(0.13 * s, 0.19 * s, 0.5 * s, 6).translate(0.32 * s, 0.25 * s, 0.1)), c]); // sponges
         else if (w < 0.45) bits.push([at(new THREE.ExtrudeGeometry(STAR, { depth: 0.08, bevelEnabled: false }).scale(0.32 * s, 0.32 * s, 1).rotateX(-Math.PI / 2).rotateY(hash(7) * 6)), kind === 'reef' || kind === 'wreck' ? '#ff8f5c' : c]); // a starfish
         else if (w < 0.7) for (let j = 0; j < 3; j++) bits.push([at(new THREE.CylinderGeometry(0.06 * s, 0.1 * s, (0.6 + j * 0.2) * s, 5).translate(0, 0.3 * s, 0).rotateZ((j - 1) * 0.5)), c]); // a little coral tree
@@ -432,9 +435,13 @@ export class SeaView {
   backdrop() {
     const k = this.look, kind = map.kind, bits = [], a = C(k.stone[0]), b = C(k.stone[1]); let seed = ((map.seed || 1) * 7919) % 2147483647 || 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, to = (p, q) => p + (q - p) * rnd();
     const stone = () => '#' + a.clone().lerp(b, rnd()).multiplyScalar(0.8).getHexString();
-    for (let i = 0; i < 26; i++) { // rocks and great stones, the furthest are the biggest
-      const z = -to(9, 30), x = to(-16, SEA.w + 16), y = backFloor(x, z), r = to(1.2, 2.6) * (1 - z / 25), h = to(0.6, 1.8) * (map.roof ? 1.2 : 1);
+    for (let i = 0; i < 48; i++) { // rocks and great stones, the furthest are the biggest
+      const z = -to(8, 27), x = to(-16, SEA.w + 16), y = backFloor(x, z), r = to(1.2, 2.6) * (1 - z / 25), h = to(0.6, 1.8) * (map.roof ? 1.2 : 1);
       bits.push([gem(r, 0).scale(1, h, 0.8).rotateY(rnd() * 3).translate(x, y + r * h * 0.45, z), stone()]); if (rnd() < 0.5) bits.push([gem(r * 0.55, 0).rotateY(rnd() * 3).translate(x + r * 0.9, y + r * 0.25, z + 0.5), stone()]);
+    }
+    for (let i = 0; i < 9; i++) { // a few tall towers of stone far away, so there is something to see higher up too
+      const z = -to(19, 30), x = ((i + to(0.2, 0.8)) / 9) * (SEA.w + 30) - 15, y = backFloor(x, z), r = to(2.6, 4), h = to(3.5, 6.5), lean = to(-0.12, 0.12);
+      bits.push([gem(r, 0).scale(1, h, 0.85).rotateZ(lean).translate(x, y + r * h * 0.5, z), stone()], [gem(r * 0.8, 0).scale(1.1, 0.7, 1).translate(x + r * 0.5 + lean * r * h, y + r * h * 0.92, z + 0.6), stone()], [gem(r * 1.1, 0).scale(1.4, 0.6, 1).translate(x - r * 0.4, y + r * 0.3, z + 1), stone()]);
     }
     for (let i = 0; i < 34; i++) {
       const z = -to(8, 24), x = to(-14, SEA.w + 14), y = backFloor(x, z) - 0.2, s = to(0.8, 1.8);

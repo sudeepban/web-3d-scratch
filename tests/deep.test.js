@@ -319,3 +319,7 @@ test('The Deep: jelly builds the second level: a big pouch, a horn for two, suit
   d.hatch(a); const e = d.eels.list[0]; e.rest = 0; a.bag = ['m']; a.air = 1; let bite = null; for (let i = 0; i < 60 && !bite; i++) { run(d, 0.05, () => { a.air = 1; at(a, e.x + e.nx * 2, e.y + e.ny * 2); }); bite = d.ev.find((x) => x.k === 'bite'); }
   assert.ok(bite?.safe); assert.deepEqual(a.bag, ['m'], 'you keep what you carry');
 });
+
+test('The Deep: your own air comes along to the next layer', () => {
+  const [d, a, b] = team(2); a.air = 0.4; b.air = 0; d.layer = 2; d.next(); assert.ok(Math.abs(a.air - 0.4) < 1e-9); assert.equal(b.air, 0.15, 'a little, so nobody passes out at once');
+});
