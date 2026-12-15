@@ -17,12 +17,6 @@ const wob = (x, y) => Math.sin(x * 2.1 + y * 1.3) * Math.sin(y * 1.7 - x * 0.9);
 const FLAT = { vertexColors: true, flatShading: true };
 /** The sand behind the sea, where nobody can swim: it rises a little far away. */
 const backFloor = (x, z) => floorAt(x) - 0.3 + Math.max(0, -14 - z) * 0.1 + wob(x * 0.3, z * 0.3) * 1.2 * clamp((-14 - z) / 6, 0, 1);
-/** How far the stone goes on from (x, y) in the direction (nx, ny), up to 16. */
-const thick = (x, y, nx, ny) => { let w = 0.4; while (w < 16 && solid(x + nx * w, y + ny * w) < 0) w += 0.5; return w; };
-/** The way into the stone at its edge. */
-const inward = (x, y) => { const e = 0.08, gx = solid(x + e, y) - solid(x - e, y), gy = solid(x, y + e) - solid(x, y - e), n = Math.hypot(gx, gy) || 1; return [-gx / n, -gy / n]; };
-/** How deep a rock goes back, and how much its round back has come in at depth z. */
-const backOf = (w) => clamp(w * 0.45, 1.1, 7), inset = (D, z) => D * (1 - Math.sqrt(Math.max(0, 1 - (z / D) ** 2)));
 const STAR = new THREE.Shape(Array.from({ length: 10 }, (_, i) => new THREE.Vector2(Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1), Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1))));
 const FOG = 32; // how far back you see things, before they are only water
 const DARK = C('#101a3f'), NIGHT = C('#01030c'), CORALS = ['#ff7fa8', '#ff9d5c', '#ffd35c', '#c58bff', '#ff6a6a'];
@@ -90,17 +84,14 @@ export class SeaView {
       }
       return [poly, cut];
     };
-    const RING = 4, round = (v) => { const [nx, ny] = inward(v[0], v[1]), D = backOf(thick(v[0], v[1], nx, ny)); return Array.from({ length: RING + 1 }, (_, k) => { const a = (k / RING) * (Math.PI / 2), s = D * (1 - Math.cos(a)); return [v[0] + nx * s, v[1] + ny * s, -D * Math.sin(a), k / RING]; }); };
+    const BACK = 6, back = (v) => -Math.min(BACK, Math.sqrt(Math.max(0, -v[2])) * 2.6); // the back of the rock: round at its edge, flat further in, like a pillow
     const fan = (poly, each) => { for (let k = 1; k + 1 < poly.length; k++) [poly[0], poly[k], poly[k + 1]].forEach(each); };
     const at = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = x0 + i * st + shake(i + j * 311), y = y0 + j * st + shake(i * 7.3 + j * 91 + 5); at.push([x, y, solid(x, y), cliff(x, y)]); }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = j * (nx + 1) + i, q = [at[a], at[a + 1], at[a + nx + 2], at[a + nx + 1]];
-      const [poly, cut] = clip(q, (v) => v[2]);
+      const [poly] = clip(q, (v) => v[2]);
       fan(poly, (v) => put(face, v[0], v[1], front(v), color(...v)));
-      if (cut.length === 2) { // its edge goes back, away from us, and rounds off like the back of a real rock
-        const [e, f] = cut[0].out ? cut : [cut[1], cut[0]], A = round(e), B = round(f);
-        for (let k = 0; k < RING; k++) for (const v of [A[k], A[k + 1], B[k], B[k], A[k + 1], B[k + 1]]) put(side, v[0], v[1], v[2], color(v[0], v[1], 0).multiplyScalar(1 - v[3] * 0.25));
-      }
+      if (!q.every((v) => v[2] < -5.6)) fan(poly, (v) => { const z = back(v); put(side, v[0], v[1], z, color(v[0], v[1], 0).multiplyScalar(1 - (0.25 * -z) / BACK)); }); // so a rock is solid, seen from any side
       if (q.some((v) => v[3] < -1.2 && v[2] > -0.9)) { // the wall at the back of a cave: where the cave opens it goes on backwards, like the side of a rock
         const z = (v) => -3.4 + shake(v[0] + v[1] * 5) * 1.6, col = (v) => c.copy(inner).lerp(stone2, 0.35 + 0.3 * wob(v[1], v[0])), [poly, cut] = clip(q, (v) => v[3] + 1.2);
         fan(poly, (v) => put(wall, v[0], v[1], z(v), col(v)));
@@ -426,7 +417,7 @@ export class SeaView {
         if (!(solid(x, y) > 0.05 && solid(x, y - 0.25) <= 0)) continue;
         let lo = y - 0.25, hi = y; for (let i = 0; i < 5; i++) { const m = (lo + hi) / 2; if (solid(x, m) > 0) hi = m; else lo = m; } // the top of the stone
         n++; if (hash(1) < 0.25 || hull(x, hi) < 6 || room(x, hi + 0.8) < 0.4) continue;
-        const [nx, ny] = inward(x, hi), D = backOf(thick(x, hi, nx, ny)), z = -(0.3 + hash(2) * Math.max(0, Math.min(1.6, D * 0.5) - 0.3)), b = hi - inset(D, z) - 0.06, c = cols[Math.floor(hash(3) * cols.length)], s = 0.95 + hash(4) * 0.7, w = hash(5);
+        const z = -(0.3 + hash(2) * 1.3), b = hi - (z / 2.6) ** 2 - 0.06, c = cols[Math.floor(hash(3) * cols.length)], s = 0.95 + hash(4) * 0.7, w = hash(5);
         const at = (g) => g.translate(x + (hash(6) - 0.5) * 0.5, b, z);
         if (w < 0.25) bits.push([at(new THREE.CylinderGeometry(0.17 * s, 0.24 * s, 0.75 * s, 6).translate(0, 0.37 * s, 0)), c], [at(new THREE.CylinderGeometry(0.13 * s, 0.19 * s, 0.5 * s, 6).translate(0.32 * s, 0.25 * s, 0.1)), c]); // sponges
         else if (w < 0.45) bits.push([at(new THREE.ExtrudeGeometry(STAR, { depth: 0.08, bevelEnabled: false }).scale(0.32 * s, 0.32 * s, 1).rotateX(-Math.PI / 2).rotateY(hash(7) * 6)), kind === 'reef' || kind === 'wreck' ? '#ff8f5c' : c]); // a starfish
