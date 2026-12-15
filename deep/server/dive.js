@@ -24,7 +24,8 @@ export const HATS = 10, SUITS = 5;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class Dive {
-  constructor(rnd = Math.random) { Object.assign(this, { rnd, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0, kind: 'reef', seed: 0, order: shuffled(rnd), baby: null, won: false, picks: [], now: 0, octo: null }); this.gear = new Gear(this); }
+  /** `same`: always the same first layer (for the tests). */
+  constructor(rnd = Math.random, { same = false } = {}) { Object.assign(this, { rnd, same, players: new Map(), nextId: 1, ev: [], phase: 'free', phaseT: 0, layer: 1, best: 0, sub: 0, pearls: [], why: 0, saves: 0, kind: 'reef', seed: 0, order: shuffled(rnd), baby: null, won: false, picks: [], now: 0, octo: null }); this.gear = new Gear(this); }
   emit(k, o = {}) { this.ev.push({ k, ...o }); }
   get here() { return [...this.players.values()].filter((p) => p.online); }
   get tank() { return Math.max(R.TANK_MIN, R.TANK - R.TANK_LESS * (this.layer - 1)) * (1 + 0.18 * (this.gear.up.tank || 0)); }
@@ -62,7 +63,7 @@ export class Dive {
   /** The sea of this layer. Returns where pearls can lie. */
   newSea() {
     const n = this.layer; this.kind = this.order[n - 1]; if (n === 1) this.trail = [];
-    if (n === 1) { setSea('reef'); this.seed = 0; const r = reachable(); this.near = r.near; return r.pearls; }
+    if (n === 1 && this.same) { setSea('reef'); this.seed = 0; const r = reachable(); this.near = r.near; return r.pearls; }
     const good = goodSea(this.kind, this.rnd); this.seed = good.seed; this.kind = map.kind; this.near = good.near; (this.trail ||= [])[n - 1] = this.kind; return good.pearls;
   }
   go(phase) { if (phase !== 'dive') this.octo?.letGo(); this.phase = phase; this.phaseT = 0; this.emit('phase', { phase }); }

@@ -70,7 +70,7 @@ test('The Deep: staying awake gets harder, and playing well lasts about a minute
 });
 
 // --- the dive itself
-const team = (n, start = true) => { let seed = 11; const d = new Dive(() => (seed = (seed * 16807) % 2147483647) / 2147483647), p = Array.from({ length: n }, (_, i) => d.add({ name: `D${i}`, color: 0 })); if (start) d.start(); return [d, ...p]; };
+const team = (n, start = true) => { let seed = 11; const d = new Dive(() => (seed = (seed * 16807) % 2147483647) / 2147483647, { same: true }), p = Array.from({ length: n }, (_, i) => d.add({ name: `D${i}`, color: 0 })); if (start) d.start(); return [d, ...p]; };
 const run = (d, secs, each) => { for (let t = 0; t < secs; t += 1 / 30) { each?.(); d.step(1 / 30); } };
 const at = (p, x, y) => { p.x = x; p.y = y; p.vx = p.vy = 0; };
 const asleep = (d, p, x = 80, y = -30) => { at(p, x, y); p.air = 0.001; run(d, 0.1); assert.equal(p.st, 'out'); };

@@ -19,6 +19,7 @@ export const KINDS = {
   reef: { name: 'Sunny Reef', hint: 'Find 3 pearls and bring them to the submarine', from: 1, to: 3 },
   kelp: { name: 'Kelp Forest', hint: 'The pearls hide between the tall plants', from: 2, to: 6 },
   wreck: { name: 'Sunken Ships', hint: 'Look inside! The way in is at the side or on the deck', from: 2, to: 8 },
+  open: { name: 'Open Water', hint: 'Nothing to hide behind out here. Stay together!', from: 2, to: 9 },
   vents: { name: 'Volcano Field', hint: 'The bubbles above a volcano give you air', from: 3, to: 9 },
   crystal: { name: 'Crystal Caves', hint: 'Follow the light of the crystals', from: 4, to: 9 },
   dark: { name: 'The Dark', hint: 'Stay together: your lamps shine further', from: 6, to: 9 },
@@ -30,7 +31,7 @@ export const LAYERS = 10;
 export function shuffled(rnd) {
   const all = Object.keys(KINDS).filter((k) => k !== 'reef' && k !== 'den');
   for (;;) {
-    const deck = [...all]; while (deck.length < LAYERS - 2) { const k = ['reef', ...all][Math.floor(rnd() * (all.length + 1))]; if (deck.filter((o) => o === k).length < 2) deck.push(k); }
+    const deck = [...all]; while (deck.length < LAYERS - 2) { const k = ['reef', ...all][Math.floor(rnd() * (all.length + 1))]; if (deck.filter((o) => o === k).length < (k === 'open' ? 1 : 2)) deck.push(k); }
     for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     const order = ['reef', ...deck, 'den']; if (order.every((k, i) => i + 1 >= KINDS[k].from && i + 1 <= KINDS[k].to && k !== order[i - 1])) return order;
   }
@@ -69,11 +70,23 @@ function make(kind, seed) {
   };
   const boulder = (x, r) => m.rocks.push([x, -52, x + to(-1, 1), -50 + to(0, r), r]), pillar = (x, top, r) => m.rocks.push([x, -52, x + to(-1.5, 1.5), top, r]), shelf = (x, y) => m.rocks.push([x, y, x + to(3, 6), y + to(-1, 1), to(1.3, 1.9)]);
 
-  if (kind === 'reef') {
-    caves(to(114, 120), -36, to(20, 24), to(16, 21), 3, -1); caves(to(12, 16), -39, to(17, 21), to(12, 17), 2, 1); for (const x of [44, 56, 68, 82]) rnd() < 0.5 ? boulder(x + to(-3, 3), to(2, 3.4)) : pillar(x + to(-3, 3), to(-42, -30), to(1.4, 2)); shelf(to(80, 84), to(-30, -24)); shelf(to(40, 44), to(-30, -22));
+  /** Things that make every layer of a kind different: rocks floating in the water and arches, never in the way of the submarine. */
+  const extras = () => {
+    for (let i = 0, n = Math.floor(to(1, 4.99)); i < n; i++) { const x = to(24, 116), y = to(-34, -19), r = to(1.4, 2.4); if (Math.abs(x - SEA.sub.x) > 14 + r || y < -27) m.rocks.push([x - to(1, 3.5), y, x + to(1, 3.5), y + to(-1.2, 1.2), r]); }
+    if (rnd() < 0.55) { const x = to(28, 98), w = to(4.5, 8), top = to(-37, -29); if (x + w < SEA.sub.x - 12 || x > SEA.sub.x + 12) m.rocks.push([x, -52, x + to(-0.6, 0.6), top, to(1.2, 1.7)], [x + w, -52, x + w + to(-0.6, 0.6), top + to(-1, 1), to(1.2, 1.7)], [x - 0.6, top, x + w + 0.6, top + to(-0.6, 0.6), to(1.3, 1.8)]); }
+  };
+  if (kind === 'reef') { // three ways a reef can look, and which side is which is up to chance
+    const v = Math.floor(rnd() * 3), flip = rnd() < 0.5, X = (x) => (flip ? SEA.w - x : x), d = flip ? -1 : 1;
+    if (v === 0) { caves(to(114, 120), -36, to(20, 24), to(16, 21), 3, -1); caves(to(12, 16), -39, to(17, 21), to(12, 17), 2, 1); for (const x of [44, 56, 68, 82]) rnd() < 0.5 ? boulder(x + to(-3, 3), to(2, 3.4)) : pillar(x + to(-3, 3), to(-42, -30), to(1.4, 2)); shelf(to(80, 84), to(-30, -24)); shelf(to(40, 44), to(-30, -22)); }
+    else if (v === 1) { caves(X(to(112, 118)), -36, to(24, 28), to(16, 20), 4, -d); for (const x of [16, 27, 38, 49]) rnd() < 0.6 ? pillar(X(x + to(-3, 3)), to(-38, -22), to(1.5, 2.3)) : boulder(X(x + to(-3, 3)), to(2, 3.4)); shelf(X(to(20, 26)), to(-28, -22)); boulder(X(to(76, 84)), to(2, 3)); }
+    else { caves(X(to(28, 34)), -42, to(16, 19), to(8, 10), 2, d); caves(X(to(116, 121)), -34, to(17, 20), to(15, 18), 3, -d); for (const x of [8, 82, 96]) rnd() < 0.5 ? boulder(X(x + to(-2, 2)), to(2, 3.2)) : pillar(X(x + to(-2, 2)), to(-38, -26), to(1.4, 2)); shelf(X(to(84, 90)), to(-30, -24)); }
+    extras();
   } else if (kind === 'kelp') {
     if (seed % 2) caves(to(116, 121), -38, to(17, 20), to(13, 16), 2, -1); else caves(to(12, 16), -38, to(16, 20), to(12, 16), 2, 1);
     for (const x of [30, 46, 60, 74, 88, 104, 124]) { const k = rnd(); if (k < 0.45) boulder(x + to(-4, 4), to(1.8, 3.2)); else if (k < 0.75) pillar(x + to(-4, 4), to(-40, -28), to(1.2, 1.8)); }
+    extras();
+  } else if (kind === 'open') { // wide open water, nearly nothing in it: nowhere to hide
+    m.rough = 0.6; m.wave = [to(0.2, 0.5), to(0, 6)]; for (const x of [to(18, 40), to(96, 124)]) if (rnd() < 0.7) boulder(x, to(1.6, 2.6));
   } else if (kind === 'wreck') {
     m.rough = 0.25;
     const ship = (cx, w, y, decks, side) => { // rooms one above the other, with ladders between them
@@ -82,11 +95,12 @@ function make(kind, seed) {
       m.cave.push([cx + side * (w + 2), y + 4, cx + side * (w - 5), y + 3.2, 2.2]); // a hole in its side
       for (const k of [-0.5, 0.25]) { const mx = cx + k * w + to(-2, 2), top = Math.min(-9, y + 2 * h + to(9, 15)), lean = to(-3, 3); m.masts.push([mx, y + 2 * h - 1, mx + lean, top, 0.55], [mx + lean * 0.7 - 3.4, top - 4, mx + lean * 0.7 + 3.4, top - 4 + lean * 0.4, 0.4]); s.masts.push(m.masts.slice(-2)); }
     };
-    ship(to(106, 112), to(20, 24), -48.5, rnd() < 0.5 ? 3 : 2, -1); ship(to(20, 24), to(14, 17), -48.5, 2, 1); for (const x of [50, 62, 76]) boulder(x + to(-3, 3), to(1.6, 2.8)); shelf(to(76, 82), to(-28, -22)); shelf(to(38, 43), to(-24, -18));
+    const f = rnd() < 0.5, X = (x) => (f ? SEA.w - x : x); // the big ship on the right, or on the left
+    ship(X(to(106, 112)), to(20, 24), -48.5, rnd() < 0.5 ? 3 : 2, f ? 1 : -1); ship(X(to(20, 24)), to(14, 17), -48.5, 2, f ? -1 : 1); extras(); for (const x of [50, 62, 76]) boulder(x + to(-3, 3), to(1.6, 2.8)); shelf(to(76, 82), to(-28, -22)); shelf(to(38, 43), to(-24, -18));
   } else if (kind === 'vents') {
     for (const x of [to(40, 46), to(62, 68), to(84, 90)]) { const top = to(-42, -38); m.rocks.push([x, -52, x, top - 4, 4.2], [x, top - 4, x, top - 1.4, 2.3]); m.springs.push([x, top + 0.6]); }
     if (seed % 2) { caves(to(116, 120), -37, to(19, 22), to(14, 19), 3, -1); for (const x of [10, 24]) pillar(x + to(-3, 3), to(-34, -22), to(2, 3)); } else { caves(to(13, 16), -37, to(18, 21), to(14, 18), 3, 1); for (const x of [108, 124]) pillar(x + to(-3, 3), to(-34, -22), to(2, 3)); }
-    shelf(to(50, 54), to(-32, -27)); shelf(to(74, 78), to(-32, -26));
+    shelf(to(50, 54), to(-32, -27)); shelf(to(74, 78), to(-32, -26)); extras();
   } else { // the deep ones have a roof of stone
     m.roof = true;
     if (kind === 'crystal') {
@@ -114,7 +128,7 @@ export let JELLIES = [];
 /** Holes where a moray eel lives: the place in the rock, and which way is out. */
 export let EELS = [];
 const EEL = { crystal: 4, wreck: 3, dark: 4, vents: 3, den: 3 };
-const JELLY = { reef: 5, kelp: 7, crystal: 5, dark: 8, wreck: 3 };
+const JELLY = { reef: 5, kelp: 7, crystal: 5, dark: 8, wreck: 3, open: 10 };
 /** Where pearls can lie. Three are hidden on every layer, never two close together. */
 export let PEARLS = [];
 
