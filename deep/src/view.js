@@ -17,6 +17,7 @@ const wob = (x, y) => Math.sin(x * 2.1 + y * 1.3) * Math.sin(y * 1.7 - x * 0.9);
 const FLAT = { vertexColors: true, flatShading: true };
 /** The sand behind the sea, where nobody can swim: it rises a little far away. */
 const backFloor = (x, z) => floorAt(x) - 0.3 + Math.max(0, -14 - z) * 0.1 + wob(x * 0.3, z * 0.3) * 1.2 * clamp((-14 - z) / 6, 0, 1);
+const STAR_G = (() => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(Array.from({ length: 10 }, (_, i) => new THREE.Vector2(Math.cos((i * Math.PI) / 5 + Math.PI / 2) * (i % 2 ? 0.11 : 0.26), Math.sin((i * Math.PI) / 5 + Math.PI / 2) * (i % 2 ? 0.11 : 0.26)))), { depth: 0.04, bevelEnabled: false }); g.center(); return g; })();
 const STAR = new THREE.Shape(Array.from({ length: 10 }, (_, i) => new THREE.Vector2(Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1), Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1))));
 const FOG = 36; // how far back you see things, before they are only water
 const DARK = C('#101a3f'), NIGHT = C('#01030c'), CORALS = ['#ff7fa8', '#ff9d5c', '#ffd35c', '#c58bff', '#ff6a6a'];
@@ -38,7 +39,7 @@ export class SeaView {
     this.cam = new THREE.PerspectiveCamera(40, 1, 1, 160); this.at = { x: SEA.sub.x + 9, y: SEA.sub.y };
     this.sky = new THREE.HemisphereLight('#e6fbff', '#4a5fb0', 2.6); this.sun = new THREE.DirectionalLight('#fff3d6', 1.7); this.sun.position.set(-5, 12, 9);
     this.lamp = new THREE.PointLight('#fff0c4', 0, 17, 1.2); this.scene.add(this.sky, this.sun, this.lamp);
-    this.mat = new THREE.MeshLambertMaterial(FLAT); this.hidden = 1; this.divers = new Map(); this.drones = []; this.light = this.lit = 1;
+    this.mat = new THREE.MeshLambertMaterial(FLAT); this.starM = new THREE.MeshBasicMaterial({ color: '#ffe25c', fog: false }); this.hidden = 1; this.divers = new Map(); this.drones = []; this.light = this.lit = 1;
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
@@ -254,12 +255,14 @@ export class SeaView {
     const arm = paint([[new THREE.CapsuleGeometry(0.09, 0.3, 1, 5).rotateZ(1.9).translate(0.12, -0.08, 0), suit], [gem(0.11, 0).translate(0.32, -0.16, 0), skin]]);
     o.arm = [-1, 1].map((s) => { const a = new THREE.Mesh(arm, this.mat); a.position.set(0.08, -0.08, s * 0.3); body.add(a); return a; });
     o.leg = [-1, 1].map((s) => { const l = new THREE.Mesh(leg, this.mat); l.position.set(-0.5, -0.02, s * 0.14); body.add(l); return l; });
-    this.scene.add(man); return o;
+    o.stars = new THREE.Group(); for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(STAR_G, this.starM); m.position.set(Math.cos((i * Math.PI * 2) / 3) * 0.62, 0, Math.sin((i * Math.PI * 2) / 3) * 0.62); o.stars.add(m); } o.stars.visible = false; // spinning round your head when you are dizzy
+    this.scene.add(man, o.stars); return o;
   }
   /** `s`: x, y, vx, vy, a, effort, charge, asleep, held. Points where it swims, rolls over so its tank stays on top, and shows us its face. */
   pose(o, s, dt, t) {
     const speed = Math.hypot(s.vx, s.vy), still = s.effort < 0.05 && speed < 1.2, left = Math.cos(s.a) < -0.05;
     o.fast = Math.max(0, o.fast - dt); o.eyes.visible = !s.asleep; o.lids.visible = !!s.asleep;
+    o.stars.visible = !!s.dizzy && !s.asleep; if (o.stars.visible) { o.stars.position.set(s.x + Math.cos(s.a) * 0.3, s.y + 0.95 + Math.sin(t * 3) * 0.06, 0.4); o.stars.rotation.set(0.35, t * 3.2, 0); o.stars.children.forEach((m, i) => { m.rotation.set(0, -t * 3.2, t * 5 + i); }); }
     const towed = s.tow !== undefined; // held by the octopus: upright, wriggling, with an arm of it around you. Carried by a friend (`hug`: that is the friend): on your back, in their arms
     const want = s.held ? Math.PI / 2 + Math.sin(t * 8) * 0.2 : towed ? s.tow + Math.sin(t * 1.6) * 0.1 : s.asleep ? (left ? Math.PI + 0.55 : -0.55) + Math.sin(t * 0.9) * 0.12 : still ? (left ? Math.PI - 0.12 : 0.12) : s.a;
     o.face = turn(o.face, want, 1 - Math.exp(-(still || s.asleep ? 2.5 : 11) * dt));

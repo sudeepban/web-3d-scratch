@@ -112,7 +112,7 @@ export class Dive {
     for (const p of all) {
       const dock = hull(p.x, p.y) < R.DOCK, spring = BUBBLERS.some((b, i) => this.gear.alive(i) && Math.abs(p.x - b.x) < b.r && p.y - b.y < b.h), hot = this.gear.hot(p);
       if (p.st === 'sub' || p.st === 'in') { // in here you need little air, and it comes from the submarine
-        const had = p.air, need = (dt / this.tank) * R.INSIDE; if (this.sub > 0) this.use(need); else p.air -= need; if (p.fill) this.refill(p, dt); if (p.air <= 0) { p.air = 0; if (had > 0) { p.tired = true; this.emit('faint', { id: p.id }); } } continue;
+        const had = p.air, need = (dt / this.tank) * R.INSIDE; p.air -= need; /* your own tank, also in here: take air when you need it */ if (p.fill) this.refill(p, dt); if (p.air <= 0) { p.air = 0; if (had > 0) { p.tired = true; this.emit('faint', { id: p.id }); } } continue;
       }
       if (p.st === 'swim') {
         p.air -= (dt / this.tank) * (p.grip ? 3 : 1);
