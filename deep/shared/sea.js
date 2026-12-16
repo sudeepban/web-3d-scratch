@@ -188,7 +188,9 @@ export const cliff = (x, y) => {
 /** True in a cave, its doorways included. */
 export const inCave = (x, y) => cliff(x, y) < 1.4 && nearest(x, y, M.cave) < -0.2;
 /** Room to the nearest stone (or hull): above 0 in the water, below 0 inside. */
-export const stone = (x, y) => Math.max(HOLE ? carve(x, y) : -99, Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
+export const stone = (x, y) => Math.max(HOLE ? carve(x, y) : -99, plain(x, y));
+/** The same, as if the hole had never been dug: to draw the rock in front of the shaft. */
+export const plain = (x, y) => (Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
   + M.rough * (0.16 * Math.sin(x * 1.3 + y * 0.8) + 0.12 * Math.sin(y * 1.9 - x * 0.6)));
 /** The same, with the masts of the wrecks. */
 export const room = (x, y) => (M.masts?.length ? Math.min(stone(x, y), nearest(x, y, M.masts)) : stone(x, y));
