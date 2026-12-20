@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, HOLE, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, plain, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, HOLE, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, dug, plain, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 import { gem, paint } from './shapes.js';
 import { Cabin } from './cabin.js';
@@ -107,7 +107,7 @@ export class SeaView {
     };
     const BACK = 6, back = (v) => -Math.min(BACK, Math.sqrt(Math.max(0, -v[2])) * 2.6); // the back of the rock: round at its edge, flat further in, like a pillow
     const fan = (poly, each) => { for (let k = 1; k + 1 < poly.length; k++) [poly[0], poly[k], poly[k + 1]].forEach(each); };
-    const at = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = x0 + i * st + shake(i + j * 311), y = y0 + j * st + shake(i * 7.3 + j * 91 + 5); at.push([x, y, solid(x, y), cliff(x, y), plain(x, y)]); }
+    const at = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = x0 + i * st + shake(i + j * 311), y = y0 + j * st + shake(i * 7.3 + j * 91 + 5); at.push([x, y, dug(x, y), cliff(x, y), plain(x, y)]); } // the stones by the hole are drawn in hole()
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = j * (nx + 1) + i, q = [at[a], at[a + 1], at[a + nx + 2], at[a + nx + 1]];
       const [poly] = clip(q, (v) => v[2]);
@@ -209,7 +209,9 @@ export class SeaView {
     }
     const bits = []; // corals on the sand
     some(look.coral).forEach((x, i) => {
-      const z = -1 - (i * 3 % 4) * 1.1, y = floorAt(x) - 0.2, color = map.kind === 'reef' ? CORALS[i % 5] : i % 3 ? look.moss : look.glow;
+      const z = -1 - (i * 3 % 4) * 1.1, sink = -((z / 2.6) ** 2); if (solid(x, floorAt(x) + 1.2) < 0.3) return; // not inside a rock on the sand
+      let lo = floorAt(x) - 5, hi = floorAt(x) + 1.2; for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (solid(x, m) > sink) hi = m; else lo = m; } // the top of the sand at this depth: further back the rock is round and lower
+      const y = lo - 0.2, color = map.kind === 'reef' ? CORALS[i % 5] : i % 3 ? look.moss : look.glow;
       for (let j = 0; j < 4; j++) bits.push([i % 3 ? new THREE.CylinderGeometry(0.1, 0.17, 0.9 + (j * 5 % 3) * 0.3, 5).rotateZ((j - 1.5) * 0.45).translate(x + (j - 1.5) * 0.34, y + 0.4, z) : gem(0.34 + j * 0.07, 0).translate(x + (j - 1.5) * 0.4, y + 0.1, z + (j % 2) * 0.4), color]);
     });
     this.growth(bits);

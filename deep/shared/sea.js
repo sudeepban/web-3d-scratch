@@ -122,6 +122,7 @@ function make(kind, seed) {
   }
   if (kind === 'crystal') m.springs.push([to(62, 66)]); else if (kind !== 'vents') for (const x of [to(48, 54), to(74, 80)]) m.springs.push([x]);
   for (let x = 6; x < SEA.w - 4; x += 7) m.pearls.push([x + to(-2, 2), null]); // and anywhere on the sea floor
+  for (let x = 12; x < SEA.w - 8; x += 15) m.pearls.push([x + to(-3, 3), to(-38, -14), true]); // and some floating in open water
   return m;
 }
 
@@ -188,7 +189,11 @@ export const cliff = (x, y) => {
 /** True in a cave, its doorways included. */
 export const inCave = (x, y) => cliff(x, y) < 1.4 && nearest(x, y, M.cave) < -0.2;
 /** Room to the nearest stone (or hull): above 0 in the water, below 0 inside. */
-export const stone = (x, y) => Math.max(HOLE ? carve(x, y) : -99, plain(x, y));
+export const stone = (x, y) => Math.min(dug(x, y), nearest(x, y, RIM));
+/** The same without the stones round the hole. */
+export const dug = (x, y) => Math.max(HOLE ? carve(x, y) : -99, plain(x, y));
+/** The stones on each side of the hole: you bump into them. */
+let RIM = [];
 /** The same, as if the hole had never been dug: to draw the rock in front of the shaft. */
 export const plain = (x, y) => (Math.min(x - 1, SEA.w - 1 - x, (y - floorAt(x)) * 0.92, (roofAt(x) - y) * 0.92, nearest(x, y, M.rocks), Math.max(cliff(x, y), -nearest(x, y, M.cave)))
   + M.rough * (0.16 * Math.sin(x * 1.3 + y * 0.8) + 0.12 * Math.sin(y * 1.9 - x * 0.6)));
@@ -202,15 +207,16 @@ export const space = (x, y) => Math.min(room(x, y), hull(x, y));
 
 /** Make the sea another one. Everything above follows. */
 export function setSea(kind, seed = 0) {
-  M = make(kind, seed); map = { kind, seed, roof: M.roof }; HOLE = null; HOLE = seed && kind !== 'den' ? findHole(seed) : null;
+  M = make(kind, seed); map = { kind, seed, roof: M.roof }; HOLE = null; RIM = []; HOLE = seed && kind !== 'den' ? findHole(seed) : null; if (HOLE) RIM = [-1, 1].map((k) => [HOLE.x + k * 6.3, HOLE.y + 0.3, HOLE.x + k * 7.5, HOLE.y + 0.3, 0.9]);
   if (HOLE) M.springs = M.springs.map(([x, y]) => (Math.abs(x - HOLE.x) < 9 ? [HOLE.x + (x < HOLE.x ? -9.5 : 9.5), y] : [x, y])); // no spring in the hole
-  BUBBLERS = M.springs.map(([x, y]) => ({ x, y: y ?? floorAt(x), h: 8, r: 1.5 }));
-  PEARLS = M.pearls.map(([x, y]) => { if (y === null) { y = -44; while (y < -14 && space(x, y) < 1) y += 0.5; while (space(x, y - 0.2) > 1) y -= 0.2; } return [x, y]; });
+  BUBBLERS = M.springs.map(([x, y]) => ({ x, y: y ?? floorAt(x), h: 12, r: 2.2 })); // as wide and high as its bubbles go
+  const free = ([x, y]) => { for (let i = 0; i < 16 && space(x, y) < 1.8; i++) { const e = 0.1, gx = space(x + e, y) - space(x - e, y), gy = space(x, y + e) - space(x, y - e), g = Math.hypot(gx, gy) || 1; x += (gx / g) * 0.15; y += (gy / g) * 0.15; } return [x, y]; }; // a little away from the walls, floating
+  PEARLS = M.pearls.filter(([x, y, float]) => !float || space(x, y) > 3).map(([x, y]) => { if (y === null) { y = -44; while (y < -14 && space(x, y) < 1) y += 0.5; while (space(x, y - 0.2) > 1) y -= 0.2; } return free([x, y]); });
   GLOWS = M.glows;
   JELLIES = []; const n = JELLY[kind] && seed ? JELLY[kind] : 0;
   for (let i = 0, k = seed % 9973; i < 400 && JELLIES.length < n; i++) { // in open water, and not at the door of the submarine
-    k = (k * 7919 + 31) % 99991; const x = 6 + ((k % 1000) / 1000) * (SEA.w - 12), y = -5 - (((k >> 3) % 400) / 400) * 38;
-    if (hull(x, y) > 12 && room(x, y) > 3.2 && JELLIES.every((o) => Math.hypot(o.x - x, o.y - y) > 8)) JELLIES.push({ x, y, up: Math.min(3, room(x, y) - 1.4), t: i });
+    k = (k * 7919 + 31) % 99991; const x = 6 + ((k % 1000) / 1000) * (SEA.w - 12), y = -5 - (((k >> 3) % 400) / 400) * 38; // out in the open where you can see them: not in a cave, or in the way the hole cuts through stone
+    if (hull(x, y) > 12 && room(x, y) > 3.2 && plain(x, y) > 3.2 && !inCave(x, y) && currentAt(x, y)[1] < 1 && JELLIES.every((o) => Math.hypot(o.x - x, o.y - y) > 8)) JELLIES.push({ x, y, up: Math.min(3, room(x, y) - 1.4), t: i });
   }
   EELS = []; const m = EEL[kind] && seed ? EEL[kind] : 0;
   for (let i = 0, k = (seed % 7919) + 3; i < 1500 && EELS.length < m; i++) { // in the side of a cave: from somewhere in the water straight on to the rock
