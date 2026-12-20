@@ -335,3 +335,13 @@ test('The Deep: every layer has a hole to the next one, the submarine fits throu
   }
   goodSea('den', rnd); assert.equal(HOLE, null);
 });
+
+test('The Deep: out of air inside, you pop bubbles until somebody brings air; after a dive the lobby is one tap away', () => {
+  const [d, a, b] = team(2); at(a, 84, -14); d.hatch(b); b.st = 'in'; d.sub = 0; b.air = 0.01; run(d, 1, () => { a.air = 1; d.sub = 0; });
+  assert.equal(b.faint, true); assert.equal(d.full().phase, 'dive'); assert.equal(d.snap().d.find((o) => o.i === b.id).ft, 1);
+  d.hear(b, { n: b.n, x: 1, vx: 3, c: 0.4 }); assert.equal(b.cover, 0.4, 'the bubble game counts');
+  a.st = 'in'; d.gear.store = { m: 9, k: 9, l: 9, c: 9, j: 9 }; d.gear.buy(a, 'air'); run(d, 2, () => { a.air = 1; });
+  assert.equal(b.faint, false); const woke = d.ev.find((e) => e.k === 'awake' && e.id === b.id); assert.equal(woke?.by, a.id); assert.ok(b.air > 0.2);
+  d.sub = 0; b.air = 0.01; b.cover = 0; run(d, 1, () => { a.air = 1; d.sub = 0; }); assert.equal(b.faint, true); d.hear(b, { n: b.n, c: 1 }); run(d, 0.1, () => { a.air = 1; }); assert.equal(d.phase, 'whale', 'the bubbles won');
+  d.lobby(); assert.equal(d.phase, 'whale', 'not before the end'); d.go('over'); d.lobby(); assert.equal(d.phase, 'free'); assert.ok([a, b].every((p) => p.st === 'swim' && p.air === 1 && !p.faint)); assert.equal(map.seed, 0);
+});

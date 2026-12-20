@@ -41,7 +41,7 @@ export class Gear {
     if (!enough(cost, this.store) || !ok || this.d.phase !== 'dive') return;
     for (const m in cost) this.store[m] -= cost[m]; this.up[k] = (this.up[k] || 0) + 1;
     if (k === 'bell') { if (this.up.big) this.up.bell = 2; if (this.up.bell === 2) this.up.big = 1; this.bell ||= { ...nook(), fill: 0, full: false }; this.bell.uses = USES; }
-    if (k === 'air') this.d.sub += G.TANK; if (k === 'horn') this.horn++; if (k === 'med') this.med++;
+    if (k === 'air') { this.d.sub += G.TANK; this.d.poured = p.id; /* who brought air: whoever passed out inside wakes up */ } if (k === 'horn') this.horn++; if (k === 'med') this.med++;
     this.d.emit('built', { id: p.id, what: k, n: this.up[k] }); if (k === 'med' && p.tired) this.cure(p);
   }
   /** Take the medicine: you are not dizzy any more. */
@@ -83,7 +83,7 @@ export class Gear {
     if (!b.full || hull(b.x, b.y) >= 2.2) return;
     const had = d.sub, most = this.room(Math.max(1, all.length)) + 2; // no room? Then it keeps its air for later
     if (most - had < 0.5) { if (b.by && !b.told) { b.told = true; d.emit('no-room', { id: b.by }); } return; }
-    d.sub = Math.min(had + G.AIR[(this.up.bell || 1) - 1], most); b.full = b.told = false; b.fill = 0; b.uses--; d.emit('poured', { id: b.by, n: Math.round((d.sub - had) * 10) / 10, left: b.uses });
+    d.sub = Math.min(had + G.AIR[(this.up.bell || 1) - 1], most); b.full = b.told = false; b.fill = 0; b.uses--; d.poured = b.by; d.emit('poured', { id: b.by, n: Math.round((d.sub - had) * 10) / 10, left: b.uses });
     if (!b.uses) { this.bell = null; this.up.bell = 0; }
   }
   snap() {

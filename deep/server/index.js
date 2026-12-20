@@ -59,6 +59,7 @@ function onMessage(c, m) {
     case 'horn': if (p) dive.gear.toot(p); break;
     case 'mark': if (p) dive.mark(p, m); break;
     case 'start': if (p) dive.start(); break;
+    case 'lobby': if (p) dive.lobby(); break;
     case 'note':
       if (Date.now() - (c.noted || 0) > 2000 && writeNote(p?.name || 'Watcher', `layer ${dive.layer}, ${dive.phase}`, m.text)) { c.noted = Date.now(); const s = notes(); for (const o of clients) send(o, s); }
       break;

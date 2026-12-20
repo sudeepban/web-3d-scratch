@@ -75,13 +75,13 @@ function onEvent(e) {
   if (e.k === 'steal' && Math.hypot(e.x - me.x, e.y - me.y) < 16) { tone(500, 900, 0.08, 'triangle', 0.16); if (!met.has('crab')) { met.add('crab'); toast(`🦀 A crab steals your ${MATS[e.m].name}! WHOOSH into it!`, 'bad'); } }
   if (e.k === 'crab') { for (let i = 0; i < 4; i++) tone(700 - i * 110, 420 - i * 60, 0.09, 'square', 0.13, i * 0.07); if (e.n) toast(mine ? '🦀 Bonk! The crab drops everything' : `🦀 ${n} got your things back from the crab!`, 'good'); else if (mine) toast('🦀 Bonk!', 'good'); }
   if (e.k === 'asleep') { sfx.asleep(); if (mine) buzz([200, 80, 200]); else { toast(`${n} passed out! Hurry!`, 'bad'); buzz(150); } }
-  if (e.k === 'awake') { sfx.saved(); toast(mine ? (e.by ? `${who(e.by)} woke you up! You are dizzy: go to the submarine.` : 'Phew! The bubbles woke you up.') : e.by === G.id ? `You saved ${n}!` : e.by ? `${who(e.by)} saved ${n}!` : `${n} is awake again!`, 'good'); }
+  if (e.k === 'awake') { sfx.saved(); toast(mine ? (e.in ? (e.by && e.by !== G.id ? `${who(e.by)} brought air! You are awake again.` : 'Air! You are awake again.') : e.by ? `${who(e.by)} woke you up! You are dizzy: go to the submarine.` : 'Phew! The bubbles woke you up.') : e.by === G.id ? `You saved ${n}!` : e.by ? `${who(e.by)} saved ${n}!` : `${n} is awake again!`, 'good'); }
   if (e.k === 'captain') { sfx.mark(); if (mine) banner('You steer the buoy!', 'Light the way for your friends. Tap SHOW to point at something.', 3.4); else toast(`Captain ${n} steers the buoy`); }
   if (e.k === 'aboard') { sfx.home(); if (mine) banner('You are safe inside!', 'You are dizzy: in the water you only last 30 seconds. Medicine helps!', 5); else toast(e.by === G.id ? `You brought ${n} home!` : `${n} is safe on board`, 'good'); }
   if (e.k === 'in' || e.k === 'go') { hiss(0.5, e.k === 'in' ? 900 : 300, e.k === 'in' ? 250 : 1100, mine ? 0.9 : 0.25); tone(150, 95, 0.16, 'square', mine ? 0.14 : 0.04, 0.12); }
   if (e.k === 'dizzy' && mine) { buzz([80, 60, 80]); sfx.alarm(); toast('You feel dizzy! Go inside, or take medicine.', 'bad'); }
   if (e.k === 'cured') { sfx.saved(); toast(mine ? '💊 You feel fine again!' : `💊 ${n} feels fine again!`, 'good'); }
-  if (e.k === 'faint' && mine) banner('No air left in here', 'You have to wait for your friends', 3);
+  if (e.k === 'faint') { if (mine) banner('No air left in here!', 'Pop the bubbles! A friend can bring air to the submarine', 3); else { toast(`${n} passed out in the submarine! Bring air!`, 'bad'); buzz(150); } }
   if (e.k === 'snap') { tone(900, 140, 0.09, 'square', 0.22); tone(1500, 300, 0.07, 'square', 0.14, 0.04); hiss(0.14, 3000, 600, 0.9); const o = others.get(e.id); if (o) view.snap(o.sx, o.sy); if (mine) { banner('🪢 SNAP!', 'The rope broke. You can build a new one', 2.6); buzz([30, 40, 90]); } else toast('🪢 SNAP! The rescue rope broke', 'bad'); }
   if (e.k === 'grab' && e.rope) { hiss(0.25, 700, 2600, 0.8); tone(240, 620, 0.2, 'triangle', 0.16); }
   if (e.k === 'grab') toast(mine ? `${e.rope ? 'Caught! ' : ''}You are carrying ${who(e.to)}. Swim to the submarine!` : e.to === G.id ? `${n} is carrying you. Keep tapping!` : `${n} is carrying ${who(e.to)}`);
@@ -119,7 +119,7 @@ function onMessage(m) {
     const d = others.get(G.id);
     if (d && d.n !== turnNo) { // the server moved us: a new dive, asleep, awake again or on board
       const was = st, a = me.a; turnNo = d.n; st = d.s; if (!(was === 'swim' && st === 'out')) { me = diver(d.x, d.y); me.a = a; }
-      giving = 0; awake = st === 'out' ? new Awake() : null; $('awake').querySelectorAll('i').forEach((b) => b.remove()); controls.release();
+      giving = 0; awake = st === 'out' || d.ft ? new Awake() : null; $('awake').querySelector('span').textContent = d.ft ? 'Tap the bubbles until a friend brings air to the submarine' : 'Tap the bubbles'; $('awake').querySelectorAll('i').forEach((b) => b.remove()); controls.release();
     }
   }
 }
@@ -146,6 +146,7 @@ async function goFull() { if (!document.fullscreenEnabled || isFull()) return; t
 $('fs').hidden = !document.fullscreenEnabled; $('fs').onclick = () => (isFull() ? document.exitFullscreen() : goFull());
 document.addEventListener('fullscreenchange', () => $('fs').setAttribute('aria-label', isFull() ? 'Leave full screen' : 'Full screen'));
 $('start').onclick = $('again').onclick = () => { if (touch) goFull(); net.send({ t: 'start' }); };
+$('toLobby').onclick = () => net.send({ t: 'lobby' }); // back to swimming about, to wait for friends or change your looks
 // "We are in a game": a new version of the game waits until this is not ticked any more
 const holds = [...document.querySelectorAll('.hold input')]; 
 for (const b of holds) b.onchange = () => net.send({ t: 'hold', on: b.checked });
@@ -243,7 +244,7 @@ function frame(now) {
   // then she carries the submarine up through every layer we came down (`rise`: from 0 to 1), and after that into the sun
   const rt = riseTime(s?.l || 1), rise = rt && after >= 5 && after < 5 + rt ? (after - 5) / rt : -1, whale = rise >= 0 ? 5 : after >= 5 + rt ? after - rt : after, deepest = s?.l || 1, passing = rise >= 0 ? deepest - rise * (deepest - 1) : 0;
   if (rise >= 0 && Math.ceil(passing - 0.05) !== G.passed) { G.passed = Math.ceil(passing - 0.05); const k = G.full?.trail?.[G.passed - 1]; if (G.passed < deepest) banner(`Layer ${G.passed}`, KINDS[k]?.name || '', 0.9, true); } else if (rise < 0) G.passed = 0;
-  const free = playing && ends < 0 && phase !== 'down', grip = !!mine?.k, swimming = free && st === 'swim' && !grip, diving = phase === 'dive'; controls.setEnabled(free && st !== 'out');
+  const fainted = !!mine?.ft, free = playing && ends < 0 && phase !== 'down', grip = !!mine?.k, swimming = free && st === 'swim' && !grip, diving = phase === 'dive'; controls.setEnabled(free && st !== 'out' && !fainted);
   if (ends >= 0) awake = null; else told2 = 0;
 
   // the button: hold and let go to whoosh; the Captain taps it to show a place
@@ -298,7 +299,8 @@ function frame(now) {
   const pearls = (s?.p || []).map((o) => { const c = o[3] === 1 && list.find((d) => others.get(d.id)?.p === o[0]); return c ? [o[0], c.x, c.y, 1] : o; });
   // the way up: in the dark moment before the whale lifts us, the deep changes into the sunny sea
   if (whale >= 5) showSea('reef', 0);
-  const sink = phase === 'down' ? Math.min(1, (s.pt + age) / DOWN) : 0, l = s?.l || 1; view.light = rise >= 0 ? lightAt(Math.floor(passing)) + (lightAt(Math.ceil(passing)) - lightAt(Math.floor(passing))) * (passing % 1) : whale >= 5 || phase === 'free' ? 1 : lightAt(l) + (lightAt(l + 1) - lightAt(l)) * sink; document.body.classList.toggle('down', phase === 'down'); $('fade').style.opacity = rise >= 0 ? Math.max(0, 1 - Math.min(rise, 1 - rise) * rt / 0.5) : phase === 'down' ? Math.min(1, Math.max(0, (s.pt + age - DOWN + 0.55) / 0.45)) : diving && s.pt < 0.6 && l > 1 ? 1 - s.pt / 0.6 : plan.end && Math.abs(ends - plan.end) < 0.9 ? Math.min(1, (0.9 - Math.abs(ends - plan.end)) / 0.55) : whale < 0 || whale > 6.4 || s?.l === 1 ? 0 : Math.min(1, Math.max(0, whale < 5.1 ? (whale - 4.2) / 0.6 : (6.2 - whale) / 1));
+  if (phase === 'down') { const est = s.pt + age; G.downT = G.downT == null ? est : Math.max(G.downT, G.downT + dt + (est - G.downT - dt) * Math.min(1, dt * 1.5)); } else G.downT = null; // its own steady clock: news from the server comes unevenly
+  const sink = phase === 'down' ? Math.min(1, G.downT / DOWN) : 0, l = s?.l || 1; view.light = rise >= 0 ? lightAt(Math.floor(passing)) + (lightAt(Math.ceil(passing)) - lightAt(Math.floor(passing))) * (passing % 1) : whale >= 5 || phase === 'free' ? 1 : lightAt(l) + (lightAt(l + 1) - lightAt(l)) * sink; document.body.classList.toggle('down', phase === 'down'); $('fade').style.opacity = rise >= 0 ? Math.max(0, 1 - Math.min(rise, 1 - rise) * rt / 0.5) : phase === 'down' ? Math.min(1, Math.max(0, (s.pt + age - DOWN + 0.55) / 0.45)) : diving && s.pt < 0.6 && l > 1 ? 1 - s.pt / 0.6 : plan.end && Math.abs(ends - plan.end) < 0.9 ? Math.min(1, (0.9 - Math.abs(ends - plan.end)) / 0.55) : whale < 0 || whale > 6.4 || s?.l === 1 ? 0 : Math.min(1, Math.max(0, whale < 5.1 ? (whale - 4.2) / 0.6 : (6.2 - whale) / 1));
   const y0 = s?.y, baby = y0 ? (G.baby ||= { x: y0[0], y: y0[1] }) : (G.baby = null), leader = y0 && list.find((d) => d.id === y0[4]);
   if (baby) { const q = 1 - Math.exp(-10 * dt); baby.x += (y0[0] + y0[2] * age - baby.x) * q; baby.y += (y0[1] + y0[3] * age - baby.y) * q; baby.vx = y0[2]; baby.vy = y0[3]; }
   if (diving && baby && now > songAt) { songAt = now + 5200; sing(leader ? 0.12 : Math.max(0.08, 1 - Math.hypot(baby.x - x, baby.y - y) / 75)); }
@@ -343,7 +345,7 @@ function frame(now) {
   $('awake').hidden = !(awake && free); if (awake && free) { awake.step(dt); drawAwake(); }
 
   // numbers
-  const cl = document.body.classList; cl.toggle('out', st === 'out' && free); cl.toggle('captain', st === 'sub'); cl.toggle('inside', st === 'in' && free); cl.toggle('carrying', !!mine?.h);
+  const cl = document.body.classList; cl.toggle('out', (st === 'out' || fainted) && free); cl.toggle('captain', st === 'sub'); cl.toggle('inside', st === 'in' && free); cl.toggle('carrying', !!mine?.h);
   $('hud').hidden = !(playing || TV) || ends >= 0; $('dash').style.setProperty('--p', st === 'sub' ? Math.min(1, Math.max(0, 1 - (showAt - now) / 5200)).toFixed(3) : charge.toFixed(3)); $('dash').firstElementChild.textContent = grip ? 'WRIGGLE' : st === 'sub' ? 'SHOW' : 'WHOOSH'; cl.toggle('grip', grip);
   if (s) {
     const dive = diving || phase === 'down', n = Math.max(1, G.full?.divers.filter((d) => d.online).length || 1), home = s.p.filter((o) => o[3] === 2).length;
@@ -353,9 +355,9 @@ function frame(now) {
     while ($('pearls').children.length < s.p.length) $('pearls').append(el('i')); const sorted = [...s.p].sort((a, b) => b[3] - a[3]); [...$('pearls').children].forEach((e, i) => { e.className = ['', 'held', 'on'][sorted[i]?.[3] ?? 0]; });
     const goal = phase === 'free' ? (TV ? 'Waiting for divers' : 'Try out swimming. Start when everybody is here!') : !diving || st === 'out' ? '' : grip ? 'Tap WRIGGLE! Your air goes fast' : oc?.[4] === 2 ? `The octopus has ${who(oc[5])}! WHOOSH into it!` : s.y ? (s.y[4] === G.id ? 'Bring the baby whale to the submarine!' : s.y[4] ? `${who(s.y[4])} has the baby whale. Back to the submarine!` : 'Follow the song to the baby whale') : mineBell ? (bell.fill >= 1 ? 'Bring the air to the submarine!' : s.f.includes(2) ? 'Hold the bell in the bubbles of the volcano' : 'Wait until a volcano erupts') : s.go ? st === 'in' || st === 'sub' ? `Going down! Waiting for ${[...others.values()].filter((o) => o.s !== 'in' && o.s !== 'sub').map((o) => who(o.i)).join(' and ')}` : 'We go deeper! Everybody INTO the submarine!' : s.vo ? '' : tap && mine.o < 0.45 && !filling ? 'Press TAKE AIR to fill your tank' : st === 'sub' ? 'You are the Captain: look for pearls and friends' : st === 'in' ? (mine?.t ? 'You are dizzy: medicine helps! Or steer the buoy' : home || s.y ? '' : 'Ready? Press Go out!') : all && (st === 'swim' || TV) && !mine?.t ? 'Look for more, or press Go deeper at the submarine' : mine?.p ? 'Bring the pearl to the submarine' : mine?.t ? `Dizzy! ${mine.t} seconds left. Go inside!` : s.sub <= 0 ? 'Last chance! Find the pearls before your air is gone' : '';
     if ($('goal').textContent !== goal) $('goal').textContent = goal;
-    const low = grip ? 0.75 : swimming && diving ? Math.max(0, 1 - mine.o / 0.28) : 0; $('edge').style.opacity = st === 'out' && free ? 0.55 : low * 0.95; $('edge').classList.toggle('beat', low > 0);
+    const low = grip ? 0.75 : swimming && diving ? Math.max(0, 1 - mine.o / 0.28) : 0; $('edge').style.opacity = (st === 'out' || fainted) && free ? 0.55 : low * 0.95; $('edge').classList.toggle('beat', low > 0);
     if (low > 0 && now > beat) { beat = now + 1050 - 400 * low; sfx.heart(); }
-    $('start').hidden = document.querySelector('.lobby').hidden = !(phase === 'free' && playing); $('over').hidden = !(phase === 'over' && (playing || TV)); $('again').hidden = !playing;
+    $('start').hidden = document.querySelector('.lobby').hidden = !(phase === 'free' && playing); $('over').hidden = !(phase === 'over' && (playing || TV)); $('again').hidden = $('toLobby').hidden = !playing;
     if (phase === 'over' && !told && G.full) { told = true; $('end').textContent = G.full.won ? 'You did it! The baby whale is home' : 'The mama whale saved you all'; $('why').textContent = G.full.won ? 'You swam through all ten layers and brought it back to its mama.' : G.full.why ? `${G.full.why === G.id ? 'You' : who(G.full.why)} couldn't stay awake any longer.` : 'Nobody was left awake.'; $('stats').textContent = `${G.full.won ? 'What a dive!' : `You reached layer ${G.full.layer} of ${LAYERS}`}${G.full.saves ? ` ${G.full.won ? 'You' : 'and'} saved a friend ${G.full.saves === 1 ? 'once' : `${G.full.saves} times`}.` : G.full.won ? '' : '.'}`; } if (phase !== 'over') told = false;
     const calm = phase === 'free' || phase === 'over'; if (!calm) editing = false; $('lookBtn').hidden = !(playing && calm); $('join').hidden = (playing && !editing) || TV; if (editing) $('over').hidden = true; $('qr').hidden = !(phase === 'free' && (TV || (playing && innerWidth > 1000)));
 
@@ -376,7 +378,7 @@ function frame(now) {
   // tell the server about our own diver, 20 times a second
   if (free && now - sent > 48) {
     sent = now; const r = (v) => Math.round(v * 100) / 100;
-    net.send(st === 'out' ? { t: 'i', n: turnNo, c: awake ? (awake.cover >= 1 ? 1 : Math.min(0.99, r(awake.cover))) : 0 } : { t: 'i', n: turnNo, ...(filling && { f: 1 }), x: r(me.x), y: r(me.y), vx: r(me.vx), vy: r(me.vy), a: r(me.a), g: giving, h: r(charge), w: sinceWhoosh ? 1 : 0 }); sinceWhoosh = false;
+    net.send(st === 'out' || fainted ? { t: 'i', n: turnNo, c: awake ? (awake.cover >= 1 ? 1 : Math.min(0.99, r(awake.cover))) : 0 } : { t: 'i', n: turnNo, ...(filling && { f: 1 }), x: r(me.x), y: r(me.y), vx: r(me.vx), vy: r(me.vy), a: r(me.a), g: giving, h: r(charge), w: sinceWhoosh ? 1 : 0 }); sinceWhoosh = false;
   }
   requestAnimationFrame(frame);
 }

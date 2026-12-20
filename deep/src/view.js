@@ -3,7 +3,7 @@
 // The style is low poly: big flat facets on everything, no smooth shading and few corners.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SEA, HOLE, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, dug, plain, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
+import { SEA, HOLE, GLOWS, BUBBLERS, JELLIES, EELS, jellyAt, map, room, stone as solid, dug, plain, currentAt, ships, deckAt, space, cliff, hull, floorAt, roofAt, inCave } from '../shared/sea.js';
 import { COLORS } from '../../src/palette.js';
 import { gem, paint } from './shapes.js';
 import { Cabin } from './cabin.js';
@@ -44,7 +44,7 @@ export class SeaView {
     this.sway = { value: 0 }; this.glowM = new THREE.MeshLambertMaterial({ flatShading: true });
     this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffffff', 0, 13, 1.5); l.userData.k = -1; this.scene.add(l); return l; }); // always at the crystals nearest to the picture
     this.pals = [0, 1].map(() => { const l = new THREE.PointLight('#fff0c4', 0, 15, 1.2); this.scene.add(l); return l; }); // the lamps of the friends next to us
-    this.water(); this.snowfall(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.thrusters(); this.pearls(); this.bubbles(); this.whale(); this.things(); this.monsters(); this.build();
+    this.water(); this.snowfall(); this.cabin = new Cabin(this); this.boat = this.cabin.boat; this.thrusters(); this.pearls(); this.bubbles(); this.streams(); this.whale(); this.things(); this.monsters(); this.build();
     addEventListener('resize', () => this.size()); this.size();
   }
   size() {
@@ -509,6 +509,19 @@ export class SeaView {
     all.forEach((f, i) => this.fishes.setColorAt(i, TMP.set(f.s[4]))); this.world.add(this.fishes);
   }
 
+  /** The current out of the hole: streaks of water, not bubbles, so nobody swims to it for air. */
+  streams() {
+    this.flows = Array.from({ length: 70 }, () => ({ life: 0 })); this.flowM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 1, 0.05).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ color: '#e6fbff', transparent: true, opacity: 0.45, depthWrite: false }), 70); this.flowM.frustumCulled = false; this.flowM.renderOrder = 6; this.scene.add(this.flowM);
+  }
+  flowing(on, dt) {
+    let free = on && HOLE ? dt * 22 : 0;
+    for (const o of this.flows) {
+      if (o.life <= 0) { if (free > Math.random()) { free--; Object.assign(o, { x: HOLE.x + (Math.random() - 0.5) * 10, y: HOLE.y - 2, z: (Math.random() - 0.5) * 3, life: 1.6 + Math.random(), len: 0.9 + Math.random() * 1.6, vx: 0, vy: 8 }); } continue; }
+      const [ax, ay] = currentAt(o.x, o.y); o.vx += (ax * 0.5 - o.vx) * Math.min(1, dt * 3); o.vy += (Math.max(3, ay * 0.55) - o.vy) * Math.min(1, dt * 3); o.x += o.vx * dt; o.y += o.vy * dt; o.life -= dt;
+    }
+    let n = 0; for (const o of this.flows) if (o.life > 0) this.flowM.setMatrixAt(n++, M4.compose(P.set(o.x, o.y, o.z), Q.setFromEuler(E.set(0, 0, -Math.atan2(o.vx, o.vy))), S.set(1, o.len * Math.min(1, o.life * 2, Math.hypot(o.vx, o.vy) / 6), 1)));
+    this.flowM.count = n; this.flowM.instanceMatrix.needsUpdate = true;
+  }
   bubbles() {
     this.air = Array.from({ length: 330 }, () => ({ life: 0 })); this.puff = 0;
     this.airs = new THREE.InstancedMesh(gem(1.1, 0), new THREE.MeshLambertMaterial({ color: '#e8fdff', emissive: '#5fa8c0', flatShading: true, transparent: true, opacity: 0.6, depthWrite: false }), 330); this.airs.frustumCulled = false; this.airs.renderOrder = 6; this.scene.add(this.airs);
@@ -565,7 +578,7 @@ export class SeaView {
     const home = (w.pearls || []).filter((o) => o?.[3] === 2).length;
     this.jets.forEach((j, i) => { const on = w.down || i < home; j.on = damp(j.on, on ? 1 : 0, 4, dt); j.m.color.set('#33414f').lerp(TMP.set('#8ff6ff'), j.on); j.g.children[1].scale.set(1 + j.on * (0.6 + Math.sin(t * 30 + i) * 0.2), 1, 1);
       if (on && wt < 0 && Math.random() < dt * (w.down ? 26 : 5)) { const p = j.g.getWorldPosition(P); this.blow(p.x - 0.9, p.y, w.down ? -4 : -1.5, -0.4, 0.06 + Math.random() * 0.1, 0.9); } });
-    if (HOLE && wt < 0 && !this.rising) for (let n = dt * 16; n > Math.random(); n--) this.blow(HOLE.x + (Math.random() - 0.5) * 10, HOLE.y - 1, (Math.random() - 0.5) * 2, 14, 0.1 + Math.random() * 0.22, 1.1, 12);
+    this.flowing(!!HOLE && wt < 0 && !this.rising, dt); // the current out of the hole
     const b = w.baby; this.baby.visible = !!b; this.babyL.intensity = b ? 22 + 6 * Math.sin(t * 2) : 0;
     if (b) {
       let { x, y } = b, a = Math.hypot(b.vx, b.vy) > 0.4 ? Math.atan2(b.vy, b.vx) : Math.cos(this.babyA) < 0 ? Math.PI : 0;
