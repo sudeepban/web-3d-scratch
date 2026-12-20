@@ -83,11 +83,11 @@ test('The Deep: air runs out, you drop your pearl, fall asleep and sink', () => 
   run(d, 20); assert.ok(space(a.x, a.y) > SWIM.R - 0.2, 'lies on the floor, not in it'); assert.equal(d.phase, 'dive', 'a friend is still awake');
 });
 
-test('The Deep: sharing air wakes a friend and costs your own; after that the submarine keeps them', () => {
-  const [d, a, b] = team(2); asleep(d, b); at(a, b.x + 1, b.y); a.air = 0.9; const had = a.air + b.air;
-  run(d, 2, () => { a.give = b.id; a.x = b.x + 1; a.y = b.y; });
-  assert.equal(b.st, 'swim'); assert.ok(b.tired); assert.ok(a.air < 0.68); assert.ok(a.air + b.air <= had + 1e-9, 'no air comes from nowhere');
-  b.give = 0; a.give = 0; at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); d.hatch(b); assert.equal(b.st, 'in'); d.helm(b); assert.equal(b.st, 'sub', 'the Captain'); d.hatch(a); assert.notEqual(a.st, 'in', 'too far away');
+test('The Deep: there is no giving air any more (note 76); the submarine and its Captain', () => {
+  const [d, a, b] = team(2); a.air = 0.9; b.air = 0.5; at(a, 40, -20); at(b, 41, -20);
+  d.hear(a, { n: a.n, x: 40, y: -20, vx: 0, vy: 0, a: 0, g: b.id }); run(d, 1, () => { at(a, 40, -20); at(b, 41, -20); });
+  assert.ok(b.air < 0.5, 'nobody pours air into you'); assert.ok(a.air > 0.85);
+  at(b, SEA.sub.x + 6, SEA.sub.y); run(d, 0.1); d.hatch(b); assert.equal(b.st, 'in'); d.helm(b); assert.equal(b.st, 'sub', 'the Captain'); d.hatch(a); assert.notEqual(a.st, 'in', 'too far away');
   d.hear(b, { n: b.n, x: 20, y: -20, vx: 0, vy: 0, a: 0 }); assert.equal(b.x, 20, 'can look around'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev[0].k, 'mark'); d.ev.length = 0; d.mark(b, { x: 20, y: -20 }); assert.equal(d.ev.length, 0, 'it needs a rest');
 });
 
@@ -241,7 +241,7 @@ test('The Deep: the order of the layers is a surprise, and every kind comes by',
 });
 
 test('The Deep: after passing out you are dizzy in the water, until you take medicine', () => {
-  const [d, a, b, c] = team(3), g = d.gear, safe = () => { a.air = b.air = c.air = 1; d.sub = 4; }; at(a, 84, -14); at(c, 80, -9); asleep(d, b); at(b, 85, -14); run(d, 3, () => { a.air = 1; a.give = b.id; c.air = 1; at(b, 85, -14); }); a.give = 0; assert.equal(b.st, 'swim'); assert.ok(b.tired);
+  const [d, a, b, c] = team(3), g = d.gear, safe = () => { a.air = b.air = c.air = 1; d.sub = 4; }; at(a, 84, -14); at(c, 80, -9); asleep(d, b); at(b, 85, -14); b.air = 0.3; /* a volcano's bubbles woke them */ run(d, 3, () => { a.air = 1; c.air = 1; at(b, 85, -14); }); assert.equal(b.st, 'swim'); assert.ok(b.tired);
   run(d, R.DIZZY - 4, () => { safe(); at(b, 85, -14); }); assert.equal(b.st, 'swim'); run(d, 4, () => { if (b.st === 'swim') safe(); a.air = c.air = 1; }); assert.equal(b.st, 'out', 'again');
   at(a, SEA.sub.x + 6, SEA.sub.y); at(b, SEA.sub.x + 5, SEA.sub.y); run(d, 0.1); assert.equal(b.st, 'in', 'carried home'); d.hear(b, { n: b.n, x: 0, vx: 1 }); assert.equal(b.x, SEA.sub.x + CABIN[0], 'only inside');
   b.air = 0.3; run(d, 2, () => { d.sub = 4; a.air = c.air = 1; }); assert.ok(b.air <= 0.3 && b.air > 0.25, 'nobody takes air by accident'); b.fill = true; run(d, 3, () => { d.sub = 4; a.air = c.air = 1; }); assert.ok(b.air > 0.95); d.hatch(b); assert.equal(b.st, 'swim'); assert.equal(Math.round(b.dizzy), R.DIZZY); assert.ok(space(b.x, b.y) > 0.6); run(d, 1, safe); d.hatch(b); assert.equal(b.st, 'in');

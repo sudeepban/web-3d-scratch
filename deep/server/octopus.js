@@ -60,7 +60,7 @@ export class Octopus {
           l.t += dt; if (!l.go) { v = 1; gx = this.x * 2 - p.x; gy = this.y * 2 - p.y; if (!l.to && l.t > O.LEAP.AIM - O.LEAP.LATE) { const n = far(p, this) || 1; l.to = [(p.x - this.x) / n, (p.y - this.y) / n]; } if (l.t > O.LEAP.AIM) { l.go = true; l.t = 0; } } else if (l.t > O.LEAP.TIME) { this.leap = null; this.wait = O.LEAP.WAIT; this.dazed = O.LEAP.DAZED; }
         } else if (this.dazed > 0) { this.dazed -= dt; v = 0.6; // it missed: your chance
         } else if ((this.wait -= dt) < 0 && !this.lost && far(p, this) < O.LEAP.NEAR) { this.leap = { t: 0, go: false }; this.d.emit('aim', { id: p.id }); }
-        if (far(p, this) < O.REACH && !(this.dazed > 0)) { this.d.letGo(p); this.d.drop(p); p.give = 0; p.grip = 1; p.n++; this.set('grip'); this.d.emit('grip', { id: p.id }); }
+        if (far(p, this) < O.REACH && !(this.dazed > 0)) { this.d.letGo(p); this.d.drop(p); p.grip = 1; p.n++; this.set('grip'); this.d.emit('grip', { id: p.id }); }
       }
     }
     if (this.mode === 'grip') {

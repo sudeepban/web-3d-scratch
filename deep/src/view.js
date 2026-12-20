@@ -545,7 +545,6 @@ export class SeaView {
         d.visible = w.whale < 0; d.position.set(s.x, s.y + Math.sin(t * 2) * 0.1, 1); d.rotation.y = Math.sin(t) * 0.3;
         if (!beam || Math.hypot(s.x - f.x, s.y - f.y) < Math.hypot(beam.x - f.x, beam.y - f.y)) beam = s;
       } else this.pose(o, s, dt, t);
-      if (s.giveTo && Math.random() < dt * 22) { const g = s.giveTo, d = Math.hypot(g.x - s.x, g.y - s.y) || 1; this.blow(s.x, s.y + 0.2, ((g.x - s.x) / d) * 9, ((g.y - s.y) / d) * 9, 0.12, 0.45); }
     }
     for (let i = drones; i < this.drones.length; i++) this.drones[i].visible = false;
     this.beamL.intensity = beam ? 30 : 0; if (beam) this.beamL.position.set(beam.x, beam.y, 4.5);

@@ -17,7 +17,7 @@ const $ = (id) => document.getElementById(id), el = (tag, cls = '', text = '') =
 const keep = { get: (k) => { try { return localStorage.getItem(k + SEAT); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k + SEAT, v); } catch { /* private window */ } } };
 const TV = new URLSearchParams(location.search).has('tv'), FAR = 2.8;
 const G = { id: 0, full: null, snap: null, at: 0, air: 1 }, others = new Map();
-let me = diver(SEA.sub.x + 9, SEA.sub.y), turnNo = -1, st = 'swim', giving = 0, sinceWhoosh = false, awake = null, mark = null;
+let me = diver(SEA.sub.x + 9, SEA.sub.y), turnNo = -1, st = 'swim', sinceWhoosh = false, awake = null, mark = null;
 const view = new SeaView($('view'));
 const controls = new Controls({ stickZone: $('stickZone'), dashZone: $('dashZone'), stick: $('stick'), dash: $('dash'), hold: true });
 for (const n of ['pointerdown', 'pointerup', 'keydown']) addEventListener(n, unlock);
@@ -119,7 +119,7 @@ function onMessage(m) {
     const d = others.get(G.id);
     if (d && d.n !== turnNo) { // the server moved us: a new dive, asleep, awake again or on board
       const was = st, a = me.a; turnNo = d.n; st = d.s; if (!(was === 'swim' && st === 'out')) { me = diver(d.x, d.y); me.a = a; }
-      giving = 0; awake = st === 'out' || d.ft ? new Awake() : null; $('awake').querySelector('span').textContent = d.ft ? 'Tap the bubbles until a friend brings air to the submarine' : 'Tap the bubbles'; $('awake').querySelectorAll('i').forEach((b) => b.remove()); controls.release();
+      awake = st === 'out' || d.ft ? new Awake() : null; $('awake').querySelector('span').textContent = d.ft ? 'Tap the bubbles until a friend brings air to the submarine' : 'Tap the bubbles'; $('awake').querySelectorAll('i').forEach((b) => b.remove()); controls.release();
     }
   }
 }
@@ -170,15 +170,11 @@ for (const n of ['keydown', 'keyup']) $('note').addEventListener(n, (e) => { e.s
 $('note').querySelector('form').onsubmit = (e) => { e.preventDefault(); const text = $('noteText').value.trim(); if (text) { net.send({ t: 'note', text }); toast('Thank you! Your note is saved.', 'good'); } $('noteText').value = ''; $('noteText').blur(); $('note').hidden = true; };
 fetch('/api/info').then((r) => r.json()).then((i) => { $('qr').lastElementChild.textContent = i.url.replace('http://', ''); }).catch(() => {});
 
-// ---------------------------------------------------------------- helping a friend: give air (hold) and carry (tap)
+// ---------------------------------------------------------------- helping a friend: carry (tap)
 const near = (ok, bd = FAR) => { let best = null; for (const o of others.values()) if (o.i !== G.id && ok(o)) { const d = Math.hypot(o.sx - me.x, o.sy - me.y); if (d < bd) { bd = d; best = o; } } return best; };
 let filling = false; $('airBtn').onclick = () => { filling = !filling; }; // air from the submarine
-let holding = false; const hold = (v) => { holding = v; $('give').classList.toggle('on', v); };
-$('give').addEventListener('pointerdown', (e) => { e.preventDefault(); hold(true); try { $('give').setPointerCapture(e.pointerId); } catch { /* gone */ } });
-for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) $('give').addEventListener(n, () => hold(false));
 $('grab').addEventListener('pointerdown', (e) => { e.preventDefault(); net.send({ t: 'grab' }); });
-addEventListener('keydown', (e) => { if (e.repeat || e.target.tagName === 'INPUT') return; if (e.code === 'KeyE') hold(true); if (e.code === 'KeyR' && !$('airBtn').hidden) filling = !filling; if (e.code === 'KeyQ') net.send({ t: 'grab' }); if (e.code === 'KeyY' || e.code === 'KeyN') net.send({ t: 'vote', v: e.code === 'KeyY' }); if (e.code === 'KeyF') net.send({ t: 'hatch' }); });
-addEventListener('keyup', (e) => { if (e.code === 'KeyE') hold(false); }); addEventListener('blur', () => hold(false));
+addEventListener('keydown', (e) => { if (e.repeat || e.target.tagName === 'INPUT') return; if (e.code === 'KeyR' && !$('airBtn').hidden) filling = !filling; if (e.code === 'KeyQ') net.send({ t: 'grab' }); if (e.code === 'KeyY' || e.code === 'KeyN') net.send({ t: 'vote', v: e.code === 'KeyY' }); if (e.code === 'KeyF') net.send({ t: 'hatch' }); });
 
 // ---------------------------------------------------------------- the workshop
 let wares = '';
@@ -282,7 +278,6 @@ function frame(now) {
     o.sx += (gx - o.sx) * q; o.sy += (gy - o.sy) * q;
     list.push({ id: o.i, color: f.color, hat: f.hat, suit: f.suit, skin: f.skin, st: o.s, x: o.sx, y: o.sy, vx: o.vx, vy: o.vy, a: o.a, effort: Math.min(1, Math.hypot(o.vx, o.vy) / 5), charge: o.q, asleep: o.s === 'out', held: !!o.k, dizzy: o.s === 'swim' && !!o.t, hug: !!o.h, tow: c ? ca : undefined });
   }
-  for (const d of list) { const g = d.id === G.id ? giving : others.get(d.id).g; d.giveTo = g ? list.find((o) => o.id === g) : null; }
   if (whale >= 0) list.forEach((d, i) => { const up = Math.min(1, Math.max(0, (whale - 5.4) / 4.2)); Object.assign(d, { st: whale < 3 ? 'sub' : 'swim', asleep: whale < 7.5, x: SEA.sub.x - 9 + i * 1.1 + (i > 2 ? 13.5 : 0), y: SEA.sub.y - (i > 2 ? 2.2 : 3.8) + up * up * 15, vx: 0, vy: 0, effort: 0 }); });
   const mama = saving >= 0 ? mamaAt(picks, saving) : null;
   if (mama || (whale >= 0 && whale < 5.2)) picks.forEach(([id], i) => { // on her back they ride along
@@ -321,8 +316,6 @@ function frame(now) {
 
   // helping
   const can = swimming && diving, asleepNear = can && near((o) => o.s === 'out' && !o.b, GRAB[s.up.rope ? 1 : 0]), friend = can && ((mine.h && others.get(mine.h)) || near((o) => o.s === 'out') || near((o) => o.s === 'swim' && o.o < 0.7));
-  $('give').hidden = !friend; if (friend) { const txt = `Give ${who(friend.i)} air`; if ($('give').dataset.t !== txt) { $('give').dataset.t = txt; $('give').replaceChildren(txt, el('small', '', 'Hold')); } }
-  giving = holding && friend && mine.o > 0.05 ? friend.i : 0; if (giving && Math.random() < dt * 14) sfx.air(); if (!friend && holding) hold(false);
   $('grab').hidden = !(can && (mine.h || asleepNear)); if (!$('grab').hidden) { const txt = mine.h ? 'Let go' : Math.hypot(asleepNear.sx - x, asleepNear.sy - y) < GRAB[0] ? `Carry ${who(asleepNear.i)}` : `🪢 Rope to ${who(asleepNear.i)}`; if ($('grab').textContent !== txt) $('grab').textContent = txt; }
 
   const door = can && Math.max(Math.abs(x - SEA.sub.x) - SEA.sub.half, 0) + Math.abs(y - SEA.sub.y) < 6.2 || ((st === 'sub' || st === 'in') && diving), mineBell = holder?.id === G.id, offer = door && Object.keys(SHOP).some((k) => enough(price(k, s.up), s.m));
@@ -378,7 +371,7 @@ function frame(now) {
   // tell the server about our own diver, 20 times a second
   if (free && now - sent > 48) {
     sent = now; const r = (v) => Math.round(v * 100) / 100;
-    net.send(st === 'out' || fainted ? { t: 'i', n: turnNo, c: awake ? (awake.cover >= 1 ? 1 : Math.min(0.99, r(awake.cover))) : 0 } : { t: 'i', n: turnNo, ...(filling && { f: 1 }), x: r(me.x), y: r(me.y), vx: r(me.vx), vy: r(me.vy), a: r(me.a), g: giving, h: r(charge), w: sinceWhoosh ? 1 : 0 }); sinceWhoosh = false;
+    net.send(st === 'out' || fainted ? { t: 'i', n: turnNo, c: awake ? (awake.cover >= 1 ? 1 : Math.min(0.99, r(awake.cover))) : 0 } : { t: 'i', n: turnNo, ...(filling && { f: 1 }), x: r(me.x), y: r(me.y), vx: r(me.vx), vy: r(me.vy), a: r(me.a), h: r(charge), w: sinceWhoosh ? 1 : 0 }); sinceWhoosh = false;
   }
   requestAnimationFrame(frame);
 }
